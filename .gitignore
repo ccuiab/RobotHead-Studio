@@ -1,0 +1,13 @@
+.venv
+.cache
+.worktrees/
+CAD/
+/CAD
+__pycache__/
+**/__pycache__/
+app/node_modules
+app/public/models/robot_head.glb
+app/dist/
+app/dist-electron/
+app/release/
+.DS_Store

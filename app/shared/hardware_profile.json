@@ -1,0 +1,216 @@
+{
+  "version": 1,
+  "addresses": [64, 65],
+  "servos": [
+    {
+      "id": "lid_tl",
+      "dof": "lid_tl",
+      "board": 0,
+      "ch": 0,
+      "reverse": false,
+      "min": 10,
+      "mid": 80,
+      "max": 150
+    },
+    {
+      "id": "lid_bl",
+      "dof": "lid_bl",
+      "board": 0,
+      "ch": 1,
+      "reverse": true,
+      "min": 50,
+      "mid": 75,
+      "max": 100
+    },
+    {
+      "id": "lid_tr",
+      "dof": "lid_tr",
+      "board": 0,
+      "ch": 2,
+      "reverse": true,
+      "min": 10,
+      "mid": 80,
+      "max": 150
+    },
+    {
+      "id": "lid_br",
+      "dof": "lid_br",
+      "board": 0,
+      "ch": 3,
+      "reverse": false,
+      "min": 80,
+      "mid": 105,
+      "max": 130
+    },
+    {
+      "id": "gaze_ud",
+      "dof": "gaze_ud",
+      "board": 0,
+      "ch": 4,
+      "reverse": false,
+      "min": 60,
+      "mid": 113,
+      "max": 165
+    },
+    {
+      "id": "gaze_lr",
+      "dof": "gaze_lr",
+      "board": 0,
+      "ch": 5,
+      "reverse": false,
+      "min": 30,
+      "mid": 90,
+      "max": 150
+    },
+    {
+      "id": "brow_l_head",
+      "dof": "brow_l_head",
+      "board": 0,
+      "ch": 6,
+      "reverse": true,
+      "min": 30,
+      "mid": 95,
+      "max": 160
+    },
+    {
+      "id": "brow_r_head",
+      "dof": "brow_r_head",
+      "board": 0,
+      "ch": 7,
+      "reverse": false,
+      "min": 0,
+      "mid": 65,
+      "max": 130
+    },
+    {
+      "id": "brow_l_tail",
+      "dof": "brow_l_tail",
+      "board": 0,
+      "ch": 8,
+      "reverse": false,
+      "min": 30,
+      "mid": 90,
+      "max": 150
+    },
+    {
+      "id": "brow_r_tail",
+      "dof": "brow_r_tail",
+      "board": 0,
+      "ch": 9,
+      "reverse": true,
+      "min": 30,
+      "mid": 90,
+      "max": 150
+    },
+    {
+      "id": "JL",
+      "dof": "jaw_open",
+      "board": 1,
+      "ch": 0,
+      "reverse": true,
+      "min": 50,
+      "mid": 70,
+      "max": 90
+    },
+    {
+      "id": "JR",
+      "dof": "jaw_open",
+      "board": 1,
+      "ch": 1,
+      "reverse": false,
+      "min": 90,
+      "mid": 110,
+      "max": 130
+    },
+    {
+      "id": "lip_ul",
+      "dof": "lip_ul",
+      "board": 1,
+      "ch": 2,
+      "reverse": true,
+      "min": 40,
+      "mid": 75,
+      "max": 110
+    },
+    {
+      "id": "lip_ur",
+      "dof": "lip_ur",
+      "board": 1,
+      "ch": 3,
+      "reverse": false,
+      "min": 70,
+      "mid": 105,
+      "max": 140
+    },
+    {
+      "id": "lip_ll",
+      "dof": "lip_ll",
+      "board": 1,
+      "ch": 4,
+      "reverse": false,
+      "min": 55,
+      "mid": 83,
+      "max": 110
+    },
+    {
+      "id": "lip_lr",
+      "dof": "lip_lr",
+      "board": 1,
+      "ch": 5,
+      "reverse": true,
+      "min": 60,
+      "mid": 85,
+      "max": 110
+    },
+    {
+      "id": "cheek_ul",
+      "dof": "cheek_ul",
+      "board": 1,
+      "ch": 6,
+      "reverse": true,
+      "min": 60,
+      "mid": 80,
+      "max": 100
+    },
+    {
+      "id": "cheek_ur",
+      "dof": "cheek_ur",
+      "board": 1,
+      "ch": 7,
+      "reverse": false,
+      "min": 75,
+      "mid": 90,
+      "max": 105
+    },
+    {
+      "id": "cheek_ll",
+      "dof": "cheek_ll",
+      "board": 1,
+      "ch": 8,
+      "reverse": false,
+      "min": 90,
+      "mid": 105,
+      "max": 120
+    },
+    {
+      "id": "cheek_lr",
+      "dof": "cheek_lr",
+      "board": 1,
+      "ch": 9,
+      "reverse": true,
+      "min": 65,
+      "mid": 78,
+      "max": 90
+    },
+    {
+      "id": "tongue_ud",
+      "dof": "tongue_ud",
+      "board": 1,
+      "ch": 10,
+      "reverse": true,
+      "min": 55,
+      "mid": 93,
+      "max": 130
+    }
+  ]
+}
