@@ -1,0 +1,123 @@
+import { servoMechDeltaRad } from "../shared/kinematics";
+import {
+  angle,
+  jog,
+  normalized,
+  servoAngleClamped,
+  servoName,
+  validProfile,
+  type Profile,
+  type Servo,
+} from "../shared/hardware";
+
+export interface ShaftInfo {
+  modelType?: string;
+  cadAxis?: string;
+  parentFrame?: string;
+  mountNote?: string;
+}
+
+export const shortName = (s: Servo) =>
+  ({ gaze_lr: "眼球左右", gaze_ud: "眼球上下", JL: "左下颌", JR: "右下颌" })[
+    s.id
+  ] ?? servoName(s);
+
+export const servoShaftDeltaRad = servoMechDeltaRad;
+
+export function safeJog(profile: Profile, s: Servo, target: number) {
+  const degrees = servoAngleClamped(s, target, false);
+  const value = normalized(s, degrees);
+  if (s.dof !== "jaw_open") return { value, command: jog(s, degrees) };
+  const pair = profile.servos.filter((other) => other.dof === "jaw_open");
+  const channels = pair.map((other) => other.ch + "=" + angle(other, value));
+  return { value, command: "F," + s.board + ":" + channels.join(",") };
+}
+
+export type ServoPatch = Partial<
+  Pick<Servo, "board" | "ch" | "reverse" | "min" | "mid" | "max">
+>;
+type Edit =
+  | { profile: Profile; error?: never; conflict?: never }
+  | { error: string; conflict?: Servo; profile?: never };
+
+export function applyServoIdEdit(
+  profile: Profile,
+  servoId: string,
+  patch: ServoPatch,
+  swapOnConflict = false,
+): Edit {
+  const previous = profile.servos.find((s) => s.id === servoId);
+  if (!previous) return { error: "找不到此舵机" };
+  const edited = { ...previous, ...patch };
+  const conflict = profile.servos.find(
+    (s) => s.id !== servoId && s.board === edited.board && s.ch === edited.ch,
+  );
+  if (previous.dof === "jaw_open" && previous.board !== edited.board)
+    return { error: "JL 和 JR 必须在同一块板上。请在硬件校准页同时移动两路。" };
+  if (conflict && !swapOnConflict)
+    return { conflict, error: "已被「" + shortName(conflict) + "」占用" };
+
+  const servos = profile.servos.map((s) => {
+    if (s === previous) return edited;
+    if (s === conflict) return { ...s, board: previous.board, ch: previous.ch };
+    return s;
+  });
+  try {
+    return { profile: validProfile({ ...profile, servos }) };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export interface Anchor {
+  id: string;
+  x: number;
+  y: number;
+}
+export interface Callout extends Anchor {
+  width: number;
+  height: number;
+}
+
+// Partition by screen X, then order each margin by Y. Equal projections keep
+// stable slots, even for legacy mechanisms that share the same pivot.
+export function layoutCallouts(
+  anchors: Anchor[],
+  width: number,
+  height: number,
+): Callout[] {
+  if (!anchors.length || width <= 0 || height <= 0) return [];
+  const rowCapacity = Math.max(1, Math.floor(height / 20));
+  const columns = Math.min(
+    anchors.length,
+    Math.max(
+      2,
+      Math.min(
+        Math.ceil(anchors.length / rowCapacity),
+        Math.max(2, Math.floor(width / 145)),
+      ),
+    ),
+  );
+  const rows = Math.ceil(anchors.length / columns);
+  const cellHeight = height / rows;
+  const cellWidth = width / columns;
+  const boxWidth = Math.min(154, cellWidth * 0.97);
+  const boxHeight = Math.min(26, cellHeight * 0.94);
+  const ordered = [...anchors].sort(
+    (a, b) => a.x - b.x || a.id.localeCompare(b.id),
+  );
+  const result: Callout[] = [];
+  for (let c = 0; c < columns; c++) {
+    const members = ordered.slice(
+      Math.floor((c * ordered.length) / columns),
+      Math.floor(((c + 1) * ordered.length) / columns),
+    );
+    members.sort((a, b) => a.y - b.y || a.id.localeCompare(b.id));
+    const x = columns === 1 ? 0 : ((width - boxWidth) * c) / (columns - 1);
+    members.forEach((anchor, row) => {
+      const y = ((row + 0.5) * height) / members.length - boxHeight / 2;
+      result.push({ id: anchor.id, x, y, width: boxWidth, height: boxHeight });
+    });
+  }
+  return result;
+}

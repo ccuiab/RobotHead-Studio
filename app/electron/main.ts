@@ -8,14 +8,16 @@ import {
   protocol,
 } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
-import { SerialPort, ReadlineParser } from "serialport";
+import { SerialConnection } from "./serialManager";
+import { audioCandidates } from "./audioPaths";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fixture, exercise } from "./smoke";
 import { randomUUID } from "node:crypto";
-import { validateProject } from "../shared/model";
-import { defaults, validProfile } from "../shared/hardware";
+import { linkLegacyInstances, validateProject } from "../shared/model";
+import { addressCommand, commandedAngles, endpoint, loadProfileData, mappingChanged, profileWarning, validProfile } from "../shared/hardware";
+import { ProfileStore } from "./profileStore";
 import type { Action, AudioFile } from "../shared/bridge";
 
 const smoke = process.argv.includes("--studio-smoke");
@@ -33,16 +35,12 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 let win: BrowserWindow,
-  projectPath = "",
-  dirty = false,
-  port: SerialPort | null = null;
-let connecting = false,
-  writing = false,
-  emergency = false;
+  dirty = false;
 const audioExt = ["mp3", "wav", "ogg", "m4a"];
-const emit = (event: string, value: string) => {
+const emit = (event: string, value: unknown) => {
   if (win && !win.isDestroyed()) win.webContents.send(event, value);
 };
+const serial = new SerialConnection(emit);
 function menu() {
   const entry = (label: string, action: Action, accelerator?: string) => ({
     label,
@@ -57,6 +55,7 @@ function menu() {
         entry("打开工程…", "open", "CmdOrCtrl+O"),
         entry("保存", "save", "CmdOrCtrl+S"),
         entry("另存为…", "saveAs", "CmdOrCtrl+Shift+S"),
+        entry("导出 Arduino 程序…", "exportArduino", "CmdOrCtrl+E"),
         entry("导入音乐…", "music", "CmdOrCtrl+I"),
       ],
     },
@@ -113,15 +112,17 @@ async function audioFile(p: string): Promise<AudioFile> {
     throw Error("音频格式不受支持");
   return { path: p, bytes: new Uint8Array(await fs.readFile(p)) };
 }
-async function saveJSON(p: string, obj: unknown) {
+async function writeAtomic(p: string, content: string) {
   const tmp = p + "." + randomUUID() + ".tmp";
   try {
-    await fs.writeFile(tmp, JSON.stringify(obj, null, 2));
+    await fs.writeFile(tmp, content);
     await fs.rename(tmp, p);
   } finally {
     await fs.rm(tmp, { force: true });
   }
 }
+const saveJSON = (p: string, obj: unknown) =>
+  writeAtomic(p, JSON.stringify(obj, null, 2));
 function confirmDiscard() {
   return (
     dialog.showMessageBoxSync(win, {
@@ -129,28 +130,41 @@ function confirmDiscard() {
       buttons: ["继续编辑", "放弃更改"],
       defaultId: 0,
       cancelId: 0,
-      message: "放弃尚未保存的工程更改？",
+      message: "放弃尚未保存的工程或动作修改？",
     }) === 1
   );
 }
 function handlers() {
+  const profiles = new ProfileStore(path.join(app.getPath("userData"), "hardware_profile.json"), saveJSON);
+  let updatingProfile = false;
+  async function updateProfile<T>(operation: () => Promise<T>) {
+    if (updatingProfile) throw Error("请等待当前档案操作完成");
+    updatingProfile = true;
+    try {
+      return await operation();
+    } finally {
+      updatingProfile = false;
+    }
+  }
+  function confirmed() {
+    if (updatingProfile) throw Error(profileWarning);
+    return profiles.requireConfirmed();
+  }
   ipcMain.handle("discard", confirmDiscard);
   ipcMain.on("dirty", (_, v) => {
     dirty = Boolean(v);
   });
-  ipcMain.handle("clear-path", () => {
-    projectPath = "";
-  });
+  const projectPaths = new Set<string>();
+  const audioPaths = new Set<string>();
   ipcMain.handle("project-open", async () => {
     const p = await pick("机器人动作工程", ["json"]);
     if (!p) return null;
-    const project = validateProject(JSON.parse(await fs.readFile(p, "utf8")));
+    const project = linkLegacyInstances(
+      validateProject(JSON.parse(await fs.readFile(p, "utf8"))),
+    );
     let audio: AudioFile | null = null;
     if (project.audioPath) {
-      for (const hint of [
-        path.resolve(path.dirname(p), project.audioPath),
-        path.join(path.dirname(p), path.win32.basename(project.audioPath)),
-      ]) {
+      for (const hint of audioCandidates(p, project.audioPath)) {
         try {
           audio = await audioFile(hint);
           break;
@@ -159,152 +173,134 @@ function handlers() {
         }
       }
     }
-    projectPath = p;
+    projectPaths.add(p);
+    if (audio) audioPaths.add(audio.path);
     return { path: p, project, audio };
   });
-  ipcMain.handle("project-save", async (_, data, as) => {
-    const project = validateProject(data);
-    const p =
-      smokeFiles?.project ??
-      (as || !projectPath
-        ? (
-            await dialog.showSaveDialog(win, {
-              defaultPath: projectPath || project.name + ".json",
-              filters: [{ name: "动作工程", extensions: ["json"] }],
-            })
-          ).filePath
-        : projectPath);
-    if (!p) return null;
-    await saveJSON(p, project);
-    projectPath = p;
-    return p;
-  });
+  ipcMain.handle(
+    "project-save",
+    async (_, data, as, targetPath: string | null) => {
+      const project = validateProject(data);
+      if (targetPath && !projectPaths.has(targetPath))
+        throw Error("请先选择工程保存位置");
+      const p =
+        smokeFiles?.project ??
+        (as || !targetPath
+          ? (
+              await dialog.showSaveDialog(win, {
+                defaultPath: targetPath || project.name + ".json",
+                filters: [{ name: "动作工程", extensions: ["json"] }],
+              })
+            ).filePath
+          : targetPath);
+      if (!p) return null;
+      await saveJSON(p, project);
+      projectPaths.add(p);
+      return p;
+    },
+  );
+  ipcMain.handle(
+    "export-arduino",
+    async (_, suggestedName: string, content: string) => {
+      const profile = confirmed();
+      if (
+        typeof content !== "string" ||
+        !content.trim() ||
+        Buffer.byteLength(content, "utf8") > 2 * 1024 * 1024
+      )
+        throw Error("程序内容为空或超过 2 MB");
+      // Arduino sketch names must start with a letter or digit and fit in 63 characters.
+      const stem =
+        String(suggestedName)
+          .replace(/\.ino$/i, "")
+          .replace(/[^a-z0-9_-]+/gi, "_")
+          .replace(/^[^a-z0-9]+|[_-]+$/gi, "")
+          .slice(0, 63) || "robot_head";
+      const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem);
+      const { canceled, filePath } = await dialog.showSaveDialog(win, {
+        title: "导出 Arduino 程序",
+        defaultPath: (reserved ? "robot_" : "") + stem + ".ino",
+        filters: [{ name: "Arduino 草图", extensions: ["ino"] }],
+      });
+      if (canceled || !filePath) return null;
+      if (confirmed() !== profile) throw Error("接线档案已更改，请重新导出。");
+      if (!filePath.toLowerCase().endsWith(".ino"))
+        throw Error("请使用 .ino 文件扩展名");
+      await writeAtomic(filePath, content);
+      return filePath;
+    },
+  );
   ipcMain.handle("audio", async () => {
     const p = await pick("音乐", audioExt);
-    return p ? audioFile(p) : null;
+    if (!p) return null;
+    const file = await audioFile(p);
+    audioPaths.add(file.path);
+    return file;
   });
-  const profilePath = path.join(
-    app.getPath("userData"),
-    "hardware_profile.json",
-  );
+  ipcMain.handle("reload-audio", (_, p: string) => {
+    if (!audioPaths.has(p)) throw Error("请重新选择工程音乐");
+    return audioFile(p);
+  });
   ipcMain.handle("profile", async (_, action, data) => {
-    if (action === "load") {
-      try {
-        return validProfile(JSON.parse(await fs.readFile(profilePath, "utf8")));
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") return defaults();
-        throw e;
-      }
-    }
+    if (action === "load") return profiles.load();
     if (action === "import") {
-      const p = await pick("接线档案", ["json"]);
-      return p ? validProfile(JSON.parse(await fs.readFile(p, "utf8"))) : null;
+      return updateProfile(async () => {
+        const p = await pick("接线档案", ["json"]);
+        if (!p) return null;
+        const result = await profiles.import(p);
+        if (result.needsReview && serial.connected) {
+          try { await serial.send(["STOP"]); }
+          catch { await serial.disconnect(); }
+        }
+        return result;
+      });
     }
     const profile = validProfile(data);
-    const p =
-      action === "remember"
-        ? profilePath
-        : (
-            await dialog.showSaveDialog(win, {
-              defaultPath: "hardware_profile.json",
-              filters: [{ name: "接线档案", extensions: ["json"] }],
-            })
-          ).filePath;
+    if (action === "remember") {
+      return updateProfile(async () => {
+        const previous = profiles.applied;
+        const remap = serial.connected && (!previous || mappingChanged(previous, profile));
+        try {
+          if (remap) {
+            await serial.send(["STOP"]);
+            if (!previous || addressCommand(previous) !== addressCommand(profile))
+              await serial.send([addressCommand(profile)]);
+          }
+          return await profiles.remember(profile);
+        } catch (error) {
+          if (remap) await serial.disconnect();
+          throw error;
+        }
+      });
+    }
+    if (action !== "export") throw Error("未知档案操作");
+    const p = (await dialog.showSaveDialog(win, {
+      defaultPath: "hardware_profile.json",
+      filters: [{ name: "接线档案", extensions: ["json"] }],
+    })).filePath;
     if (p) await saveJSON(p, profile);
-    return p ? profile : null;
+    return p ? loadProfileData(profile) : null;
   });
-  ipcMain.handle("ports", async () =>
-    (await SerialPort.list()).map((p) => p.path),
-  );
-  ipcMain.handle("connect", async (_, device: string, addresses: string) => {
-    if (port || connecting) throw Error("已有串口连接");
-    if (!/^ADDR,[0-9a-f]{1,2},[0-9a-f]{1,2}$/i.test(addresses))
-      throw Error("地址格式错误");
-    const next = new SerialPort({
-      path: device,
-      baudRate: 115200,
-      autoOpen: false,
-    });
-    connecting = true;
-    let identified = false;
-    next.on("error", (e) => emit("log", "串口错误 · " + e.message));
-    next.on("close", () => {
-      if (port === next) {
-        port = null;
-        emit("port-status", "");
+  ipcMain.handle("ports", () => serial.ports());
+  ipcMain.handle("connect", async (_, device) => {
+    const data = await profiles.load();
+    await serial.connect(device, addressCommand(profiles.applied ?? data.profile));
+  });
+  ipcMain.handle("disconnect", () => serial.disconnect());
+  ipcMain.handle("bench", (_, enabled) => serial.setBench(enabled === true));
+  ipcMain.handle("send", (_, lines: string[]) => {
+    if (!(lines.length === 1 && ["STOP", "PING"].includes(lines[0]))) {
+      const profile = confirmed();
+      if (lines[0]?.startsWith("ADDR,")) throw Error("请通过应用配置更改地址");
+      if (lines[0]?.startsWith("HOME")) {
+        const mask = Number(lines[0].split(",")[1] ?? 3);
+        const angles = commandedAngles(lines);
+        if (profile.servos.some(s => (mask & (1 << s.board)) && !(endpoint(s) in angles)))
+          throw Error("归位缺少已映射舵机");
       }
-    });
-    next.pipe(new ReadlineParser({ delimiter: "\n" })).on("data", (s) => {
-      const line = String(s).trim();
-      if (/^PONG,B0:[01],B1:[01]$/.test(line)) identified = true;
-      emit("log", "← " + line);
-    });
-    try {
-      await new Promise<void>((ok, fail) =>
-        next.open((e) => (e ? fail(e) : ok())),
-      );
-      port = next;
-      emergency = false;
-      // The Nano may reboot when DTR changes. Apply the profile after its first PONG.
-      for (let attempt = 0; !identified && attempt < 15; attempt++) {
-        if (port !== next || !next.isOpen) throw Error("串口已断开");
-        await send(["PING"]);
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      }
-      if (!identified) throw Error("Nano 没有响应 PING，请检查串口和固件");
-      await send([addresses, "PING"]);
-      emit("port-status", device);
-    } catch (error) {
-      if (next.isOpen)
-        await new Promise<void>((resolve) => next.close(() => resolve()));
-      if (port === next) port = null;
-      throw error;
-    } finally {
-      connecting = false;
     }
+    return serial.send(lines);
   });
-  ipcMain.handle("disconnect", async () => {
-    if (port?.isOpen) {
-      const current = port;
-      await new Promise<void>((ok, fail) =>
-        current.close((e) => (e ? fail(e) : ok())),
-      );
-    }
-  });
-  ipcMain.handle("send", (_, lines: string[]) => send(lines));
-}
-async function send(lines: string[]) {
-  const target = port;
-  if (!target?.isOpen) throw Error("请先连接串口");
-  if (
-    !Array.isArray(lines) ||
-    !lines.length ||
-    lines.length > 24 ||
-    lines.some(
-      (l) =>
-        typeof l !== "string" ||
-        l.length > 140 ||
-        !/^(PING|HOME|STOP|ADDR,[A-Fa-f\d]{1,2},[A-Fa-f\d]{1,2}|J,[01],\d{1,2},\d{1,3}|F,[01]:\d{1,2}=\d{1,3}(,\d{1,2}=\d{1,3})*)$/.test(
-          l,
-        ),
-    )
-  )
-    throw Error("串口指令格式错误");
-  if (lines[0] === "STOP") emergency = true;
-  if (lines[0] === "HOME") emergency = false;
-  const frame = lines.every((l) => l.startsWith("F,"));
-  if (emergency && lines.some((l) => /^[JF],/.test(l)))
-    throw Error("已急停，请先回中位");
-  if (frame && writing) return;
-  if (frame) writing = true;
-  try {
-    await new Promise<void>((ok, fail) =>
-      target.write(lines.join("\n") + "\n", (e) => (e ? fail(e) : ok())),
-    );
-    emit("log", "→ " + lines.join("  "));
-  } finally {
-    if (frame) writing = false;
-  }
 }
 async function createWindow() {
   win = new BrowserWindow({
@@ -334,7 +330,7 @@ async function createWindow() {
     });
   await win.loadURL("studio://local/index.html");
   if (smoke) {
-    const devices = await SerialPort.list();
+    const devices = await serial.ports();
     for (let i = 0; i < 150; i++) {
       if (
         await win.webContents.executeJavaScript(
@@ -345,7 +341,7 @@ async function createWindow() {
       await new Promise((r) => setTimeout(r, 100));
     }
     const ready = await win.webContents.executeJavaScript(
-      "({model:document.documentElement.dataset.modelReady, title:document.title,canvas:!!document.querySelector('canvas'), bridge:typeof window.studio?.send})",
+      "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r({model:document.documentElement.dataset.modelReady, title:document.title,canvas:!!document.querySelector('canvas'), bridge:typeof window.studio?.send}))))",
     );
     const png = await win.webContents.capturePage();
     await fs.writeFile(

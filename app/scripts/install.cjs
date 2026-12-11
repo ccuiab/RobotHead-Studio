@@ -33,7 +33,14 @@ if (
   !fs.existsSync(path.join(moduleDir, "path.txt"))
 ) {
   const version = require(path.join(moduleDir, "package.json")).version;
-  const name = "electron-v" + version + "-darwin-" + process.arch + ".zip";
+  let arch = process.env.npm_config_arch || process.arch;
+  if (arch === "x64" && process.env.npm_config_arch === undefined) {
+    const translated = spawnSync("sysctl", ["-in", "sysctl.proc_translated"], {
+      encoding: "utf8",
+    });
+    if (translated.stdout?.trim() === "1") arch = "arm64";
+  }
+  const name = "electron-v" + version + "-darwin-" + arch + ".zip";
   const dir = fs
     .readdirSync(local("electron"))
     .find((dir) => fs.existsSync(path.join(local("electron"), dir, name)));

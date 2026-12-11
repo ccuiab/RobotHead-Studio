@@ -1,5 +1,6 @@
 {
-  "version": 1,
+  "version": 2,
+  "pwmUs": [500, 2500],
   "addresses": [64, 65],
   "servos": [
     {
@@ -8,9 +9,9 @@
       "board": 0,
       "ch": 0,
       "reverse": false,
-      "min": 10,
-      "mid": 80,
-      "max": 150
+      "min": 90,
+      "mid": 105,
+      "max": 120
     },
     {
       "id": "lid_bl",
@@ -18,9 +19,9 @@
       "board": 0,
       "ch": 1,
       "reverse": true,
-      "min": 50,
+      "min": 60,
       "mid": 75,
-      "max": 100
+      "max": 90
     },
     {
       "id": "lid_tr",
@@ -28,9 +29,9 @@
       "board": 0,
       "ch": 2,
       "reverse": true,
-      "min": 10,
-      "mid": 80,
-      "max": 150
+      "min": 60,
+      "mid": 75,
+      "max": 90
     },
     {
       "id": "lid_br",
@@ -38,9 +39,9 @@
       "board": 0,
       "ch": 3,
       "reverse": false,
-      "min": 80,
+      "min": 90,
       "mid": 105,
-      "max": 130
+      "max": 120
     },
     {
       "id": "gaze_ud",
@@ -48,9 +49,9 @@
       "board": 0,
       "ch": 4,
       "reverse": false,
-      "min": 60,
-      "mid": 113,
-      "max": 165
+      "min": 68,
+      "mid": 90,
+      "max": 112
     },
     {
       "id": "gaze_lr",
@@ -58,9 +59,9 @@
       "board": 0,
       "ch": 5,
       "reverse": false,
-      "min": 30,
+      "min": 60,
       "mid": 90,
-      "max": 150
+      "max": 120
     },
     {
       "id": "brow_l_head",
@@ -68,9 +69,9 @@
       "board": 0,
       "ch": 6,
       "reverse": true,
-      "min": 30,
-      "mid": 95,
-      "max": 160
+      "min": 70,
+      "mid": 90,
+      "max": 110
     },
     {
       "id": "brow_r_head",
@@ -78,9 +79,9 @@
       "board": 0,
       "ch": 7,
       "reverse": false,
-      "min": 0,
-      "mid": 65,
-      "max": 130
+      "min": 70,
+      "mid": 90,
+      "max": 110
     },
     {
       "id": "brow_l_tail",
@@ -88,9 +89,9 @@
       "board": 0,
       "ch": 8,
       "reverse": false,
-      "min": 30,
+      "min": 70,
       "mid": 90,
-      "max": 150
+      "max": 110
     },
     {
       "id": "brow_r_tail",
@@ -98,9 +99,9 @@
       "board": 0,
       "ch": 9,
       "reverse": true,
-      "min": 30,
+      "min": 70,
       "mid": 90,
-      "max": 150
+      "max": 110
     },
     {
       "id": "JL",
@@ -108,8 +109,8 @@
       "board": 1,
       "ch": 0,
       "reverse": true,
-      "min": 50,
-      "mid": 70,
+      "min": 54,
+      "mid": 72,
       "max": 90
     },
     {
@@ -119,8 +120,8 @@
       "ch": 1,
       "reverse": false,
       "min": 90,
-      "mid": 110,
-      "max": 130
+      "mid": 108,
+      "max": 126
     },
     {
       "id": "lip_ul",
@@ -128,9 +129,9 @@
       "board": 1,
       "ch": 2,
       "reverse": true,
-      "min": 40,
-      "mid": 75,
-      "max": 110
+      "min": 62,
+      "mid": 90,
+      "max": 118
     },
     {
       "id": "lip_ur",
@@ -138,9 +139,9 @@
       "board": 1,
       "ch": 3,
       "reverse": false,
-      "min": 70,
-      "mid": 105,
-      "max": 140
+      "min": 62,
+      "mid": 90,
+      "max": 118
     },
     {
       "id": "lip_ll",
@@ -148,9 +149,9 @@
       "board": 1,
       "ch": 4,
       "reverse": false,
-      "min": 55,
-      "mid": 83,
-      "max": 110
+      "min": 65,
+      "mid": 90,
+      "max": 115
     },
     {
       "id": "lip_lr",
@@ -158,9 +159,9 @@
       "board": 1,
       "ch": 5,
       "reverse": true,
-      "min": 60,
-      "mid": 85,
-      "max": 110
+      "min": 65,
+      "mid": 90,
+      "max": 115
     },
     {
       "id": "cheek_ul",
@@ -168,9 +169,9 @@
       "board": 1,
       "ch": 6,
       "reverse": true,
-      "min": 60,
-      "mid": 80,
-      "max": 100
+      "min": 72,
+      "mid": 90,
+      "max": 108
     },
     {
       "id": "cheek_ur",
@@ -178,9 +179,9 @@
       "board": 1,
       "ch": 7,
       "reverse": false,
-      "min": 75,
+      "min": 72,
       "mid": 90,
-      "max": 105
+      "max": 108
     },
     {
       "id": "cheek_ll",
@@ -188,9 +189,9 @@
       "board": 1,
       "ch": 8,
       "reverse": false,
-      "min": 90,
-      "mid": 105,
-      "max": 120
+      "min": 75,
+      "mid": 90,
+      "max": 105
     },
     {
       "id": "cheek_lr",
@@ -198,9 +199,9 @@
       "board": 1,
       "ch": 9,
       "reverse": true,
-      "min": 65,
-      "mid": 78,
-      "max": 90
+      "min": 75,
+      "mid": 90,
+      "max": 105
     },
     {
       "id": "tongue_ud",
@@ -208,9 +209,9 @@
       "board": 1,
       "ch": 10,
       "reverse": true,
-      "min": 55,
-      "mid": 93,
-      "max": 130
+      "min": 66,
+      "mid": 90,
+      "max": 114
     }
   ]
 }

@@ -10,7 +10,7 @@
     "dev": "npm run build && npm start",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json --noEmit",
     "build": "tsc -p tsconfig.electron.json && vite build",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "node scripts/run.cjs test",
     "smoke": "cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs smoke",
     "build:mac": "npm run build && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs mac",
     "build:win": "npm run build && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs win"

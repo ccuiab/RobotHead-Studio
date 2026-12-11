@@ -1,0 +1,1059 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { defaults } from "../shared/hardware";
+import { demonstration } from "../shared/demonstration";
+import {
+  bundleItemsAsClip,
+  compileTimeline,
+  clipMinDuration,
+  computeItemMinDuration,
+  instanceKey,
+  resizeInstanceEdge,
+  moveOrResizeInstance,
+  snapInsertStart,
+  snapMoveInstance,
+  snapResizeInstanceEdge,
+  snapThresholdMs,
+  deleteInstance,
+  projectLimitMs,
+  ease,
+  evaluateTimeline,
+  evaluateTimelineDiagnostics,
+  explodeItem,
+  insertClip,
+  itemSpeedInfo,
+  jawBeat,
+  newProject,
+  preset,
+  rest,
+  storeClip,
+  validateProject,
+  type ActionMode,
+  type Clip,
+  type Easing,
+  type Item,
+  type Project,
+} from "../shared/model";
+
+const profile = defaults();
+function near(actual: number, expected: number, epsilon = 1e-10) {
+  assert.ok(Math.abs(actual - expected) <= epsilon, actual + " != " + expected);
+}
+function jaw(value: number, duration = 100, mode: ActionMode = "delta"): Clip {
+  const clip = preset("下颌", { jaw_open: value }, duration);
+  clip.steps[0] = { ...clip.steps[0], mode, easing: "linear" };
+  return clip;
+}
+function arrange(...placements: [Clip, number][]) {
+  let p = newProject();
+  for (const [c, start] of placements) {
+    if (!p.clips.some((clip) => c.id === clip.id)) p.clips.push(c);
+    p = insertClip(p, c, start);
+  }
+  return p;
+}
+function equivalent(a: Project, b: Project, end: number) {
+  const x = compileTimeline(a),
+    y = compileTimeline(b);
+  for (let t = 0; t <= end; t += 0.5) assert.deepEqual(x(t), y(t), "t=" + t);
+}
+
+test("random access holds sparse state across gaps, stacks deltas and explicitly returns to rest", () => {
+  const p = arrange(
+    [jaw(0.4), 50],
+    [jaw(0.3), 350],
+    [jaw(-0.5), 500],
+    [jaw(1, 200, "rest"), 800],
+  );
+  const at = compileTimeline({ ...p, items: [...p.items].reverse() });
+  assert.deepEqual(at(0), rest);
+  for (const [t, v] of [
+    [1200, 0],
+    [250, 0.4],
+    [350, 0.4],
+    [450, 0.7],
+    [540, 0.5],
+    [700, 0.2],
+    [900, 0.1],
+  ])
+    near(at(t).jaw_open, v);
+  assert.deepEqual(at(1000), rest);
+});
+
+test("a 60° SG90 step slews from its placed start for 150 ms, then holds its target", () => {
+  const custom = defaults();
+  custom.servos.find(s => s.id === "gaze_lr")!.max = 150; // 90° at rest to 150°
+  const clip = preset("扫视", { gaze_lr: 1 }, 400);
+  clip.steps[0].easing = "step";
+  const p = arrange([clip, 37]);
+  const at = compileTimeline(p, custom);
+  for (const [ms, value] of [[36, .5], [37, .5], [74.5, .625], [112, .75], [187, 1], [437, 1]]) {
+    assert.equal(at(ms).gaze_lr, value);
+    assert.equal(evaluateTimeline(p, ms, custom).gaze_lr, value);
+  }
+  assert.equal(evaluateTimeline(p, 112).gaze_lr, 1); // Factory travel is only 30°.
+});
+
+test("easing curves at both endpoints and every quarter of their motion", () => {
+  const cases: Record<Easing, number[]> = {
+    linear: [0, 0.25, 0.5, 0.75, 1],
+    easeIn: [0, 0.0625, 0.25, 0.5625, 1],
+    easeOut: [0, 0.4375, 0.75, 0.9375, 1],
+    easeInOut: [0, 0.15625, 0.5, 0.84375, 1],
+    step: [0, 0.25, 0.5, 0.75, 1],
+  };
+  for (const [curve, expected] of Object.entries(cases)) {
+    const p = arrange([jaw(1), 0]);
+    p.items[0].easingOverride = curve as Easing;
+    expected.forEach((v, i) => {
+      assert.equal(ease(curve as Easing, i / 4), v);
+      assert.equal(evaluateTimeline(p, i * 25).jaw_open, v);
+    });
+  }
+});
+
+test("resize scales offsets, duration and physical speed, override changes the peak", () => {
+  const clip = jaw(0.5, 400);
+  clip.steps[0].offsetMs = 100;
+  clip.steps[0].durationMs = 200;
+  const p = arrange([clip, 100]);
+  for (const scale of [1, 0.5, 5]) {
+    const i = { ...p.items[0], durationMs: clip.durationMs * scale };
+    const next = { ...p, items: [i] };
+    near(evaluateTimeline(next, 100 + 200 * scale).jaw_open, 0.25);
+    near(itemSpeedInfo(next, i, profile).peakDegPerSec, 90 / scale);
+    i.easingOverride = "easeInOut";
+    near(itemSpeedInfo(next, i, profile).peakDegPerSec, 135 / scale);
+  }
+});
+
+test("clamps both endpoints, reports opposed calibrated limits and accumulates from the clamped state", () => {
+  const c = jaw(0.7),
+    p = arrange([c, 0], [c, 200], [jaw(-0.5), 400], [jaw(-0.8), 600]);
+  const custom = defaults();
+  custom.servos.find((s) => s.id === "JL")!.min = 47;
+  custom.servos.find((s) => s.id === "JR")!.max = 138;
+  const { violations } = evaluateTimelineDiagnostics(p, custom);
+  assert.equal(violations.length, 2);
+  assert.deepEqual(violations[0], {
+    itemId: p.items[1].id,
+    clipId: c.id,
+    track: "jaw",
+    dof: "jaw_open",
+    servoIds: ["JL", "JR"],
+    timeMs: 300,
+    rawValue: 1.4,
+    clampedValue: 1,
+    side: "max",
+    limitDeg: { JL: 47, JR: 138 },
+  });
+  assert.deepEqual(violations[1].limitDeg, { JL: 90, JR: 90 });
+  assert.equal(violations[1].side, "min");
+  assert.equal(evaluateTimeline(p, 300).jaw_open, 1);
+  assert.equal(evaluateTimeline(p, 500).jaw_open, 0.5);
+  assert.equal(evaluateTimeline(p, 750).jaw_open, 0);
+  for (let t = 0; t <= 700; t += 7)
+    assert.ok(
+      Object.values(evaluateTimeline(p, t)).every((v) => v >= 0 && v <= 1),
+    );
+});
+
+test("a 60° SG90 step reports 400°/s down to 150 ms and the required speed below it", () => {
+  const left = preset("左", { gaze_lr: 0 }, 200);
+  const right = preset("右", { gaze_lr: 1 }, 400);
+  const p = arrange([left, 0], [right, 200]);
+  const item = p.items[1];
+  item.easingOverride = "step";
+  for (const [duration, peak, tooFast] of [[400, 400, false], [150, 400, false], [100, 600, true]] as const) {
+    item.durationMs = duration;
+    const diag = evaluateTimelineDiagnostics(p, profile);
+    const floor = diag.minDurations.get(item.id)!;
+    assert.deepEqual([floor.travelDeg, floor.minMs, floor.tooFast], [60, 150, tooFast]);
+    assert.deepEqual(diag.speeds.get(item.id), { peakDegPerSec: peak, maxLimitDegPerSec: 400, overSpeed: tooFast });
+    assert.deepEqual(diag.speedWarnings.map(w => w.degPerSec), tooFast ? [600] : []);
+    assert.equal(evaluateTimeline(p, 200 + Math.min(duration, 150) / 2).gaze_lr, .5);
+    assert.equal(evaluateTimeline(p, 200 + duration).gaze_lr, 1);
+  }
+});
+
+test("the opposed MG996R jaw servos settle 36° in 144 ms at 250°/s", () => {
+  const c = jaw(1, 250, "target");
+  c.steps[0].easing = "step";
+  const p = arrange([c, 0]);
+  assert.equal(clipMinDuration(c, profile).minMs, 144);
+  assert.deepEqual(itemSpeedInfo(p, p.items[0], profile), {
+    peakDegPerSec: 250, maxLimitDegPerSec: 250, overSpeed: false,
+  });
+  const at = compileTimeline(p);
+  for (const [ms, value] of [[0, 0], [72, .5], [144, 1], [250, 1]])
+    assert.equal(at(ms).jaw_open, value);
+});
+
+test("a 20° MG90S brow step rounds its 450°/s travel time up to a 45 ms resize floor", () => {
+  const clip = preset("挑眉", { brow_l_head: 1 }, 100);
+  clip.steps[0].easing = "step";
+  const p = arrange([clip, 0]);
+  const item = p.items[0];
+  for (const [ms, tooFast, overSpeed] of [[45, false, false], [44.5, true, false], [44, true, true]] as const) {
+    item.durationMs = ms;
+    const diag = evaluateTimelineDiagnostics(p, profile);
+    const floor = diag.minDurations.get(item.id)!;
+    assert.deepEqual([floor.minMs, floor.maxDegPerSec, floor.tooFast], [45, 450, tooFast]);
+    assert.equal(diag.speeds.get(item.id)!.overSpeed, overSpeed);
+  }
+});
+
+test("a small moving step gets a full PWM cycle before scaling its minimum to the whole clip", () => {
+  const c = preset("轻移", { gaze_lr: .51 }, 200);
+  c.steps[0] = { ...c.steps[0], easing: "step", durationMs: 10 };
+  const p = arrange([c, 0]);
+  assert.equal(clipMinDuration(c, profile).minMs, 400);
+  assert.equal(clipMinDuration(c, profile).tooFast, true);
+  assert.equal(itemSpeedInfo(p, p.items[0], profile).overSpeed, false);
+  p.items[0].durationMs = 800;
+  near(evaluateTimeline(p, 10).gaze_lr, .505);
+  assert.equal(evaluateTimeline(p, 20).gaze_lr, .51);
+  c.steps[0].values.gaze_lr = .501; // Both calibrated endpoints round to 90°.
+  assert.equal(evaluateTimeline(p, 0).gaze_lr, .501);
+  assert.equal(itemSpeedInfo(p, p.items[0], profile).peakDegPerSec, 0);
+});
+
+test("speed warnings use the individual servo caps, actual start state and calibrated step travel", () => {
+  const c = jaw(0.8, 80);
+  const gaze = preset("扫视", { gaze_lr: 1 }, 50);
+  const p = arrange([c, 0], [gaze, 0]);
+  const diag = evaluateTimelineDiagnostics(p, profile);
+  assert.deepEqual(
+    diag.speedWarnings.map((w) => [w.servoId, w.degPerSec, w.limitDegPerSec]),
+    [
+      ["JL", 360, 250],
+      ["JR", 360, 250],
+      ["gaze_lr", 900, 400],
+    ],
+  );
+  p.items[0].easingOverride = "step";
+  assert.deepEqual(itemSpeedInfo(p, p.items[0], profile), {
+    peakDegPerSec: 362.5,
+    maxLimitDegPerSec: 250,
+    overSpeed: true,
+  });
+  const same = arrange([jaw(0), 0]);
+  same.items[0].easingOverride = "step";
+  assert.deepEqual(
+    evaluateTimelineDiagnostics(same, profile).speedWarnings,
+    [],
+  );
+  assert.equal(itemSpeedInfo(same, same.items[0], profile).peakDegPerSec, 0);
+});
+
+test("exploded and rebundled scaled blink preserves timing, holds and easing overrides", () => {
+  const p = newProject(),
+    blink = p.clips.find((c) => c.name === "双眼眨眼")!;
+  const show = insertClip(p, blink, 113);
+  show.items[0].durationMs = 330;
+  show.items[0].easingOverride = "easeOut";
+  const split = validateProject(explodeItem(show, show.items[0].id));
+  assert.deepEqual(
+    split.items.map((i) => [i.startMs, i.durationMs]),
+    [
+      [113, 120],
+      [323, 120],
+    ],
+  );
+  equivalent(show, split, 700);
+  const saved = bundleItemsAsClip(
+    split,
+    split.items.map((i) => i.id),
+    "慢眨",
+  );
+  const bundle = saved.clips.at(-1)!;
+  assert.equal(bundle.name, "慢眨");
+  assert.equal(bundle.steps.length, 2);
+  equivalent(show, insertClip({ ...saved, items: [] }, bundle, 113), 700);
+});
+
+test("bundling selected lanes projects sparse channels and preserves each independent stretch", () => {
+  const p = newProject(),
+    laugh = p.clips.find((c) => c.name === "大笑")!;
+  const show = insertClip(p, laugh, 12);
+  show.items[0].easingOverride = "linear";
+  show.items[1].startMs = 112;
+  show.items[1].durationMs = 600;
+  const bundled = bundleItemsAsClip(
+    show,
+    show.items.map((i) => i.id),
+    "合奏",
+  );
+  const clip = bundled.clips.at(-1)!;
+  const replay = insertClip({ ...bundled, items: [] }, clip, 12);
+  equivalent(show, validateProject(replay), 1400);
+  const split = explodeItem(show, show.items[0].id);
+  equivalent(show, validateProject(split), 1400);
+});
+
+test("v1 sparse keyframes and independent item fades migrate to clean, round-trippable v2", () => {
+  const legacy = {
+    version: 1,
+    name: "旧工程",
+    audioPath: "theme.wav",
+    follow: false,
+    clips: [
+      {
+        id: "c",
+        name: "旧动作",
+        durationMs: 1000,
+        keys: [
+          { at: 0, values: { jaw_open: 0.2 } },
+          { at: 0.5, values: { gaze_lr: 0.8 } },
+          { at: 1, values: { jaw_open: 0.8 } },
+        ],
+      },
+    ],
+    items: [
+      {
+        id: "j",
+        clipId: "c",
+        track: "jaw",
+        startMs: 50,
+        durationMs: 500,
+        fadeMs: 100,
+      },
+      {
+        id: "g",
+        clipId: "c",
+        track: "gaze",
+        startMs: 50,
+        durationMs: 1000,
+        fadeMs: 0,
+      },
+    ],
+  };
+  const next = validateProject(legacy);
+  assert.equal(next.version, 2);
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(next))), next);
+  assert.doesNotMatch(JSON.stringify(next), /"keys"|"fadeMs"/);
+  assert.deepEqual(
+    next.items.map((i) => [i.id, i.track, i.startMs, i.durationMs]),
+    [
+      ["j", "jaw", 50, 500],
+      ["g", "gaze", 50, 1000],
+    ],
+  );
+  const pose = compileTimeline(next);
+  for (let t = 0; t <= 500; t += 1)
+    near(
+      pose(50 + t).jaw_open,
+      (0.2 + (0.6 * t) / 500) * Math.min(1, t / 100, (500 - t) / 100),
+      1e-5,
+    );
+  near(pose(1000).gaze_lr, 0.8);
+  assert.deepEqual(pose(1050), rest);
+  assert.throws(() =>
+    validateProject({
+      ...legacy,
+      items: [{ ...legacy.items[0], fadeMs: 300 }],
+    }),
+  );
+});
+
+test("all factory clips and jawBeat fit at their authored durations after any other built-in clip", () => {
+  const project = newProject();
+  project.clips.push(jawBeat());
+  for (const previous of project.clips) {
+    const first = insertClip(project, previous, 0);
+    for (const next of project.clips) {
+      const pair = insertClip(first, next, previous.durationMs);
+      const diag = evaluateTimelineDiagnostics(pair, profile);
+      const sequence = previous.name + " → " + next.name;
+      assert.deepEqual(diag.speedWarnings, [], sequence);
+      for (const item of pair.items) {
+        const floor = diag.instanceMinDurations.get(instanceKey(item))!;
+        assert.ok(!floor.tooFast && item.durationMs > floor.minMs, sequence);
+      }
+    }
+  }
+});
+
+test("demonstration keeps the authored durations, has no limit violations and ends at the natural pose", () => {
+  const p = validateProject(demonstration());
+  for (const [name, tracks] of [
+    ["大笑", ["jaw", "lips", "cheeks"]],
+    ["全部归自然位", ["gaze", "lids", "brows", "jaw", "lips", "cheeks", "tongue"]],
+  ] as const) {
+    const clip = p.clips.find(c => c.name === name)!;
+    const rows = p.items.filter(i => i.clipId === clip.id);
+    assert.deepEqual(rows.map(i => i.track), tracks);
+    assert.ok(rows[0].instanceId && rows.every(i => i.instanceId === rows[0].instanceId));
+  }
+  const diagnostics = evaluateTimelineDiagnostics(p, profile);
+  assert.deepEqual(diagnostics.violations, []);
+  assert.deepEqual(diagnostics.speedWarnings, []);
+  for (const i of p.items) {
+    const floor = diagnostics.minDurations.get(i.id)!;
+    assert.equal(i.durationMs, p.clips.find(c => c.id === i.clipId)!.durationMs);
+    assert.ok(i.durationMs > floor.minMs);
+    assert.equal(floor.tooFast, false);
+    assert.equal(
+      diagnostics.instanceMinDurations.get(instanceKey(i))!.tooFast,
+      false,
+    );
+  }
+  const blink = p.items.find(
+    (i) => p.clips.find((c) => c.id === i.clipId)?.name === "双眼眨眼",
+  )!;
+  assert.equal(blink.durationMs, 220);
+  assert.deepEqual(
+    [...new Set(p.items.map((i) => i.instanceId))].map((id) => {
+      const item = p.items.find((i) => i.instanceId === id)!;
+      return p.clips.find((c) => c.id === item.clipId)!.name;
+    }),
+    ["向左看", "双眼眨眼", "向右看", "惊讶抬头", "大笑", "全部归自然位"],
+  );
+  assert.deepEqual(evaluateTimeline(p, 8000), rest);
+});
+
+test("v2 combined rows split by all clip steps and retain IDs, timing, easing and linked editing", () => {
+  const clip = preset("表情", { jaw_open: .6, cheek_ul: 1 }, 500);
+  clip.steps[0].durationMs = 250;
+  clip.steps.push({ ...clip.steps[0], offsetMs: 250, values: {lip_lr: .05} });
+  const expected = arrange([clip, 100], [clip, 1800]);
+  const rows = expected.items.map(i => ({ ...i, durationMs: 700, easingOverride: "easeIn" as const }));
+  const saved = { ...expected, items: rows.filter(i => i.track !== "cheeks")
+    .map(i => i.track === "lips" ? { ...i, track: "mouth" } : i) };
+  const original = structuredClone(saved);
+  const migrated = validateProject(saved);
+  assert.deepEqual(saved, original);
+  assert.equal(new Set(migrated.items.map(i => i.id)).size, 6);
+  for (const item of saved.items.filter(i => i.track === "mouth")) {
+    const siblings = migrated.items.filter(i => i.instanceId === item.instanceId);
+    assert.deepEqual(siblings.map(i => i.track), ["jaw", "lips", "cheeks"]);
+    assert.equal(siblings[1].id, item.id);
+    for (const row of siblings) {
+      assert.equal(row.startMs, item.startMs);
+      assert.equal(row.durationMs, item.durationMs);
+      assert.equal(row.easingOverride, item.easingOverride);
+      assert.equal(row.clipId, item.clipId);
+    }
+    assert.equal(deleteInstance(migrated, siblings[2].id).items.length, 3);
+  }
+  equivalent(migrated, { ...expected, items: rows }, 2550);
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(migrated))), migrated);
+});
+
+test("v2 single-sided and silent legacy combined rows keep just the applicable lane", () => {
+  for (const [values, track] of [
+    [{lip_ur: .25}, "lips"], [{cheek_ll: .78}, "cheeks"], [{jaw_open: .9}, "lips"],
+  ] as const) {
+    const clip = preset("旧片段", values, 500);
+    const old = { id: "original", clipId: clip.id, startMs: 71, durationMs: 625, track: "mouth" };
+    const migrated = validateProject({ ...newProject(), clips: [clip], items: [old] });
+    assert.equal(migrated.items.length, 1);
+    const item = migrated.items[0];
+    assert.equal(item.id, old.id);
+    assert.equal(item.track, track);
+    assert.equal(item.startMs, old.startMs);
+    assert.equal(item.durationMs, old.durationMs);
+    if ("jaw_open" in values) {
+      assert.deepEqual(evaluateTimeline(migrated, 696), rest);
+      const renamed = storeClip(migrated, { ...clip, name: "改名" });
+      assert.deepEqual(renamed.items, migrated.items);
+      const updated = storeClip(renamed, { ...clip, steps: [{ ...clip.steps[0], values: { lip_ul: .2 } }] });
+      assert.deepEqual(updated.items.map(i => i.track), ["lips"]);
+      assert.equal(updated.items[0].id, item.id);
+      assert.equal(updated.items[0].legacyPlaceholder, undefined);
+      assert.equal(validateProject(updated), updated);
+      assert.throws(() => validateProject({ ...migrated, items: [{ ...item, legacyPlaceholder: undefined }] }));
+    }
+    assert.deepEqual(validateProject(JSON.parse(JSON.stringify(migrated))), migrated);
+  }
+});
+
+test("empty combined v1 and v2 clips fall back to one lips block and hold the previous pose", () => {
+  const durationMs = 400;
+  const c = preset("空动作", {}, durationMs);
+  const row = { id: "hold", clipId: c.id, instanceId: "kept", track: "mouth", startMs: 200, durationMs };
+  const base = newProject();
+  for (const project of [
+    { ...base, clips: [c], items: [row] },
+    { ...base, clips: [{ ...c, steps: [] }], items: [row] },
+    { ...base, version: 1, clips: [{ ...c, keys: [{ at: 0, values: {} }] }], items: [{ ...row, fadeMs: 50 }] },
+  ]) {
+    const p = validateProject(project);
+    assert.deepEqual(p.items.map(i => [i.id, i.track, i.instanceId]), [["hold", "lips", "kept"]]);
+    const before = preset("唇位", { lip_ul: .83 }, 100);
+    const withLead = insertClip({ ...p, clips: [...p.clips, before] }, before, 0);
+    assert.equal(evaluateTimeline(withLead, 600).lip_ul, .83);
+    assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))), p);
+  }
+});
+
+test("v1 faded keyframes migrate before their combined row splits into two linked tracks", () => {
+  const item = {id: "expression", clipId: "c", track: "mouth", startMs: 100,
+    durationMs: 500, fadeMs: 100, easingOverride: "linear"};
+  const raw = { ...newProject(), version: 1,
+    clips: [{ id: "c", name: "表情", durationMs: 1000, keys: [
+      { at: 0, values: {lip_ul: 1} }, { at: 1, values: {cheek_lr: 0} },
+    ] }], items: [item] };
+  const p = validateProject(raw);
+  assert.deepEqual(p.items.map(i => i.track), ["lips", "cheeks"]);
+  const [lips, cheeks] = p.items;
+  assert.equal(lips.id, item.id);
+  assert.notEqual(lips.id, cheeks.id);
+  assert.ok(lips.instanceId && lips.instanceId === cheeks.instanceId);
+  assert.ok(lips.clipId !== "c" && lips.clipId === cheeks.clipId);
+  for (const row of p.items) {
+    assert.equal(row.startMs, 100);
+    assert.equal(row.durationMs, 500);
+    assert.equal(row.easingOverride, "linear");
+  }
+  const at = compileTimeline(p);
+  assert.deepEqual(at(100), rest);
+  near(at(350).lip_ul, 1);
+  near(at(350).cheek_lr, 0);
+  assert.deepEqual(at(600), rest);
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))), p);
+});
+
+test("editing either lane moves, scales, overrides and deletes one whole instance", () => {
+  const clip = preset("并联", { gaze_ud: 1, brow_l_head: 1 }, 500);
+  const blocker = preset("眉毛", { brow_l_head: 0 }, 200);
+  const project = arrange([clip, 100], [blocker, 1000], [clip, 2000]);
+  const original = structuredClone(project);
+  for (const anchor of project.items.slice(0, 2)) {
+    const moved = moveOrResizeInstance(project, anchor.id, {
+      startMs: 250,
+      durationMs: 750,
+      easingOverride: "linear",
+    })!;
+    assert.equal(validateProject(moved), moved);
+    for (const lane of moved.items.slice(0, 2)) {
+      assert.equal(lane.startMs, 250);
+      assert.equal(lane.durationMs, 750);
+      assert.equal(lane.easingOverride, "linear");
+    }
+    const cleared = moveOrResizeInstance(moved, anchor.id, {
+      easingOverride: undefined,
+    })!;
+    assert.ok(cleared.items.every((i) => i.easingOverride === undefined));
+    assert.deepEqual(
+      deleteInstance(moved, anchor.id).items,
+      project.items.slice(2),
+    );
+    assert.deepEqual(moved.items.slice(2), project.items.slice(2));
+    for (const patch of [
+      { startMs: 800 },
+      { durationMs: 901 },
+      { startMs: -1 },
+      { durationMs: 0 },
+      { startMs: projectLimitMs - 499 },
+      { durationMs: NaN },
+    ])
+      assert.equal(moveOrResizeInstance(project, anchor.id, patch), null);
+  }
+  assert.deepEqual(project, original);
+  assert.equal(moveOrResizeInstance(project, "missing", {}), null);
+  assert.equal(deleteInstance(project, "missing"), project);
+});
+
+test("legacy parallel rows preserve independent timing and unrelated placements", () => {
+  const clip = preset("旧动作", { gaze_lr: 1, jaw_open: 1 }, 500);
+  const p = arrange([clip, 100], [clip, 2000]);
+  p.items = p.items.map(({ instanceId, ...row }) => row);
+  p.items[1].durationMs = 250;
+  const next = moveOrResizeInstance(p, p.items[0].id, {
+    startMs: 300,
+    durationMs: 1000,
+  })!;
+  assert.deepEqual(
+    next.items.map((i) => [i.startMs, i.durationMs]),
+    [
+      [300, 1000],
+      [300, 500],
+      [2000, 500],
+      [2000, 500],
+    ],
+  );
+  assert.deepEqual(
+    deleteInstance(next, next.items[1].id).items,
+    p.items.slice(2),
+  );
+});
+
+test("magnetic distance follows eight screen pixels within the zoom limits", () => {
+  for (const [zoom, ms] of [[0, 120], [28, 120], [100, 80], [110, 73], [200, 40], [500, 20]])
+    assert.equal(snapThresholdMs(zoom), ms);
+});
+
+function checkSnapMove(p: Project, item: Item, request: number, start: number, guide: number | null) {
+  const result = snapMoveInstance(p, item.id, request, 20);
+  assert.deepEqual([result.startMs, result.snapTimeMs], [start, guide], `move to ${request}`);
+  assert.ok(result.project);
+  assert.equal(result.project.items.find(row => row.id === item.id)!.startMs, start);
+  assert.equal(validateProject(result.project), result.project);
+  return result.project;
+}
+
+test("a drag moves freely, snaps on approach, crosses the neighbor at its midpoint and releases", () => {
+  const p = arrange([jaw(.5), 50], [jaw(.2, 300), 500], [preset("眼球", { gaze_lr: 1 }, 200), 350]);
+  const [moving, neighbor] = p.items;
+  const original = structuredClone(p);
+  const before = neighbor.startMs - moving.durationMs;
+  const after = neighbor.startMs + neighbor.durationMs;
+  checkSnapMove(p, moving, 379.4, 379, null); // 21 ms away, also overlaps the unrelated gaze row.
+  for (const target of [380, 399, 400, 401, 599, 600])
+    checkSnapMove(p, moving, target, before, neighbor.startMs);
+  const reversed = { ...p, items: [...p.items].reverse() };
+  checkSnapMove(reversed, moving, 600, before, neighbor.startMs);
+  for (const target of [601, 799, 800, 820])
+    checkSnapMove(p, moving, target, after, after);
+  const crossed = checkSnapMove(p, moving, 820.6, 821, null);
+  checkSnapMove(crossed, moving, 590, before, neighbor.startMs);
+  assert.deepEqual(p, original);
+});
+
+test("a move aligns either edge to either cross-track boundary and releases outside the threshold", () => {
+  const p = arrange([jaw(.5, 100), 50], [preset("眼球", { gaze_lr: 1 }, 300), 500]);
+  const [moving] = p.items;
+  checkSnapMove(p, moving, 520, 500, 500); // Start to start.
+  checkSnapMove(p, moving, 685, 700, 800); // End to end.
+  checkSnapMove(p, moving, 819, 800, 800); // Start to end.
+  checkSnapMove(p, moving, 380, 400, 500); // End to start.
+  checkSnapMove(p, moving, 521, 521, null);
+});
+
+test("a cross-track move aligns a staggered sibling and rejects positions blocked on any linked track", () => {
+  const linked = preset("并联", { gaze_lr: 1, brow_l_head: 1 }, 200);
+  const p = arrange([linked, 100], [jaw(.2, 300), 900]);
+  Object.assign(p.items[1], { startMs: 150, durationMs: 60 });
+  const aligned = checkSnapMove(p, p.items[0], 785, 790, 900);
+  assert.equal(aligned.items[1].startMs + aligned.items[1].durationMs, 900);
+
+  // The jaw start at 798 would put the brow inside a neighbor ending at 799.25.
+  const blocked = arrange([linked, 50], [preset("眉毛", { brow_l_head: 1 }, 299.25), 500], [jaw(.2), 798]);
+  checkSnapMove(blocked, blocked.items[0], 805, 805, null);
+});
+
+test("an overlapping move uses the same-track obstacle even when a closer cross-track start would fit", () => {
+  const p = arrange([jaw(.5), 50], [jaw(.2, 299.25), 500], [preset("眼球", { gaze_lr: 1 }, 200), 805]);
+  const [moving] = p.items;
+  assert.ok(moveOrResizeInstance(p, moving.id, { startMs: 805 }));
+  // The jaw ends at 799.25. Its rounded right-hand placement still overlaps.
+  checkSnapMove(p, moving, 795, 400, 500);
+});
+
+test("move snap ties prefer the same track, then the earlier placement and guide", () => {
+  const p = arrange([jaw(.5), 50], [preset("眼球", { gaze_lr: 1 }, 250), 580], [jaw(.3), 700]);
+  for (const project of [p, { ...p, items: [...p.items].reverse() }]) {
+    checkSnapMove(project, p.items[0], 585, 580, 580);
+    checkSnapMove(project, p.items[0], 590, 600, 700);
+  }
+  // Each 100 ms neighbor offers both its start and its end as a guide for the same placement.
+  const equal = arrange([jaw(.5), 50], [preset("眼球", { gaze_lr: 1 }, 100), 520],
+    [preset("眉毛", { brow_l_head: 1 }, 100), 500]);
+  checkSnapMove(equal, equal.items[0], 510, 500, 500);
+});
+
+test("crossing a cluster skips internal edges and gaps too short for the moving block", () => {
+  const p = arrange([jaw(.1, 200), 0], [jaw(.3, 300), 800], [jaw(.2, 200), 1120], [jaw(.1, 180), 1320]);
+  const moving = p.items[0];
+  for (const target of [610, 800, 1049, 1050]) checkSnapMove(p, moving, target, 600, 800);
+  for (const target of [1051, 1110, 1320, 1500, 1520]) checkSnapMove(p, moving, target, 1500, 1500);
+  checkSnapMove(p, moving, 1521, 1521, null);
+});
+
+test("a gap that fits exactly remains available for both moving and dropping a clip", () => {
+  const clip = jaw(.1, 200);
+  const p = arrange([clip, 0], [jaw(.3, 300), 800], [jaw(.2, 180), 1300]);
+  const fit = checkSnapMove(p, p.items[0], 1130, 1100, 1100);
+  assert.equal(fit.items[0].startMs + fit.items[0].durationMs, fit.items[2].startMs);
+  assert.equal(snapInsertStart(p, clip, 1070, 20), 1100);
+});
+
+test("a left-wall obstacle parks the block flush even when already there", () => {
+  const p = arrange([jaw(.5), 1000], [jaw(.2, 700), 0]);
+  const parked = checkSnapMove(p, p.items[0], 50, 700, 700);
+  checkSnapMove(parked, parked.items[0], -100, 700, 700);
+  assert.deepEqual(snapMoveInstance(p, "missing", 50, 20), { project: null, startMs: null, snapTimeMs: null });
+  // Neither rounded flush placement fits beside this fractional, wall-bound neighbor.
+  const fractional = arrange([jaw(.5), 1000], [jaw(.2, 700.25), 0]);
+  assert.deepEqual(snapMoveInstance(fractional, fractional.items[0].id, 50, 20),
+    { project: null, startMs: null, snapTimeMs: null });
+});
+
+test("a parallel move checks every track, preserves offsets, and bounds the whole instance", () => {
+  const linked = preset("并联", { gaze_ud: 1, brow_l_head: 1 }, 200);
+  const p = arrange([linked, 100], [preset("眼球", { gaze_ud: 1 }, 300), 600],
+    [preset("眉毛", { brow_l_head: 1 }, 300), 850]);
+  const [gaze, brow] = p.items;
+  Object.assign(brow, { startMs: 150, durationMs: 100 });
+  const before = checkSnapMove(p, gaze, 740, 400, 600);
+  assert.equal(before.items[1].startMs, 450);
+  // The nearer gaze end at 900 would put the brow inside its own obstacle.
+  const after = checkSnapMove(p, gaze, 900, 1100, 1150);
+  assert.equal(after.items[1].startMs, p.items[3].startMs + p.items[3].durationMs);
+  assert.equal(checkSnapMove(p, brow, -500, 50, null).items[0].startMs, 0);
+  const atEnd = checkSnapMove(p, brow, projectLimitMs, projectLimitMs - 150, null);
+  assert.equal(atEnd.items[0].startMs + gaze.durationMs, projectLimitMs);
+});
+
+function checkSnapResize(
+  p: Project, item: Item, edge: "left" | "right", request: number, min: number,
+  duration: number, guide: number | null, snapMs = 20,
+) {
+  const result = snapResizeInstanceEdge(p, item, edge, request, min, snapMs);
+  assert.deepEqual([result.durationMs, result.snapTimeMs, result.clampedToMin],
+    [duration, guide, request <= min], `${edge} resize to ${request}`);
+  assert.ok(result.project);
+  const row = result.project.items.find(row => row.id === item.id)!;
+  assert.equal(row.durationMs, duration);
+  assert.equal(row.startMs, edge === "right" ? item.startMs : item.startMs + item.durationMs - duration);
+  assert.equal(validateProject(result.project), result.project);
+  return result.project;
+}
+
+test("both resize edges snap at the threshold, stop flush past a neighbor, and respect the speed floor", () => {
+  const p = arrange([jaw(.4, 200, "target"), 500], [jaw(0, 150), 200], [jaw(.2, 200), 950]);
+  const item = p.items[0];
+  const min = evaluateTimelineDiagnostics(p, profile).resizeMinDurations.get(item.id)!.minMs;
+  assert.ok(min > 1 && min < item.durationMs);
+  for (const [edge, ceiling, contact] of [["left", 350, 350], ["right", 450, 950]] as const) {
+    checkSnapResize(p, item, edge, ceiling - 21.2, min, ceiling - 21, null);
+    checkSnapResize(p, item, edge, ceiling - 20, min, ceiling, contact);
+    const flush = checkSnapResize(p, item, edge, ceiling + 300, min, ceiling, contact);
+    checkSnapResize(flush, flush.items[0], edge, ceiling + 50, min, ceiling, contact);
+    for (const requested of [min - 1, min]) checkSnapResize(p, item, edge, requested, min, min, null);
+    assert.deepEqual(snapResizeInstanceEdge(p, item, edge, 1, ceiling + 1, 20),
+      { project: null, durationMs: null, snapTimeMs: null, clampedToMin: true });
+  }
+});
+
+test("shrinking to the minimum never snaps wider to a neighbor 30 ms beyond it", () => {
+  const minMs = 100, snapMs = 50, start = 500;
+  const contactDuration = minMs + 30;
+  const p = arrange([jaw(.4, contactDuration), start], [jaw(0, 100), start - 100], [jaw(0), start + contactDuration]);
+  const item = p.items[0];
+  for (const edge of ["left", "right"] as const) {
+    const contact = edge === "left" ? start : start + contactDuration;
+    for (const request of [minMs, minMs - 1])
+      checkSnapResize(p, item, edge, request, minMs, minMs, null, snapMs);
+    checkSnapResize(p, item, edge, minMs + 1, minMs, contactDuration, contact, snapMs);
+    // A neighbor exactly at the minimum still gets a guide, even on a much shorter request.
+    checkSnapResize(p, item, edge, 1, contactDuration, contactDuration, contact, snapMs);
+  }
+});
+
+test("both resize handles align to either cross-track edge and keep the physical minimum", () => {
+  const p = arrange([jaw(.4, 200), 1000], [preset("眼球", { gaze_lr: 1 }, 80), 1060]);
+  const [item] = p.items;
+  for (const [edge, nearGuide, farGuide] of [["right", 1060, 1140], ["left", 1140, 1060]] as const) {
+    checkSnapResize(p, item, edge, 40, 20, 60, nearGuide);
+    checkSnapResize(p, item, edge, 160, 20, 140, farGuide);
+    checkSnapResize(p, item, edge, 100, 20, 100, null);
+    checkSnapResize(p, item, edge, 100, 20, 60, nearGuide, 50);
+    for (const request of [49, 50]) checkSnapResize(p, item, edge, request, 50, 50, null);
+    checkSnapResize(p, item, edge, 51, 50, 60, nearGuide);
+    checkSnapResize(p, item, edge, 66, 65, 66, null); // The closer 60 ms alignment is below the floor.
+  }
+});
+
+test("resize picks a closer cross-track edge but gives the same-track ceiling ties and overruns", () => {
+  const p = arrange([jaw(.4, 200), 1000], [jaw(.1), 800], [jaw(.2), 1300],
+    [preset("眼球", { gaze_lr: 1 }, 30), 890], [preset("眼球", { gaze_lr: 0 }, 30), 1280]);
+  for (const [edge, crossGuide, ceilingGuide] of [["left", 920, 900], ["right", 1280, 1300]] as const) {
+    checkSnapResize(p, p.items[0], edge, 281, 20, 280, crossGuide);
+    for (const request of [290, 300, 309, 500])
+      checkSnapResize(p, p.items[0], edge, request, 20, 300, ceilingGuide);
+  }
+});
+
+test("cross-track resize skips a colliding alignment and scales a staggered sibling to the next edge", () => {
+  const linked = preset("并联", { gaze_lr: 1, brow_l_head: 1 }, 200);
+  const p = arrange([linked, 1000], [preset("眉毛", { brow_l_head: 0 }, 50), 1200], [jaw(.2, 78), 1102]);
+  Object.assign(p.items[1], { startMs: 1300, durationMs: 100 });
+  // Aligning the gaze end at 1102 would push the brow into its own neighbor.
+  assert.equal(resizeInstanceEdge(p, p.items[0], "right", 102, 20), null);
+  const aligned = checkSnapResize(p, p.items[0], "right", 99, 20, 90, 1180);
+  assert.equal(aligned.items[1].startMs + aligned.items[1].durationMs, 1180);
+});
+
+test("parallel resize finds the tightest contact on a staggered sibling and keeps the opposite edge fixed", () => {
+  const linked = preset("并联", { gaze_lr: 1, brow_l_head: 1 }, 200);
+  const eye = preset("眼球", { gaze_lr: 0 }, 100), brow = preset("眉毛", { brow_l_head: 0 }, 100);
+  const p = arrange([linked, 1000], [eye, 600], [brow, 800], [eye, 1800], [brow, 1420]);
+  Object.assign(p.items[1], { startMs: 1050, durationMs: 100 });
+  const original = structuredClone(p);
+  const left = checkSnapResize(p, p.items[0], "left", 395, 50, 400, 900);
+  assert.equal(left.items[1].startMs, left.items[3].startMs + left.items[3].durationMs);
+  const right = checkSnapResize(p, p.items[0], "right", 999, 50, 560, 1420);
+  assert.equal(right.items[1].startMs + right.items[1].durationMs, right.items[5].startMs);
+  assert.deepEqual(p, original);
+});
+
+test("resize respects project bounds and rejects a staggered collision without showing a guide", () => {
+  const linked = preset("并联", { gaze_lr: 1, brow_l_head: 1 }, 200);
+  const p = arrange([linked, 1000], [preset("眉毛", { brow_l_head: 0 }, 50), 1200]);
+  Object.assign(p.items[1], { startMs: 1300, durationMs: 100 });
+  // Shrinking the offset from the gaze pivot moves the brow into the intervening neighbor.
+  assert.deepEqual(snapResizeInstanceEdge(p, p.items[0], "right", 110, 20, 20),
+    { project: null, durationMs: null, snapTimeMs: null, clampedToMin: false });
+  const empty = arrange([linked, 100]);
+  delete empty.items[0].instanceId;
+  delete empty.items[1].instanceId;
+  empty.items[1].durationMs = 400;
+  const right = checkSnapResize(empty, empty.items[0], "right", projectLimitMs, 20, (projectLimitMs - 100) / 2, null);
+  assert.equal(right.items[1].startMs + right.items[1].durationMs, projectLimitMs);
+  checkSnapResize(empty, empty.items[0], "left", 400, 20, 300, null);
+});
+
+test("library drops snap before or after a neighbor only on approach or overlap", () => {
+  const clip = jaw(.5), p = arrange([jaw(.2, 300), 500], [preset("眼球", { gaze_lr: 1 }), 0]);
+  const original = structuredClone(p);
+  for (const [target, expected] of [
+    [-5, 0], [379.1, 379], [380, 400], [410, 400], [600, 400], [601, 800], [820, 800], [821, 821],
+  ]) {
+    const start = snapInsertStart(p, clip, target, 20);
+    assert.equal(start, expected, `drop at ${target}`);
+    assert.equal(insertClip(p, clip, start).items.at(-1)!.startMs, expected);
+  }
+  assert.deepEqual(p, original);
+});
+
+test("library drops preserve fractional flush edges from scaled actions", () => {
+  const clip = jaw(.5, 100.25);
+  const p = storeClip(arrange([jaw(.2, 300.5), 500]), clip);
+  const [neighbor] = p.items;
+  for (const target of [390, 420, 780, 810]) {
+    const snappedStartMs = snapInsertStart(p, clip, target, 20);
+    const placed = insertClip(p, clip, { snappedStartMs }).items.at(-1)!;
+    assert.equal(placed.startMs, snappedStartMs);
+    if (target < neighbor.startMs) assert.equal(placed.startMs + placed.durationMs, neighbor.startMs);
+    else assert.equal(placed.startMs, neighbor.startMs + neighbor.durationMs);
+  }
+  assert.equal(insertClip(p, clip, 810.5).items.at(-1)!.startMs, 811);
+});
+
+test("library drops align either edge to either cross-track boundary, preserving fractional times", () => {
+  const clip = jaw(.5, 100.25);
+  const p = storeClip(arrange([preset("眼球", { gaze_lr: 1 }, 300.5), 500]), clip);
+  for (const [target, expected] of [[520, 500], [688, 700.25], [812, 800.5], [395, 399.75], [521, 521]]) {
+    const snappedStartMs = snapInsertStart(p, clip, target, 20);
+    assert.equal(snappedStartMs, expected, `drop at ${target}`);
+    assert.equal(insertClip(p, clip, { snappedStartMs }).items.at(-1)!.startMs, expected);
+  }
+});
+
+test("cross-track drop candidates respect every destination, occupied targets and the timeline end", () => {
+  const linked = preset("并联", { gaze_lr: 1, jaw_open: 1 }, 100);
+  const p = storeClip(arrange([jaw(.3, 300), 500], [preset("眼皮", { lid_tl: 0 }, 207), 590]), linked);
+  for (const [target, expected] of [[805, 800], [594, 400]]) {
+    const snappedStartMs = snapInsertStart(p, linked, target, 20);
+    assert.equal(snappedStartMs, expected);
+    assert.deepEqual(insertClip(p, linked, { snappedStartMs }).items.slice(-2).map(i => i.startMs), [expected, expected]);
+  }
+  const atEnd = arrange([preset("眼皮", { lid_tl: 0 }, 3), projectLimitMs - 18]);
+  assert.equal(snapInsertStart(atEnd, jaw(.5, 20), projectLimitMs - 20, 20), projectLimitMs - 35);
+});
+
+test("a library drop uses only flush placements that fit all destination tracks and the project bounds", () => {
+  const linked = preset("并联", { gaze_lr: 1, jaw_open: 1 }, 100);
+  const p = arrange([jaw(.3, 200), 500], [preset("眼球", { gaze_lr: 0 }, 180), 720]);
+  for (const [target, expected] of [[650, 400], [651, 900]]) {
+    const start = snapInsertStart(p, linked, target, 20);
+    assert.equal(start, expected);
+    assert.deepEqual(insertClip(p, linked, start).items.slice(-2).map(row => row.startMs), [expected, expected]);
+  }
+  const atEnd = arrange([jaw(.2, 300), projectLimitMs - 300]);
+  assert.equal(snapInsertStart(atEnd, linked, projectLimitMs - 50, 20), projectLimitMs - 400);
+});
+
+test("clip minimum uses rounded calibrated endpoints, both jaw servos and each easing peak", () => {
+  const custom = defaults();
+  Object.assign(custom.servos.find((s) => s.id === "JL")!, {
+    min: 10,
+    mid: 40,
+    max: 140,
+  });
+  const c = jaw(0.5, 500, "target");
+  for (const [easing, minMs] of Object.entries({
+    linear: 400,
+    step: 400,
+    easeInOut: 600,
+    easeIn: 800,
+    easeOut: 800,
+  })) {
+    c.steps[0].easing = easing as Easing;
+    assert.deepEqual(clipMinDuration(c, custom), {
+      minMs,
+      tooFast: minMs > 500,
+      travelDeg: 100,
+      bottleneckDof: "jaw_open",
+      maxDegPerSec: 250,
+      bottleneckServoId: "JL",
+    });
+  }
+  const stationary = clipMinDuration(c, custom, { ...rest, jaw_open: 0.5 });
+  assert.equal(stationary.minMs, 1);
+  assert.equal(stationary.bottleneckServoId, null);
+  const oneDegree = preset("nudge", { gaze_lr: 0.51 }, 19);
+  assert.equal(clipMinDuration(oneDegree, custom).minMs, 20);
+  assert.equal(clipMinDuration(oneDegree, custom).tooFast, true);
+});
+
+test("blink and wink travel at 375 degrees/s with an 80 ms close, 60 ms hold and 80 ms open", () => {
+  for (const c of newProject().clips.filter((c) =>
+    ["双眼眨眼", "左眼 Wink"].includes(c.name),
+  )) {
+    const p = arrange([c, 0]);
+    assert.equal(c.durationMs, 220);
+    assert.equal(itemSpeedInfo(p, p.items[0], profile).peakDegPerSec, 375);
+    assert.deepEqual(
+      c.steps.map((s) => [s.offsetMs, s.durationMs, s.easing]),
+      [
+        [0, 80, "linear"],
+        [140, 80, "linear"],
+      ],
+    );
+    assert.equal(clipMinDuration(c, profile).minMs, 207);
+    assert.equal(evaluateTimeline(p, 80).lid_tl, 0);
+    assert.equal(evaluateTimeline(p, 140).lid_tl, 0);
+    assert.equal(evaluateTimeline(p, 180).lid_tl, 0.5);
+    assert.equal(
+      evaluateTimeline(p, 110).lid_tr,
+      c.name === "左眼 Wink" ? 1 : 0,
+    );
+    assert.equal(
+      computeItemMinDuration(p, { ...p.items[0], durationMs: 206 }, profile)
+        .tooFast,
+      true,
+    );
+  }
+});
+
+test("multi-step scaling rounds each servo travel up before scaling back to clip duration", () => {
+  const c = jaw(0.5, 500, "target");
+  c.steps[0].durationMs = 100;
+  c.steps.push({
+    ...c.steps[0],
+    offsetMs: 300,
+    durationMs: 25,
+    values: { jaw_open: 0.9 },
+  });
+  // The final 14.4° at 250°/s needs 57.6 ms, rounded to 58 ms before scaling by 500 / 25.
+  assert.equal(clipMinDuration(c, profile).minMs, 1160);
+  const p = arrange([c, 0]);
+  const item = { ...p.items[0], durationMs: 1160 };
+  assert.equal(computeItemMinDuration(p, item, profile).tooFast, false);
+  assert.equal(
+    computeItemMinDuration(p, { ...item, easingOverride: "easeOut" }, profile)
+      .minMs,
+    2320,
+  );
+});
+
+test("an upstream target doubles the gaze travel and either resize edge preserves its opposite edge", () => {
+  const left = preset("left", { gaze_lr: 0, brow_l_head: 0.5 }, 150);
+  const right = preset("right", { gaze_lr: 1 }, 550);
+  const before = arrange([left, 600]);
+  assert.equal(
+    computeItemMinDuration(before, before.items[0], profile).minMs,
+    113,
+  );
+  const p = insertClip(
+    { ...before, clips: [...before.clips, right] },
+    right,
+    0,
+  );
+  const anchor = p.items[1];
+  const diag = evaluateTimelineDiagnostics(p, profile);
+  assert.equal(diag.minDurations.get(anchor.id)!.minMs, 1);
+  const floor = diag.instanceMinDurations.get(instanceKey(anchor))!;
+  assert.deepEqual(floor, {
+    minMs: 225,
+    tooFast: true,
+    bottleneckServoId: "gaze_lr",
+    bottleneckDof: "gaze_lr",
+    travelDeg: 60,
+    maxDegPerSec: 400,
+  });
+  assert.equal(resizeInstanceEdge(p, anchor, "left", 5, floor.minMs), null);
+  const fixed = resizeInstanceEdge(p, anchor, "right", 5, floor.minMs)!;
+  for (const item of fixed.items.slice(0, 2)) {
+    assert.equal(item.startMs, 600);
+    assert.equal(item.durationMs, 225);
+    assert.equal(computeItemMinDuration(fixed, item, profile).tooFast, false);
+  }
+  const blocked = insertClip(p, right, 750);
+  assert.equal(
+    resizeInstanceEdge(blocked, anchor, "right", 5, floor.minMs),
+    null,
+  );
+  const longer = moveOrResizeInstance(fixed, anchor.id, { durationMs: 500 })!;
+  const trimmed = resizeInstanceEdge(
+    longer,
+    longer.items[1],
+    "left",
+    1,
+    floor.minMs,
+  )!;
+  assert.ok(
+    trimmed.items
+      .slice(0, 2)
+      .every((i) => i.startMs === 875 && i.durationMs === 225),
+  );
+});
+
+test("unequally stretched legacy rows expose the correct resize floor for either anchor", () => {
+  const p = arrange([preset("linked", { gaze_lr: 1, jaw_open: 1 }, 500), 0]);
+  const [eye, jaw] = p.items;
+  delete eye.instanceId;
+  delete jaw.instanceId;
+  jaw.durationMs = 250;
+  const diag = evaluateTimelineDiagnostics(p, profile);
+  assert.equal(diag.minDurations.get(eye.id)!.minMs, 113);
+  assert.equal(diag.minDurations.get(jaw.id)!.minMs, 216);
+  assert.equal(diag.instanceMinDurations.get(instanceKey(eye))!.minMs, 216);
+  for (const anchor of [eye, jaw]) {
+    const floor = diag.resizeMinDurations.get(anchor.id)!;
+    assert.equal(floor.minMs, anchor === eye ? 432 : 216);
+    const next = resizeInstanceEdge(p, anchor, "right", 1, floor.minMs)!;
+    assert.deepEqual(
+      next.items.map((i) => i.durationMs),
+      [432, 216],
+    );
+    assert.ok(
+      [
+        ...evaluateTimelineDiagnostics(next, profile).minDurations.values(),
+      ].every((info) => !info.tooFast),
+    );
+  }
+});
+
+test("asymmetric calibration checks both half-range slopes over the actual easing intervals", () => {
+  const custom = defaults();
+  const motor = custom.servos.find(s => s.id === "gaze_lr")!;
+  Object.assign(motor, {min:60, mid:80, max:120});
+  const c = preset("sweep", { gaze_lr: 1 }, 120);
+  const p = arrange([c, 0]);
+  function result(easing: Easing, from = 0) {
+    p.items[0].easingOverride = easing;
+    return evaluateTimelineDiagnostics(p, custom, { ...rest, gaze_lr: from });
+  }
+  const lin = result("linear");
+  assert.equal(Math.round(lin.speeds.get(p.items[0].id)!.peakDegPerSec), 667);
+  assert.equal(lin.minDurations.get(p.items[0].id)!.minMs, 200);
+  for (const reverse of [false, true]) {
+    motor.reverse = reverse;
+    for (const easing of ["easeIn", "easeOut", "easeInOut"] as const) {
+      const diagnostic = result(easing);
+      // Independent numerical derivative of the continuous physical trajectory.
+      const physical = (t: number) => {
+        const u = ease(easing, t), x = reverse ? 1 - u : u;
+        return x <= .5 ? 60 + 40 * x : 80 + 80 * (x - .5);
+      };
+      let maximum = 0;
+      for (let i = 1; i <= 10000; i++)
+        maximum = Math.max(maximum, Math.abs(physical(i / 10000) - physical((i-1) / 10000)) / .000012);
+      near(diagnostic.speeds.get(p.items[0].id)!.peakDegPerSec, maximum, .3);
+    }
+  }
+});

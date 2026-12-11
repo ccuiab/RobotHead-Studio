@@ -1,3 +1,4 @@
+const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const root = path.resolve(__dirname, "../..");
@@ -20,10 +21,21 @@ const env = {
 };
 delete env.ELECTRON_RUN_AS_NODE;
 const build = task === "mac" || task === "win";
-const bin = build ? process.execPath : require("electron");
-const args = build
-  ? [require.resolve("electron-builder/cli.js"), "--" + task]
-  : [".", ...(task === "smoke" ? ["--studio-smoke"] : [])];
+fs.mkdirSync(cache("tmp"), { recursive: true });
+let bin = process.execPath;
+let args;
+if (task === "test") {
+  const tests = fs
+    .readdirSync(path.join(root, "app/tests"))
+    .filter((name) => name.endsWith(".test.ts"))
+    .map((name) => path.join("tests", name));
+  args = ["--import", "tsx", "--test", ...tests];
+} else if (build) {
+  args = [require.resolve("electron-builder/cli.js"), "--" + task];
+} else {
+  bin = require("electron");
+  args = [".", ...(task === "smoke" ? ["--studio-smoke"] : [])];
+}
 const result = spawnSync(bin, args, {
   cwd: path.join(root, "app"),
   env,
