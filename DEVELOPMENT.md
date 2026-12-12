@@ -1,8 +1,10 @@
 # Developing RobotHead Studio
 
-[Overview](README.md) · [Desktop builds, examples and illustrated PDF guides](https://github.com/ccuiab/RobotHead-Studio/releases/latest)
+[Overview](README.md) · [Desktop builds, example project and illustrated PDF guides](https://github.com/ccuiab/RobotHead-Studio/releases/latest)
 
 Run `node app/scripts/install.cjs` at the repository root. The installer uses the npm lockfile. From `app/`, `npm run dev` builds both processes and starts Electron. `npm start` reuses the previous build.
+
+The [five pre-release snapshots](https://github.com/ccuiab/RobotHead-Studio/commits/f80f5c1c3bbb557e4973957956055180484076f1/) cover the first editor through the portable Windows build. These historical sources omit the local 3D model.
 
 ## Code map
 

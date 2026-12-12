@@ -2,14 +2,14 @@
 
 RobotHead Studio is an open-source motion editor for [Will Cogley’s animatronic head](https://nmrobots.com/collections/diy-tools). It coordinates 21 servos across 20 axes using a classic Arduino Nano and two PCA9685 boards. The two jaw servos move together.
 
-[Download the app](https://github.com/ccuiab/RobotHead-Studio/releases/latest) · [English guide (PDF)](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Guide-en.pdf) · [Chinese guide (PDF)](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Guide-zh-CN.pdf) · [Development](DEVELOPMENT.md)
+[Download the app](https://github.com/ccuiab/RobotHead-Studio/releases/latest) · [English guide (A4 PDF)](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Guide-en.pdf) · [Chinese guide (A4 PDF)](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Guide-zh-CN.pdf) · [Development](DEVELOPMENT.md)
 
 ## Try a show offline
 
 1. Download the macOS Apple silicon DMG or Windows x64 portable EXE and [The Entertainer project and soundtrack](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Examples.zip). Extract the ZIP and keep the JSON and Ogg files together.
 2. Choose **File → Open Project** and open [The Entertainer](examples/The%20Entertainer/entertainer.json). Leave **Sync to Robot** off. Press **Space** to play. The 61.2-second show uses all 20 axes, with curved gaze paths, alternating winks and a new stereo arrangement of [Scott Joplin’s score](https://www.loc.gov/item/2023864238/).
 
-Studio flags potential mechanical interference on the timeline. Verify clearance on the actual mechanism.
+Studio checks for mechanical interference and marks affected actions in red.
 
 ## Connect the head
 
