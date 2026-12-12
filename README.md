@@ -6,9 +6,10 @@ RobotHead Studio is an open-source motion editor for [Will Cogley’s animatroni
 
 ## Try a show offline
 
-1. Download the macOS Apple silicon DMG or Windows x64 portable EXE and the [examples](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Examples.zip). Extract the examples and keep each project beside its audio.
+1. Download the macOS Apple silicon DMG or Windows x64 portable EXE and [The Entertainer project and soundtrack](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Examples.zip). Extract the ZIP and keep the JSON and Ogg files together.
 2. Choose **File → Open Project** and open [The Entertainer](examples/The%20Entertainer/entertainer.json). Leave **Sync to Robot** off. Press **Space** to play. The 61.2-second show uses all 20 axes, with curved gaze paths, alternating winks and a new stereo arrangement of [Scott Joplin’s score](https://www.loc.gov/item/2023864238/).
-3. Open [lid-check.json](examples/lid-check.json). Select either red block to see the affected parts in yellow on the 3D head. The rough check leaves export available. Confirm clearance on the real mechanism.
+
+Studio flags potential mechanical interference on the timeline. Verify clearance on the actual mechanism.
 
 ## Connect the head
 
