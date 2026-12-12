@@ -1,6 +1,7 @@
-import { angle, defaults, type Profile, type Servo } from "./hardware";
+import { angle, type Profile } from "./hardware";
 import { servoSpecs } from "./servoSpecs";
-import { migrateProject, splitMouthTracks, type SavedProject } from "./migration";
+import { splitMouthTracks, type SavedProject } from "./migration";
+export { migrateProject as validateProject } from "./migration";
 
 export const groups = {
   gaze: ["gaze_lr", "gaze_ud"],
@@ -62,23 +63,20 @@ export const trackNames = groupNames;
 export function trackOf(d: Dof): Track {
   return groupIds.find((g) => (groups[g] as readonly Dof[]).includes(d))!;
 }
-export type Easing = "linear" | "easeInOut" | "easeIn" | "easeOut" | "step";
+// Older project files can still contain these values.
+const savedEasings = ["linear", "easeInOut", "easeIn", "easeOut", "step"] as const;
+export type Easing = (typeof savedEasings)[number];
 export type ActionMode = "delta" | "target" | "rest";
-export const easingNames: Record<Easing, string> = {
-  easeInOut: "缓入缓出",
-  linear: "匀速",
-  easeIn: "缓入",
-  easeOut: "缓出",
-  step: "瞬间跳变",
-};
 export const modeNames: Record<ActionMode, string> = {
   target: "变动到姿态",
   delta: "相对增减 Δ",
   rest: "回自然位",
 };
-export interface ActionStep {
+export interface StepTiming {
   offsetMs: number;
   durationMs: number;
+}
+export interface ActionStep extends StepTiming {
   mode: ActionMode;
   easing: Easing;
   values: Sparse;
@@ -96,6 +94,7 @@ export interface Item {
   track: Track;
   startMs: number;
   durationMs: number;
+  stepTimings?: StepTiming[];
   easingOverride?: Easing;
   /** Unmatched combined row retained when opening an older project. */
   legacyPlaceholder?: true;
@@ -114,6 +113,128 @@ export const uid = () => crypto.randomUUID();
 export const projectLimitMs = 86_400_000;
 export const gazeYaw = (screenX: number) => (screenX - 0.5) * (Math.PI / 3);
 
+export const MAX_CLIP_STEPS = 4;
+const maxTimingMs = 600_000;
+function cleanMs(ms: number) {
+  const nearest = Math.round(ms);
+  return Math.abs(ms - nearest) <= 4 * Number.EPSILON * Math.abs(ms) ? nearest : ms;
+}
+const stepEnd = (step: StepTiming) => step.offsetMs + step.durationMs;
+const gapBefore = (steps: readonly StepTiming[], i: number) =>
+  i === 0 ? 0 : Math.max(0, steps[i].offsetMs - stepEnd(steps[i - 1]));
+export const sequentialSteps = (steps: readonly StepTiming[]) => steps[0]?.offsetMs === 0 &&
+  steps.every((s, i) => i === 0 || s.offsetMs + 1e-7 >= stepEnd(steps[i - 1]));
+
+export function clipStepTiming(clip: Clip) {
+  return {
+    sequential: sequentialSteps(clip.steps),
+    totalMs: clip.durationMs,
+    stepDurations: clip.steps.map(s => s.durationMs),
+    gaps: clip.steps.map((_, i) => gapBefore(clip.steps, i)),
+  };
+}
+
+function packTimings<T extends StepTiming>(steps: readonly T[], gaps: readonly number[]): T[] {
+  let end = 0;
+  return steps.map((step, i) => {
+    const offsetMs = end + gaps[i];
+    end = offsetMs + step.durationMs;
+    return { ...step, offsetMs };
+  });
+}
+function packSteps(clip: Clip, steps: ActionStep[], gaps: number[]): Clip {
+  const packed = packTimings(steps, gaps);
+  const durationMs = stepEnd(packed.at(-1)!);
+  return durationMs <= projectLimitMs ? { ...clip, steps: packed, durationMs } : clip;
+}
+
+export function addClipStep(clip: Clip): { clip: Clip; selectedStep: number } {
+  const steps = clip.steps;
+  const prev = steps.at(-1)!;
+  if (steps.length >= MAX_CLIP_STEPS) return { clip, selectedStep: steps.length - 1 };
+  const awayFromRest = (Object.keys(prev.values) as Dof[]).some(d =>
+    Math.abs(prev.values[d]! - rest[d]) > 1e-6);
+  const step: ActionStep = {
+    offsetMs: Math.max(...steps.map(stepEnd)) + Math.round(prev.durationMs * 0.5),
+    durationMs: Math.max(20, Math.round(prev.durationMs)),
+    mode: "target",
+    easing: "linear",
+    values: awayFromRest ? naturalValues(prev.values) : { ...prev.values },
+  };
+  if (stepEnd(step) > projectLimitMs) return { clip, selectedStep: steps.length - 1 };
+  return { clip: { ...clip, steps: [...steps, step], durationMs: stepEnd(step) }, selectedStep: steps.length };
+}
+
+export function removeClipStep(clip: Clip, index: number): { clip: Clip; selectedStep: number } {
+  const steps = clip.steps;
+  if (steps.length <= 1 || !steps[index])
+    return { clip, selectedStep: clamp(Math.trunc(index) || 0, 0, steps.length - 1) };
+  const gaps = steps.map((_, i) => gapBefore(steps, i));
+  gaps.splice(index, 1);
+  gaps[0] = 0;
+  const next = packSteps(clip, steps.filter((_, i) => i !== index), gaps);
+  return { clip: next, selectedStep: Math.min(index, next.steps.length - 1) };
+}
+
+export function setClipStepDuration(clip: Clip, index: number, durationMs: number): Clip {
+  if (!clip.steps[index] || Number.isNaN(durationMs)) return clip;
+  const d = clamp(Math.round(durationMs), 20, maxTimingMs);
+  const steps = clip.steps.map((s, i) => i === index ? { ...s, durationMs: d } : s);
+  if (steps.length === 1 || sequentialSteps(clip.steps))
+    return packSteps(clip, steps, steps.map((_, i) => gapBefore(clip.steps, i)));
+  const end = steps.reduce((max, step) => Math.max(max, stepEnd(step)), d);
+  return end <= projectLimitMs ? { ...clip, steps, durationMs: end } : clip;
+}
+
+export function setClipStepGap(clip: Clip, index: number, gapMs: number): Clip {
+  if (index < 1 || !clip.steps[index] || Number.isNaN(gapMs) || !sequentialSteps(clip.steps)) return clip;
+  const gaps = clip.steps.map((_, i) => i === index ?
+    clamp(Math.round(gapMs), 0, maxTimingMs) : gapBefore(clip.steps, i));
+  return packSteps(clip, clip.steps, gaps);
+}
+
+export function setClipTotalDuration(clip: Clip, totalDurationMs: number): Clip {
+  const steps = clip.steps;
+  if (Number.isNaN(totalDurationMs) || steps.length > maxTimingMs) return clip;
+  const minTotal = clamp(steps.length * 20, 20, maxTimingMs);
+  const total = clamp(Math.round(totalDurationMs), minTotal, maxTimingMs);
+  if (steps.length === 1) return setClipStepDuration(clip, 0, total);
+  const minimum = total >= steps.length * 20 ? 20 : 1;
+  if (!sequentialSteps(steps)) {
+    // Imported parallel steps keep their overlap when the total changes.
+    const start = steps.reduce((a, s) => Math.min(a, s.offsetMs), Infinity);
+    const end = steps.reduce((a, s) => Math.max(a, stepEnd(s)), 0);
+    const scaleTime = (ms: number) => Math.round((ms - start) / (end - start) * total);
+    return { ...clip, durationMs: total, steps: steps.map(s => {
+      const offsetMs = clamp(scaleTime(s.offsetMs), 0, total - minimum);
+      const endMs = clamp(scaleTime(stepEnd(s)), offsetMs + minimum, total);
+      return { ...s, offsetMs, durationMs: endMs - offsetMs };
+    }) };
+  }
+
+  const gaps = steps.map((_, i) => gapBefore(steps, i));
+  let remaining = total;
+  let weight = steps.reduce((sum, s, i) => sum + s.durationMs + gaps[i], 0);
+  // Pin short segments first. All other segments and pauses keep a common scale.
+  for (const duration of steps.map(s => s.durationMs).sort((a, b) => a - b)) {
+    if (duration * remaining >= minimum * weight) break;
+    remaining -= minimum;
+    weight -= duration;
+  }
+  const scale = weight > 0 ? remaining / weight : 0;
+  let idealEnd = 0, end = 0;
+  const scaled = steps.map((s, i) => {
+    idealEnd += gaps[i] * scale;
+    const latestStart = total - (steps.length - i) * minimum;
+    const offsetMs = clamp(Math.round(idealEnd), end, latestStart);
+    idealEnd += Math.max(minimum, s.durationMs * scale);
+    end = i === steps.length - 1 ? total :
+      clamp(Math.round(idealEnd), offsetMs + minimum, latestStart + minimum);
+    return { ...s, offsetMs, durationMs: end - offsetMs };
+  });
+  return { ...clip, steps: scaled, durationMs: total };
+}
+
 export function channels(c: Clip) {
   return dofs.filter((d) => c.steps.some((s) => s.values[d] !== undefined));
 }
@@ -122,19 +243,8 @@ export const samePose = (a: Pose, b?: Pose | null) =>
 export function clipTracks(c: Clip) {
   return [...new Set(channels(c).map(trackOf))];
 }
-export function ease(curve: Easing, phase: number) {
-  const u = clamp(phase);
-  switch (curve) {
-    case "step": // Phase covers only the calibrated slew, before the target hold.
-    case "linear":
-      return u;
-    case "easeInOut":
-      return u * u * (3 - 2 * u);
-    case "easeIn":
-      return u * u;
-    case "easeOut":
-      return u * (2 - u);
-  }
+export function ease(_curve: Easing, phase: number) {
+  return clamp(phase);
 }
 export function followLids(p: Pose, enabled: boolean): Pose {
   if (!enabled) return p;
@@ -150,30 +260,43 @@ export function followLids(p: Pose, enabled: boolean): Pose {
     );
   return result;
 }
+function scaleTimings(steps: readonly StepTiming[], from: number, to: number): StepTiming[] {
+  const at = (ms: number) => from === to ? ms : cleanMs(ms * to / from);
+  return steps.map(s => {
+    // Scale the duration directly: subtracting two large offsets can turn an
+    // exact physical floor into an apparent violation. Pin a flush final edge.
+    const flush = stepEnd(s) >= from;
+    const durationMs = flush && s.offsetMs === 0 ? to : Math.min(to, at(s.durationMs));
+    const offsetMs = flush && from !== to ? to - durationMs : at(s.offsetMs);
+    return { offsetMs, durationMs };
+  });
+}
+export function itemStepTimings(clip: Clip, item: Item): StepTiming[] {
+  return item.stepTimings?.length === clip.steps.length
+    ? item.stepTimings : scaleTimings(clip.steps, clip.durationMs, item.durationMs);
+}
 // Project each library step onto just the channels owned by this timeline row.
 export function placedSteps(clip: Clip, item: Item) {
-  const scale = item.durationMs / clip.durationMs;
-  const placedTime = (ms: number) => item.startMs +
-    (ms === clip.durationMs ? item.durationMs : ms * scale);
-  return clip.steps.flatMap((s) => {
+  const timings = itemStepTimings(clip, item);
+  return clip.steps.flatMap((s, stepIndex) => {
     const values = Object.fromEntries(
       Object.entries(s.values).filter(
         ([d]) => trackOf(d as Dof) === item.track,
       ),
     );
-    const start = placedTime(s.offsetMs);
-    const end = placedTime(s.offsetMs + s.durationMs);
+    const timing = timings[stepIndex];
     return Object.keys(values).length
       ? [
           {
             source: s,
-            end,
+            stepIndex,
+            end: item.startMs + stepEnd(timing),
             step: {
               ...s,
               values,
-              offsetMs: start,
-              durationMs: end - start,
-              easing: item.easingOverride ?? s.easing,
+              offsetMs: item.startMs + timing.offsetMs,
+              durationMs: timing.durationMs,
+              easing: "linear" as const,
             },
           },
         ]
@@ -183,42 +306,29 @@ export function placedSteps(clip: Clip, item: Item) {
 
 interface Transition {
   source: ActionStep;
-  clipDurationMs: number;
+  stepIndex: number;
   start: number;
   end: number;
-  /** Absolute time at which this channel reaches its target. */
-  arrival: number;
   duration: number;
-  easing: Easing;
   from: number;
   raw: number;
   to: number;
   item: Item;
 }
 function valueAt(s: Transition, ms: number) {
-  if (ms >= s.arrival) return s.to;
-  const phase = (ms - s.start) / (s.arrival - s.start);
-  return s.from + (s.to - s.from) * ease(s.easing, phase);
+  if (ms >= s.end) return s.to;
+  const phase = (ms - s.start) / s.duration;
+  return s.from + (s.to - s.from) * ease("linear", phase);
 }
-function angularTravel(m: Servo, from: number, to: number) {
-  return Math.abs(angle(m, to) - angle(m, from));
-}
-function stepSettleMs(travelDeg: number, limitDegPerSec: number) {
-  return travelDeg === 0 ? 0 : Math.max(20, Math.ceil(travelDeg * 1000 / limitDegPerSec));
-}
-function transitions(p: Project, startPose = rest, profile = defaults()) {
+function transitions(p: Project, startPose = rest) {
   const lanes = new Map<Dof, Transition[]>();
   const clips = new Map(p.clips.map((c) => [c.id, c]));
   const ordered = p.items
     .flatMap((item) =>
-      placedSteps(clips.get(item.clipId)!, item).map(({ source, step, end }) => ({
-        source, end,
-        item,
-        step,
-      })),
+      placedSteps(clips.get(item.clipId)!, item).map(placed => ({ ...placed, item })),
     )
     .sort((a, b) => a.step.offsetMs - b.step.offsetMs);
-  for (const { item, step, source, end } of ordered) {
+  for (const { item, step, source, stepIndex, end } of ordered) {
     for (const [key, v] of Object.entries(step.values)) {
       const d = key as Dof;
       const lane = lanes.get(d) ?? [];
@@ -228,25 +338,13 @@ function transitions(p: Project, startPose = rest, profile = defaults()) {
       const raw =
         step.mode === "rest" ? rest[d] : step.mode === "target" ? v : from + v;
       const to = clamp(raw);
-      let arrival = end;
-      if (step.easing === "step") {
-        let settleMs = 0;
-        for (const m of profile.servos) {
-          if (m.dof !== d) continue;
-          const travelDeg = angularTravel(m, from, to);
-          settleMs = Math.max(settleMs, stepSettleMs(travelDeg, servoSpecs[m.id].maxDegPerSec));
-        }
-        arrival = Math.min(end, step.offsetMs + settleMs);
-      }
       lane.push({
         source,
-        clipDurationMs: clips.get(item.clipId)!.durationMs,
+        stepIndex,
         item,
         start: step.offsetMs,
         end,
-        arrival,
         duration: step.durationMs,
-        easing: step.easing,
         from,
         raw,
         to,
@@ -260,11 +358,10 @@ function transitions(p: Project, startPose = rest, profile = defaults()) {
 export function compileTimeline(
   p: Project,
   baseOrProfile: Pose | Profile = rest,
-  profile?: Profile,
+  _profile?: Profile,
 ) {
-  const hasProfile = "servos" in baseOrProfile;
-  const basePose = hasProfile ? rest : baseOrProfile;
-  const lanes = transitions(p, basePose, hasProfile ? baseOrProfile : profile);
+  const basePose = "servos" in baseOrProfile ? rest : baseOrProfile;
+  const lanes = transitions(p, basePose);
   function poseAt(ms: number): Pose {
     const pose = { ...basePose };
     for (const [d, lane] of lanes) {
@@ -313,10 +410,10 @@ export function compileClip(c: Clip, basePose: Pose = rest, follow = false, prof
 }
 
 // Resolve legacy relative endpoints in the same rest-based context as a library preview.
-export function targetDraft(c: Clip, profile?: Profile): Clip {
-  if (c.steps.every((step) => step.mode === "target")) return c;
+export function targetDraft(c: Clip, _profile?: Profile): Clip {
+  if (c.steps.every(s => s.mode === "target" && s.easing === "linear")) return c;
   const targets = new Map<ActionStep, Sparse>();
-  for (const [d, lane] of transitions(clipProject(c), rest, profile)) {
+  for (const [d, lane] of transitions(clipProject(c))) {
     for (const { source, to } of lane) {
       const values = targets.get(source) ?? {};
       values[d] = to;
@@ -328,7 +425,8 @@ export function targetDraft(c: Clip, profile?: Profile): Clip {
     steps: c.steps.map((s) => ({
       ...s,
       mode: "target",
-      values: targets.get(s)!,
+      easing: "linear",
+      values: targets.get(s) ?? s.values,
     })),
   };
 }
@@ -375,26 +473,23 @@ function stationaryMinimum(durationMs: number): MinDurationInfo {
     tooFast: durationMs < 1,
   };
 }
-// Peak derivative of the easing curve over a range of *eased* progress.
-function peakRate(curve: Easing, lo: number, hi: number) {
-  if (curve === "easeIn") return 2 * Math.sqrt(hi);
-  if (curve === "easeOut") return 2 * Math.sqrt(1 - lo);
-  if (curve !== "easeInOut") return 1;
-  const progress = clamp(0.5, lo, hi);
-  const phase = 0.5 - Math.sin(Math.asin(1 - 2 * progress) / 3);
-  return 6 * phase * (1 - phase);
+// Avoid turning a scaled integer boundary into an extra millisecond of travel.
+const ceilMs = (ms: number) => Math.ceil(cleanMs(ms));
+interface RelativeMinimum {
+  info: MinDurationInfo;
+  basisMs: number;
 }
-function peakAngularTravel(m: Servo, s: Transition) {
-  const from = m.reverse ? 1 - s.from : s.from;
-  const to = m.reverse ? 1 - s.to : s.to;
-  if (from === to) return 0;
-  const crossing = clamp((0.5 - from) / (to - from));
-  const low = 2 * (m.mid - m.min), high = 2 * (m.max - m.mid);
-  const before = to > from ? low : high, after = to > from ? high : low;
-  return Math.abs(to - from) * Math.max(
-    crossing > 0 ? before * peakRate(s.easing, 0, crossing) : 0,
-    crossing < 1 ? after * peakRate(s.easing, crossing, 1) : 0,
-  );
+// Compare the stretch required by two segments before rounding to whole milliseconds.
+function limitingMinimum(a: RelativeMinimum | undefined, b: RelativeMinimum): RelativeMinimum {
+  if (!a) return b;
+  const diff = b.info.minMs * a.basisMs - a.info.minMs * b.basisMs;
+  const worst = diff > 0 || (diff === 0 && b.info.travelDeg > a.info.travelDeg) ? b : a;
+  if (!worst.info.tooFast && (a.info.tooFast || b.info.tooFast))
+    return { ...worst, info: { ...worst.info, tooFast: true } };
+  return worst;
+}
+function scaledMinimum({ info, basisMs }: RelativeMinimum, durationMs: number): MinDurationInfo {
+  return basisMs === durationMs ? info : { ...info, minMs: ceilMs(info.minMs * durationMs / basisMs) };
 }
 export function evaluateTimelineDiagnostics(
   p: Project,
@@ -404,10 +499,12 @@ export function evaluateTimelineDiagnostics(
   const violations: LimitViolation[] = [],
     speedWarnings: SpeedWarning[] = [];
   const speeds = new Map<string, SpeedInfo>();
-  const minDurations = new Map(
-    p.items.map((i) => [i.id, stationaryMinimum(i.durationMs)]),
-  );
-  for (const [dof, lane] of transitions(p, startPose, profile)) {
+  const clips = new Map(p.clips.map(c => [c.id, c]));
+  const rows = new Map(p.items.map(item => {
+    const timings = itemStepTimings(clips.get(item.clipId)!, item);
+    return [item.id, { timings, minima: timings.map(t => stationaryMinimum(t.durationMs)) }];
+  }));
+  for (const [dof, lane] of transitions(p, startPose)) {
     const servos = profile.servos.filter((s) => s.dof === dof);
     for (const s of lane) {
       const itemId = s.item.id;
@@ -437,27 +534,19 @@ export function evaluateTimelineDiagnostics(
       };
       for (const m of servos) {
         const limitDegPerSec = servoSpecs[m.id].maxDegPerSec;
-        const travelDeg = angularTravel(m, s.from, s.to);
-        const isStep = s.easing === "step";
-        const travel = isStep ? travelDeg : peakAngularTravel(m, s);
-        const travelMs = travel * 1000 / limitDegPerSec;
-        const requiredDegPerSec = travel === 0 ? 0 : travel * 1000 / s.duration;
-        const degPerSec = isStep && travelDeg > 0 && s.duration >= travelMs
-          ? limitDegPerSec : requiredDegPerSec;
-        const stepMinMs = isStep ? stepSettleMs(travelDeg, limitDegPerSec) : Math.ceil(travelMs);
-        const minMs = Math.max(
-          20,
-          Math.ceil((stepMinMs * s.clipDurationMs) / s.source.durationMs),
-        );
-        if (travelDeg && minMs > minDurations.get(itemId)!.minMs) {
-          minDurations.set(itemId, {
+        const travelDeg = Math.abs(angle(m, s.to) - angle(m, s.from));
+        const degPerSec = travelDeg * 1000 / s.duration;
+        const minMs = Math.max(20, Math.ceil(travelDeg * 1000 / limitDegPerSec));
+        const { minima } = rows.get(itemId)!;
+        if (travelDeg && minMs > minima[s.stepIndex].minMs) {
+          minima[s.stepIndex] = {
             minMs,
             bottleneckServoId: m.id,
             bottleneckDof: dof,
             travelDeg,
             maxDegPerSec: limitDegPerSec,
-            tooFast: s.item.durationMs < minMs,
-          });
+            tooFast: cleanMs(s.duration) < minMs,
+          };
         }
         info.peakDegPerSec = Math.max(info.peakDegPerSec, degPerSec);
         info.maxLimitDegPerSec = Math.max(
@@ -478,18 +567,28 @@ export function evaluateTimelineDiagnostics(
       speeds.set(itemId, info);
     }
   }
+  const minDurations = new Map<string, MinDurationInfo>();
   const instanceMinDurations = new Map<string, MinDurationInfo>();
-  const limitingRows = new Map<string, Item>();
+  const resizeLimits = new Map<string, RelativeMinimum>();
+  const segmentLimits = new Map<string, RelativeMinimum[]>();
+  // Exploding a clip gives distinct clips a shared instance ID. Only rows of the
+  // same clip share segment indices, while all rows still share the outer resize.
+  const segmentKey = (item: Item) => JSON.stringify([instanceKey(item), item.clipId]);
   for (const item of p.items) {
     const key = instanceKey(item);
-    const limiting = limitingRows.get(key);
-    if (
-      !limiting ||
-      minDurations.get(item.id)!.minMs * limiting.durationMs >
-        minDurations.get(limiting.id)!.minMs * item.durationMs
-    )
-      limitingRows.set(key, item);
-    const info = minDurations.get(item.id)!;
+    const { timings, minima } = rows.get(item.id)!;
+    const group = segmentKey(item);
+    const linked = segmentLimits.get(group) ?? [];
+    let rowLimit: RelativeMinimum | undefined;
+    for (const [k, step] of minima.entries()) {
+      linked[k] = limitingMinimum(linked[k], { info: step, basisMs: item.durationMs });
+      rowLimit = limitingMinimum(rowLimit, { info: step, basisMs: timings[k].durationMs });
+    }
+    segmentLimits.set(group, linked);
+    resizeLimits.set(key, limitingMinimum(resizeLimits.get(key), rowLimit!));
+    const floor = scaledMinimum(rowLimit!, item.durationMs);
+    const info = { ...floor, tooFast: item.durationMs < floor.minMs };
+    minDurations.set(item.id, info);
     const previous = instanceMinDurations.get(key);
     const worst = !previous || info.minMs > previous.minMs ? info : previous;
     instanceMinDurations.set(key, {
@@ -497,27 +596,21 @@ export function evaluateTimelineDiagnostics(
       tooFast: !!previous?.tooFast || info.tooFast,
     });
   }
-  // Legacy parallel rows and exploded clips can have unequal durations. Resizing
-  // scales every sibling, so express the limiting row's floor in the anchor's units.
-  const resizeMinDurations = new Map(
-    p.items.map((item) => {
-      const limiting = limitingRows.get(instanceKey(item))!;
-      const info = minDurations.get(limiting.id)!;
-      const minMs =
-        limiting.durationMs === item.durationMs
-          ? info.minMs
-          : Math.ceil((info.minMs * item.durationMs) / limiting.durationMs);
-      return [
-        item.id,
-        { ...info, minMs, tooFast: item.durationMs < minMs },
-      ] as const;
-    }),
-  );
+  // Both editing floors are keyed by row ID and expressed in that anchor's milliseconds.
+  // Normal linked rows share timing. Legacy rows may have unequal lengths.
+  const resizeMinDurations = new Map<string, MinDurationInfo>();
+  const stepMinDurations = new Map<string, MinDurationInfo[]>();
+  for (const item of p.items) {
+    const floor = scaledMinimum(resizeLimits.get(instanceKey(item))!, item.durationMs);
+    resizeMinDurations.set(item.id, { ...floor, tooFast: item.durationMs < floor.minMs });
+    stepMinDurations.set(item.id, segmentLimits.get(segmentKey(item))!.map(s => scaledMinimum(s, item.durationMs)));
+  }
   return {
     violations,
     speedWarnings,
     speeds,
     minDurations,
+    stepMinDurations,
     instanceMinDurations,
     resizeMinDurations,
   };
@@ -635,12 +728,23 @@ export function instanceKey(item: Item) {
     : JSON.stringify([item.clipId, item.startMs]);
 }
 
+function validStepTimings(timings: unknown, count: number, total: number): timings is StepTiming[] {
+  if (!Array.isArray(timings) || timings.length !== count) return false;
+  for (const s of timings) {
+    if (!s || !Number.isFinite(s.offsetMs) || s.offsetMs < 0 ||
+        !Number.isFinite(s.durationMs) || s.durationMs <= 0 || stepEnd(s) > total + 1e-7)
+      return false;
+  }
+  return true;
+}
+
 export function moveOrResizeInstance(
   p: Project,
   itemId: string,
   patch: {
     startMs?: number;
     durationMs?: number;
+    stepTimings?: StepTiming[];
     easingOverride?: Easing | undefined;
   },
 ): Project | null {
@@ -649,6 +753,9 @@ export function moveOrResizeInstance(
   const key = instanceKey(anchor);
   const start = patch.startMs ?? anchor.startMs;
   const duration = patch.durationMs ?? anchor.durationMs;
+  if (patch.stepTimings !== undefined &&
+    !validStepTimings(patch.stepTimings, p.clips.find(c => c.id === anchor.clipId)!.steps.length, duration))
+    return null;
   const scale = duration / anchor.durationMs;
   const others = p.items.filter((item) => instanceKey(item) !== key);
   const items: Item[] = [];
@@ -666,6 +773,7 @@ export function moveOrResizeInstance(
           ? duration
           : item.durationMs * scale,
     };
+    delete next.easingOverride;
     if (
       !Number.isFinite(next.startMs + next.durationMs) ||
       next.startMs < 0 ||
@@ -674,9 +782,94 @@ export function moveOrResizeInstance(
       others.some((other) => overlaps(next, other))
     )
       return null;
+    if (patch.stepTimings && next.durationMs !== duration) {
+      // Legacy linked rows can have different lengths. Keep the anchor's proportions.
+      next.stepTimings = scaleTimings(patch.stepTimings, duration, next.durationMs);
+    } else if (!patch.stepTimings && item.stepTimings && scale !== 1) {
+      next.stepTimings = scaleTimings(item.stepTimings, item.durationMs, next.durationMs);
+    }
+    if (next.stepTimings !== undefined && !validStepTimings(next.stepTimings,
+      p.clips.find(c => c.id === item.clipId)!.steps.length, next.durationMs)) return null;
     items.push(next);
   }
   return { ...p, items };
+}
+
+function instanceSequence(p: Project, itemId: string): StepTiming[] | null {
+  const item = p.items.find(i => i.id === itemId);
+  const clip = item && p.clips.find(c => c.id === item.clipId);
+  if (!item || !clip) return null;
+  const timings = itemStepTimings(clip, item);
+  return sequentialSteps(timings) ? timings : null;
+}
+
+function repackInstance(p: Project, itemId: string, timings: StepTiming[], gaps: number[]) {
+  const stepTimings = packTimings(timings, gaps);
+  return moveOrResizeInstance(p, itemId, { durationMs: stepEnd(stepTimings.at(-1)!), stepTimings });
+}
+
+export function editInstanceStepDuration(
+  p: Project, itemId: string, stepIndex: number, durationMs: number, stepMinMs: number,
+): Project | null {
+  const timings = instanceSequence(p, itemId);
+  if (!timings?.[stepIndex] || !Number.isFinite(durationMs + stepMinMs)) return null;
+  const duration = Math.max(20, stepMinMs, Math.round(durationMs));
+  const steps = timings.map((s, i) => i === stepIndex ? { ...s, durationMs: duration } : s);
+  return repackInstance(p, itemId, steps, timings.map((_, i) => gapBefore(timings, i)));
+}
+
+export function editInstanceStepGap(p: Project, itemId: string, stepIndex: number, gapMs: number): Project | null {
+  const timings = instanceSequence(p, itemId);
+  if (stepIndex < 1 || !timings?.[stepIndex] || !Number.isFinite(gapMs)) return null;
+  const gap = Math.max(0, Math.round(gapMs));
+  const gaps = timings.map((_, i) => i === stepIndex ? gap : gapBefore(timings, i));
+  return repackInstance(p, itemId, timings, gaps);
+}
+
+export type StepDivider = { kind: "joint" | "end" | "start"; stepIndex: number };
+export function dragInstanceDivider(
+  p: Project, itemId: string, divider: StepDivider, targetRelMs: number, stepMins: readonly number[],
+): { project: Project | null; clampedMs: number | null; clampedStepIndex: number | null } {
+  const unchanged = { project: null, clampedMs: null, clampedStepIndex: null };
+  const timings = instanceSequence(p, itemId);
+  if (!timings || !Number.isFinite(targetRelMs)) return unchanged;
+  const { kind, stepIndex } = divider;
+  const leftIndex = kind === "end" ? stepIndex : stepIndex - 1;
+  const rightIndex = leftIndex + 1;
+  const left = timings[leftIndex], right = timings[rightIndex];
+  if (!left || !right || (kind === "joint") !== (gapBefore(timings, rightIndex) <= 1e-7))
+    return unchanged;
+  const minLeft = stepMins[leftIndex], minRight = stepMins[rightIndex];
+  if (!(minLeft > 0 && minRight > 0)) return unchanged;
+  const rightEnd = stepEnd(right);
+  const low = kind === "start" ? stepEnd(left) : left.offsetMs + minLeft;
+  const high = kind === "end" ? right.offsetMs : rightEnd - minRight;
+  const infeasible = low > high;
+  const clampedStepIndex = kind !== "start" && (targetRelMs <= low || (infeasible && kind === "end")) ? leftIndex
+    : kind !== "end" && (targetRelMs >= high || infeasible) ? rightIndex : null;
+  const clampedMs = clampedStepIndex === null ? null : stepMins[clampedStepIndex];
+  if (infeasible) return { project: null, clampedMs, clampedStepIndex };
+  const pos = clamp(targetRelMs, low, high);
+  const current = kind === "end" ? stepEnd(left) : right.offsetMs;
+  if (pos === current) return { project: p, clampedMs, clampedStepIndex };
+  const stepTimings = timings.slice();
+  if (kind !== "start") stepTimings[leftIndex] = { ...left, durationMs: pos === low ? minLeft : pos - left.offsetMs };
+  if (kind !== "end") stepTimings[rightIndex] = { offsetMs: pos, durationMs: pos === high ? minRight : rightEnd - pos };
+  return { project: moveOrResizeInstance(p, itemId, { stepTimings }), clampedMs, clampedStepIndex };
+}
+
+export function repairInstanceMinDurations(
+  p: Project, itemId: string, stepMins: readonly MinDurationInfo[], totalMinMs: number,
+): Project | null {
+  const timings = instanceSequence(p, itemId);
+  if (timings && timings.length > 1 && stepMins.length === timings.length) {
+    if (timings.some((s, i) => s.durationMs < stepMins[i].minMs)) {
+      const steps = timings.map((s, i) => ({ ...s, durationMs: Math.max(s.durationMs, stepMins[i].minMs) }));
+      const repaired = repackInstance(p, itemId, steps, timings.map((_, i) => gapBefore(timings, i)));
+      if (repaired) return repaired;
+    }
+  }
+  return moveOrResizeInstance(p, itemId, { durationMs: totalMinMs });
 }
 
 export function resizeInstanceEdge(
@@ -975,7 +1168,12 @@ export function storeClip(p: Project, clip: Clip): Project {
   const before = clipTracks(previous),
     after = clipTracks(clip);
   const added = after.filter((t) => !before.includes(t));
-  const instances = linkLegacyInstances(p).items;
+  const instances = linkLegacyInstances(p).items.map(item => {
+    if (item.clipId !== clip.id || !item.stepTimings || previous.steps.length === clip.steps.length)
+      return item;
+    const { stepTimings, ...placement } = item;
+    return placement;
+  });
   const items = instances.flatMap(i => {
     if (i.clipId !== clip.id) return [i];
     if (i.legacyPlaceholder && !after.includes("cheeks") && !after.includes("lips")) return [i];
@@ -1009,9 +1207,7 @@ export function storeClip(p: Project, clip: Clip): Project {
 }
 const finite = (x: unknown, min: number, max: number) =>
   typeof x === "number" && Number.isFinite(x) && x >= min && x <= max;
-export function validateProject(raw: unknown): Project {
-  if ((raw as { version?: unknown } | null)?.version === 1)
-    return validateProject(migrateProject(raw));
+export function validateV2Project(raw: unknown): Project {
   const saved = raw as SavedProject;
   const fail = (): never => {
     throw Error("工程格式无效，请检查版本、变化段和轨道范围。");
@@ -1045,7 +1241,7 @@ export function validateProject(raw: unknown): Project {
       if (
         !step ||
         !Object.hasOwn(modeNames, step.mode) ||
-        !Object.hasOwn(easingNames, step.easing) ||
+        !savedEasings.includes(step.easing) ||
         !finite(step.offsetMs, 0, c.durationMs) ||
         !finite(step.durationMs, Number.MIN_VALUE, c.durationMs) ||
         step.offsetMs + step.durationMs > c.durationMs + 1e-7 ||
@@ -1079,26 +1275,29 @@ export function validateProject(raw: unknown): Project {
       ids.has(i.id) ||
       !finite(i.startMs, 0, 86400000) ||
       !finite(i.durationMs, Number.MIN_VALUE, projectLimitMs) ||
+      (i.stepTimings !== undefined && !validStepTimings(i.stepTimings, c!.steps.length, i.durationMs)) ||
       i.startMs + i.durationMs > projectLimitMs ||
       (i.instanceId !== undefined && typeof i.instanceId !== "string") ||
       (i.easingOverride !== undefined &&
-        !Object.hasOwn(easingNames, i.easingOverride)) ||
+        !savedEasings.includes(i.easingOverride)) ||
       p.items.some((j) => j && overlaps(i, j))
     )
       fail();
     ids.add(i.id);
   }
-  if (!p.clips.some((c) => c.steps.some((s) => s.mode === "rest"))) return p;
+  if (p.clips.every(c => c.steps.every(s => s.mode !== "rest" && s.easing === "linear")) &&
+      p.items.every(i => !Object.hasOwn(i, "easingOverride"))) return p;
   return {
     ...p,
     clips: p.clips.map((c) => ({
       ...c,
       steps: c.steps.map((s) =>
         s.mode === "rest"
-          ? { ...s, mode: "target", values: naturalValues(s.values) }
-          : s,
+          ? { ...s, easing: "linear", mode: "target", values: naturalValues(s.values) }
+          : { ...s, easing: "linear" },
       ),
     })),
+    items: p.items.map(({ easingOverride, ...item }) => item),
   };
 }
 function naturalValues(mask: Sparse): Sparse {
@@ -1137,7 +1336,7 @@ export function preset(
     offsetMs: 0,
     durationMs: beat ? durationMs * 0.35 : durationMs,
     mode: "target",
-    easing: "easeInOut",
+    easing: "linear",
     values: target,
   };
   return {

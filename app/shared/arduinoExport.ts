@@ -62,26 +62,12 @@ export function encodeArduinoTimeline(
 
   // Keep the sample grid anchored at zero, even across long empty stretches.
   const items = [...project.items].sort((a, b) => a.startMs - b.startMs);
-  const poseAt = compileTimeline(project, profile);
-  const finalPose = poseAt(totalMs);
+  const poseAt = compileTimeline(project);
   const boundaries = new Set<number>();
-  let terminalStep = false;
-  for (const [dof, lane] of poseAt.lanes) {
+  for (const lane of poseAt.lanes.values()) {
     for (const [i, s] of lane.entries()) {
-      boundaries.add(s.end);
-      if (s.easing !== "step") continue;
-      // Either end of a slew can be an off-grid peak when a channel reverses.
-      boundaries.add(s.start);
-      const nextStart = lane[i + 1]?.start ?? s.end;
-      boundaries.add(Math.min(s.arrival, nextStart));
-      if (s.arrival > nextStart || s.arrival === s.start || totalMs - Math.round(s.arrival) >= 20) continue;
-      const from = poseAt(s.start)[dof], to = poseAt(s.arrival)[dof];
-      terminalStep ||= profile.servos.some(m => {
-        if (m.dof !== dof) return false;
-        const target = angle(m, to);
-        return target !== angle(m, from) && target !== angle(m, rest[dof]) &&
-          target === angle(m, finalPose[dof]);
-      });
+      // An overlapping segment can end this ramp early, between grid samples.
+      boundaries.add(Math.min(s.end, lane[i + 1]?.start ?? s.end));
     }
   }
   const ends = [...boundaries].sort((a, b) => a - b);
@@ -147,7 +133,6 @@ export function encodeArduinoTimeline(
     flashPercent: (estimatedFlashBytes / maxFlashBytes) * 100,
     estimatedSramBytes,
     fitsNano,
-    terminalStep,
     warnings,
   };
   return { restPose, events, estimate };
@@ -190,7 +175,7 @@ function sketchHeader(
     " * 接入 V+ 前断电核对 A0 地址跳线（出厂 B0 = 0x40，B1 = 0x41）。先取下舵臂，将舵机归到 50% 中位，再安装舵臂并检查机械限位。",
     " * 烧录　在 Arduino IDE 选择 Arduino AVR Boards → Arduino Nano、处理器 ATmega328P 和串口，然后上传。",
     ...instructions.split("\n").map((line) => " * " + line),
-    " * 通道映射与行程（最小 / 中位 / 最大）",
+    " * 通道映射与行程（最小 / 默认位 / 最大）",
     ...mapping,
     " */\n",
   ].join("\n");

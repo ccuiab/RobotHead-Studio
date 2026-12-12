@@ -6,6 +6,7 @@ import {
   rest,
   projectLimitMs,
   uid,
+  validateV2Project,
   type ActionStep,
   type Clip,
   type Dof,
@@ -149,7 +150,7 @@ function convert(c: LegacyClip, fade: number, combined: boolean): Clip {
       offsetMs: 0,
       durationMs: edge * c.durationMs,
       mode: "target",
-      easing: "step",
+      easing: "linear",
       values: pose(edge),
     });
   for (let i = 1; i < ticks.length; i++)
@@ -159,13 +160,14 @@ function convert(c: LegacyClip, fade: number, combined: boolean): Clip {
       offsetMs: (1 - edge) * c.durationMs,
       durationMs: c.durationMs - (1 - edge) * c.durationMs,
       mode: "target",
-      easing: "step",
+      easing: "linear",
       values: Object.fromEntries(channels.map((d) => [d, rest[d]])),
     });
   return { id: c.id, name: c.name, durationMs: c.durationMs, steps };
 }
 export function migrateProject(raw: unknown): Project {
   const p = raw as LegacyProject;
+  if (p?.version !== 1) return validateV2Project(raw);
   if (!Array.isArray(p.clips) || !Array.isArray(p.items)) invalid();
   const combined = new Set(p.items.filter(i => i?.track === "mouth").map(i => i.clipId));
   const clips = p.clips.map((c) => convert(c, 0, combined.has(c.id)));
@@ -190,5 +192,5 @@ export function migrateProject(raw: unknown): Project {
     }
     return { ...item, clipId: clip.id };
   });
-  return splitMouthTracks({ ...p, version: 2, clips, items });
+  return validateV2Project({ ...p, version: 2, clips, items });
 }

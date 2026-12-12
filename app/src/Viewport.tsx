@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,7 +10,7 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { angle, conflicts, type Boards, type Profile, type Servo } from "../shared/hardware";
+import { angle, conflicts, endpoint, normalized, type Profile, type Servo } from "../shared/hardware";
 import {
   layoutCallouts,
   servoShaftDeltaRad,
@@ -19,13 +20,17 @@ import {
 import {
   applyRigKinematics,
   jointsFor,
+  shaftRotationAtAngle,
 } from "../shared/kinematics";
 import { servoSpecs } from "../shared/servoSpecs";
-import ServoInspector from "./ServoInspector";
 import { Box, RotateCcw, Focus } from "lucide-react";
-import { type Pose, type Group, groupNames, gazeYaw, samePose } from "../shared/model";
+import { type Pose, type Sparse, type Group, groupNames, gazeYaw, samePose, trackOf } from "../shared/model";
+import {
+  beginPartDrag, highlightedMeshesForGroup, resolvePartDragTarget, updatePartDrag, type PartDragSession,
+} from "./partManipulator";
 
 export function groupForNode(n: string): Group | undefined {
+  if (Object.hasOwn(groupNames, n)) return n as Group;
   if (n.startsWith("link_") || n.startsWith("carrier_"))
     return groupForNode(n.slice(n.indexOf("_") + 1));
   if (n === "jaw_group") return "jaw";
@@ -41,6 +46,23 @@ export function groupForNode(n: string): Group | undefined {
     } as Record<string, Group>
   )[n.split("_")[0]];
 }
+
+export function defaultServoForHighlight(
+  profile: Profile,
+  highlight: string,
+  preferredId?: string | null,
+): string {
+  const group = groupForNode(highlight);
+  const match = group && profile.servos.find((servo) => trackOf(servo.dof) === group);
+  return match?.id
+    ?? profile.servos.find((servo) => servo.id === preferredId)?.id
+    ?? profile.servos[0].id;
+}
+
+export function easeOutCubic(t: number) {
+  return 1 - (1 - T.MathUtils.clamp(t, 0, 1)) ** 3;
+}
+
 export function nodeForDof(d: string) {
   const [prefix, a] = d.split("_");
   if (prefix === "gaze") return "eye_L";
@@ -68,8 +90,15 @@ function nodesFor(root: T.Object3D) {
 function basePosition(node: T.Object3D): T.Vector3 {
   return (node.userData.base ??= node.position.clone());
 }
-export function applyPose(root: T.Object3D, p: Pose, profile?: Profile) {
-  if (applyRigKinematics(root, p, profile)) return;
+export function applyPose(root: T.Object3D, p: Pose, profile?: Profile, angles?: Record<string, number>) {
+  if (applyRigKinematics(root, p, profile, angles)) return;
+  if (profile && angles) {
+    p = { ...p };
+    for (const s of profile.servos) {
+      const degrees = angles[endpoint(s)];
+      if (degrees !== undefined) p[s.dof] = normalized(s, degrees);
+    }
+  }
   const nodes = nodesFor(root);
   for (const side of ["L", "R"] as const) {
     const s = side === "L" ? "l" : "r",
@@ -126,8 +155,9 @@ export function applyPose(root: T.Object3D, p: Pose, profile?: Profile) {
     if (!shaft) continue;
     const base = (shaft.userData.baseQuat ??= shaft.quaternion.clone());
     const axis = (shaft.userData.unitAxis ??= unitAxis(shaft));
+    const degrees = angles?.[endpoint(s)] ?? angle(s, p[s.dof]);
     shaft.quaternion
-      .setFromAxisAngle(axis, servoShaftDeltaRad(s, p[s.dof]))
+      .setFromAxisAngle(axis, shaftRotationAtAngle(s, degrees))
       .premultiply(base);
   }
 }
@@ -277,7 +307,13 @@ export function limitFan(servo: Servo) {
     ),
   );
   fan.add(needle);
-  return { fan, needle };
+  const layers: { material: T.MeshBasicMaterial; opacity: number }[] = [];
+  fan.traverse(node => {
+    if (node instanceof T.Mesh) layers.push({ material: node.material, opacity: node.material.opacity });
+  });
+  return { fan, needle, fade(mix: number) {
+    for (const { material, opacity } of layers) material.opacity = opacity * mix;
+  } };
 }
 
 // GLTF primitives can share geometry, materials and textures. This also
@@ -310,40 +346,46 @@ function disposeTree(
 interface Props {
   pose: Pose;
   profile: Profile;
-  port: string;
-  emergency: boolean;
-  profileReady: boolean;
-  boards: Boards;
+  hardwareOpen: boolean;
+  selectedServoId: string;
+  angles?: Record<string, number>;
+  connected: boolean;
+  routingDraft: Profile | null;
   shortcutsDisabled: boolean;
   overLimitServoIds?: readonly string[];
-  highlight: string;
+  activeGroup: Group | null;
   onPick: (g: Group, name: string) => void;
-  onCloseInspector: () => void;
-  onPreview: (pose: Pose) => void;
-  onOpenHardware: (id: string) => void;
-  onSaveProfile: (p: Profile) => Promise<void>;
+  onManipulate: (patch: Sparse, field: string) => void;
+  onSelectServo: (id: string) => void;
+  onCloseHardware: () => void;
   onShaftInfo: (info: Record<string, ShaftInfo>) => void;
 }
 
 export default function Viewport(props: Props) {
+  const viewport = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const tags = useRef(new Map<string, HTMLButtonElement>());
   const leaders = useRef(new Map<string, SVGGElement>());
   const resetView = useRef<() => void>(() => {});
   const [status, setStatus] = useState<"正在载入模型" | "模型加载失败" | null>("正在载入模型");
-  const [showIds, setShowIds] = useState(false),
-    [xray, setXray] = useState(false);
-  const [selected, select] = useState<string | null>(null),
-    [hover, setHover] = useState<string | null>(null);
-  const [draftConflict, setDraftConflict] = useState<string | null>(null);
-  const [info, setInfo] = useState<Record<string, ShaftInfo>>({});
-  const active = hover ?? selected;
-  const idsVisible = showIds && status === null;
-  const live = useRef({ ...props, showIds: idsVisible, xray, active });
-  live.current = { ...props, showIds: idsVisible, xray, active };
+  const [xray, setXray] = useState(false);
+  const [fadingIds, setFadingIds] = useState(false);
+  const idsVisible = props.hardwareOpen && status === null;
+  const overlaysMounted = idsVisible || fadingIds;
+  const active = overlaysMounted ? props.selectedServoId : null;
+  const activeGroup = props.hardwareOpen ? null : props.activeGroup;
+  const dragGroup = props.shortcutsDisabled ? null : activeGroup;
+  const state = { ...props, idsVisible, xray, active, activeGroup, dragGroup };
+  const live = useRef(state);
+  useLayoutEffect(() => {
+    live.current = state;
+  });
 
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      const field = e.target instanceof HTMLElement &&
+        (e.target.isContentEditable || e.target.closest("input,select,textarea,[role=textbox]"));
       if (
         live.current.shortcutsDisabled ||
         e.defaultPrevented ||
@@ -352,21 +394,12 @@ export default function Viewport(props: Props) {
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
-        (e.target instanceof Element &&
-          e.target.closest("input,select,textarea,[contenteditable=true]"))
+        field
       )
         return;
-      switch (e.key.toLowerCase()) {
-        case "i":
-          setShowIds((v) => !v);
-          setHover(null);
-          break;
-        case "x":
-          setXray((v) => !v);
-          break;
-        default:
-          return;
-      }
+      if (key === "escape" && live.current.hardwareOpen) live.current.onCloseHardware();
+      else if (key === "x") setXray((v) => !v);
+      else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", shortcut);
@@ -387,7 +420,8 @@ export default function Viewport(props: Props) {
       setStatus("模型加载失败");
     }
     try {
-      const el = host.current!,
+      const viewportEl = viewport.current!,
+        el = host.current!,
         scene = new T.Scene();
       const camera = new T.PerspectiveCamera(32, 1, 0.02, 60);
       camera.layers.enable(1);
@@ -483,7 +517,8 @@ export default function Viewport(props: Props) {
       });
       let root: T.Object3D | undefined;
       const mounts = new Map<string, ReturnType<typeof mountFor>>();
-      const pins: T.Mesh[] = [];
+      const pins: ReturnType<typeof overlayMesh>[] = [];
+      const pinOpacity = 0.78;
       const originals = new Set<T.Material>();
       const shells: {
         mesh: T.Mesh;
@@ -527,7 +562,7 @@ export default function Viewport(props: Props) {
           const pin = overlayMesh(
             new T.RingGeometry(0.024, 0.035, 28),
             0x83f3ed,
-            0.78,
+            pinOpacity,
             9,
           );
           const details: Record<string, ShaftInfo> = {};
@@ -540,7 +575,6 @@ export default function Viewport(props: Props) {
             mount.mount.add(ring);
             pins.push(ring);
           }
-          setInfo(details);
           live.current.onShaftInfo(details);
           setStatus(null);
         },
@@ -555,41 +589,24 @@ export default function Viewport(props: Props) {
 
       let width = 1,
         height = 1;
-      const resize = new ResizeObserver(() => {
-        width = Math.max(1, el.clientWidth);
-        height = Math.max(1, el.clientHeight);
-        camera.aspect = width / height;
-        camera.updateProjectionMatrix();
-        renderer.setSize(width, height);
-        dirtyFrames = 2;
-      });
+      let resizePending = true;
+      const resize = new ResizeObserver(() => { resizePending = true; });
       resize.observe(el);
       cleanup.push(() => resize.disconnect());
       const ray = new T.Raycaster();
-      let downX = 0,
-        downY = 0;
-      function start(e: PointerEvent) {
-        downX = e.clientX;
-        downY = e.clientY;
-      }
-      function pick(e: PointerEvent) {
-        if (
-          e.button !== 0 ||
-          !root ||
-          Math.hypot(e.clientX - downX, e.clientY - downY) > 5
-        )
-          return;
+      const ndc = new T.Vector2();
+      function hitAt(e: PointerEvent) {
+        if (!root) return;
         const b = el.getBoundingClientRect();
-        ray.setFromCamera(
-          new T.Vector2(
-            ((e.clientX - b.left) / width) * 2 - 1,
-            1 - ((e.clientY - b.top) / height) * 2,
-          ),
-          camera,
-        );
-        const hit = ray
+        if (e.clientX < b.left || e.clientX >= b.right || e.clientY < b.top || e.clientY >= b.bottom) return;
+        ndc.set(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2);
+        ray.setFromCamera(ndc, camera);
+        return ray
           .intersectObject(root, true)
           .find((h) => !(live.current.xray && isShell(h.object)));
+      }
+      function pick(e: PointerEvent) {
+        const hit = hitAt(e);
         for (
           let node: T.Object3D | null = hit?.object ?? null;
           node;
@@ -597,11 +614,14 @@ export default function Viewport(props: Props) {
         ) {
           const id = node.name.match(/^servo_(?:shaft_)?(.+)$/)?.[1];
           if (id && mounts.has(id)) {
-            select(id);
-            setHover(null);
+            const state = live.current;
+            const servo = state.profile.servos.find(s => s.id === id)!;
+            if (state.hardwareOpen) state.onSelectServo(id);
+            else state.onPick(trackOf(servo.dof), node.name);
             return;
           }
         }
+        if (live.current.hardwareOpen) return;
         for (
           let node: T.Object3D | null = hit?.object ?? null;
           node;
@@ -614,34 +634,121 @@ export default function Viewport(props: Props) {
           }
         }
       }
-      el.addEventListener("pointerdown", start);
-      el.addEventListener("pointerup", pick);
+      let down: PointerEvent | null = null, hoverPoint: PointerEvent | null = null;
+      let drag: { session: PartDragSession; pointerId: number } | null = null;
+      let gesture = 0;
+      function refreshCursor() {
+        const group = live.current.dragGroup;
+        const hit = group && hoverPoint && hitAt(hoverPoint);
+        el.dataset.partCursor = root && group && hit && resolvePartDragTarget(hit.object, hit.point, root, group)
+          ? "grab" : "";
+      }
+      function start(e: PointerEvent) {
+        if (drag) return;
+        down = e.isPrimary && e.button === 0 ? e : null;
+        hoverPoint = null;
+        el.dataset.partCursor = "";
+        const state = live.current;
+        if (!down || !root || !state.dragGroup) return;
+        const hit = hitAt(e);
+        if (!hit) return;
+        const session = beginPartDrag({
+          root, camera, width, height, pose: state.pose, profile: state.profile,
+          hitObject: hit.object, hitWorldPoint: hit.point, activeGroup: state.dragGroup,
+          clientX: e.clientX, clientY: e.clientY,
+        });
+        if (!session) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        down = null;
+        drag = { session, pointerId: e.pointerId };
+        gesture++;
+        controls.enabled = false;
+        el.setPointerCapture(e.pointerId);
+        el.dataset.partCursor = "grabbing";
+      }
+      function move(e: PointerEvent) {
+        if (drag) {
+          if (drag.pointerId === e.pointerId && live.current.dragGroup === drag.session.target.group) {
+            const { patch, field } = updatePartDrag(drag.session, e.clientX, e.clientY);
+            // Each press owns one history entry, including pauses between moves.
+            live.current.onManipulate(patch, field + "@" + gesture);
+          }
+        } else if (e.buttons === 0) {
+          hoverPoint = e;
+          refreshCursor();
+        }
+      }
+      function endDrag() {
+        if (!drag) return;
+        const { pointerId } = drag;
+        drag = null;
+        controls.enabled = true;
+        if (el.hasPointerCapture(pointerId)) el.releasePointerCapture(pointerId);
+      }
+      function finish(e: PointerEvent) {
+        if (drag?.pointerId === e.pointerId) {
+          if (e.type === "lostpointercapture" && e.target !== el) return;
+          endDrag();
+        } else if (down?.pointerId === e.pointerId) {
+          if (e.type === "pointerup" && e.button === 0 && !live.current.shortcutsDisabled &&
+              Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) <= 5) pick(e);
+          down = null;
+        } else return;
+        hoverPoint = e.buttons === 0 && e.pointerType !== "touch" ? e : null;
+        refreshCursor();
+      }
+      const listeners = new AbortController();
+      const options = { signal: listeners.signal };
+      // The host captures before OrbitControls receives the press on its canvas.
+      el.addEventListener("pointerdown", start, { ...options, capture: true });
+      el.addEventListener("pointermove", move, options);
+      el.addEventListener("pointerup", finish, options);
+      el.addEventListener("pointercancel", finish, options);
+      el.addEventListener("lostpointercapture", finish, options);
+      el.addEventListener("pointerleave", () => {
+        hoverPoint = null;
+        if (!drag) el.dataset.partCursor = "";
+      }, options);
       let frame = 0;
       cleanup.push(() => {
         cancelAnimationFrame(frame);
-        el.removeEventListener("pointerdown", start);
-        el.removeEventListener("pointerup", pick);
+        listeners.abort();
+        endDrag();
+        delete el.dataset.partCursor;
         resetView.current = () => {};
       });
 
       let lastPose: Pose | undefined,
         lastProfile: Profile | undefined,
-        lastHighlight: string | undefined;
+        lastAngles: Record<string, number> | undefined,
+        lastGroup: Group | null | undefined,
+        lastDragGroup: Group | null | undefined;
       let lastActive: string | null | undefined,
         lastIds: boolean | undefined,
+        lastRoutingDraft: Profile | null = null,
         lastOverLimit: readonly string[] | undefined;
       let glass = 0,
         lastTime = performance.now();
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      let inspectorMix = 0, mixFrom = 0, mixStarted = 0;
       const point = new T.Vector3();
       function projectCallouts() {
         const inset = 8,
-          top = 54,
-          bottom = 54;
-        const { profile, pose } = live.current;
+          top = height < 400 ? 34 : 48,
+          bottom = height < 400 ? 42 : 52;
+        const { profile, pose, angles, connected, routingDraft } = live.current;
         const anchors = profile.servos.map((servo) => {
           const id = servo.id;
           const output = tags.current.get(id)?.lastElementChild;
-          const degrees = angle(servo, pose[servo.dof]) + "°";
+          const route = routingDraft?.servos.find(s => s.id === id);
+          // Never attribute an old physical channel's acknowledgement to its new assignment.
+          const changed = route && (endpoint(route) !== endpoint(servo) ||
+            routingDraft!.addresses[route.board] !== profile.addresses[servo.board]);
+          const a = connected
+            ? changed ? undefined : angles?.[endpoint(servo)]
+            : angles?.[endpoint(servo)] ?? angle(servo, pose[servo.dof]);
+          const degrees = a === undefined ? "未知" : a + "°";
           if (output && output.textContent !== degrees)
             output.textContent = degrees;
           mounts.get(id)!.mount.getWorldPosition(point).project(camera);
@@ -684,47 +791,63 @@ export default function Viewport(props: Props) {
       function draw(now: number) {
         try {
           const state = live.current;
-          if (controls.update()) dirtyFrames = 2;
+          const targetMix = state.idsVisible ? 1 : 0;
+          if (lastIds !== state.idsVisible) {
+            // A reversal starts from the position that was actually painted.
+            mixFrom = inspectorMix;
+            mixStarted = now;
+            lastIds = state.idsVisible;
+          }
+          if (resizePending) {
+            // Resize the drawing buffer and paint it in the same frame as the camera update.
+            width = Math.max(1, el.clientWidth);
+            height = Math.max(1, el.clientHeight);
+            camera.aspect = width / height;
+            camera.updateProjectionMatrix();
+            renderer.setSize(width, height, false);
+            resizePending = false;
+            dirtyFrames = 2;
+          }
+          const mixChanged = inspectorMix !== targetMix;
+          if (mixChanged) {
+            const t = reducedMotion.matches ? 1 : (now - mixStarted) / 260;
+            const mix = T.MathUtils.lerp(mixFrom, targetMix, easeOutCubic(t));
+            if ((mix > 0) !== (inspectorMix > 0)) {
+              setFadingIds(mix > 0);
+              for (const pin of pins) pin.visible = mix > 0;
+            }
+            if (pins.length) pins[0].material.opacity = pinOpacity * mix;
+            viewportEl.style.setProperty("--servo-mix", String(mix));
+            inspectorMix = mix;
+            dirtyFrames = 2;
+          }
+          if (controls.enabled && controls.update()) dirtyFrames = 2;
           camera.updateMatrixWorld();
           if (root) {
-            const poseChanged = !samePose(state.pose, lastPose);
+            const poseChanged = !samePose(state.pose, lastPose) || state.angles !== lastAngles;
             if (poseChanged || state.profile !== lastProfile) {
-              applyPose(root, state.pose, state.profile);
+              applyPose(root, state.pose, state.profile, state.angles);
               dirtyFrames = 2;
             }
-            if (lastIds !== state.showIds) {
-              for (const ring of pins) ring.visible = state.showIds;
-              dirtyFrames = 2;
+            if (state.dragGroup !== lastDragGroup) {
+              if (drag && drag.session.target.group !== state.dragGroup) endDrag();
+              if (!drag) refreshCursor();
+              lastDragGroup = state.dragGroup;
             }
-            if (
-              state.active !== lastActive ||
-              state.highlight !== lastHighlight
-            ) {
+            if (state.active !== lastActive || state.activeGroup !== lastGroup) {
               dirtyFrames = 2;
               for (const [m, color] of tinted) m.emissive.setHex(color);
               tinted.clear();
-              const target = state.active
-                ? mounts.get(state.active)?.body
-                : undefined;
-              const names =
-                groupForNode(state.highlight) === "gaze"
-                  ? ["eye_L", "eye_R"]
-                  : [state.highlight];
-              const targets = state.active
-                ? [target]
-                : names.map((n) => nodesFor(root!).get(n));
-              for (const target of targets)
-                target?.traverse((o) => {
-                  if (!(o instanceof T.Mesh)) return;
-                  for (const m of Array.isArray(o.material)
-                    ? o.material
-                    : [o.material]) {
-                    if (m instanceof T.MeshStandardMaterial) {
-                      tinted.set(m, m.emissive.getHex());
-                      m.emissive.setHex(state.active ? 0x187479 : 0x21526a);
-                    }
-                  }
-                });
+              const tint = (node: T.Object3D) => {
+                if (!(node instanceof T.Mesh)) return;
+                for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
+                  if (!(m instanceof T.MeshStandardMaterial) || tinted.has(m)) continue;
+                  tinted.set(m, m.emissive.getHex());
+                  m.emissive.setHex(state.active ? 0x187479 : 0x22687e);
+                }
+              };
+              if (state.active) mounts.get(state.active)?.body.traverse(tint);
+              else if (state.activeGroup) highlightedMeshesForGroup(root, state.activeGroup).forEach(tint);
             }
             const servo = state.profile.servos.find(
               (s) => s.id === state.active,
@@ -738,6 +861,8 @@ export default function Viewport(props: Props) {
                 mounts.get(servo.id)!.mount.add(fan.fan);
               }
             }
+            if (fan && (mixChanged || state.active !== lastActive || state.profile !== lastProfile))
+              fan.fade(inspectorMix);
             if (
               fan &&
               servo &&
@@ -747,10 +872,8 @@ export default function Viewport(props: Props) {
                 state.overLimitServoIds !== lastOverLimit)
             ) {
               dirtyFrames = 2;
-              fan.needle.rotation.z = servoShaftDeltaRad(
-                servo,
-                state.pose[servo.dof],
-              );
+              const degrees = state.angles?.[endpoint(servo)] ?? angle(servo, state.pose[servo.dof]);
+              fan.needle.rotation.z = shaftRotationAtAngle(servo, degrees);
               const color = state.overLimitServoIds?.includes(servo.id)
                 ? 0xef6f6c
                 : 0x8dfff4;
@@ -760,7 +883,7 @@ export default function Viewport(props: Props) {
               ).material.color.setHex(color);
             }
             const next = T.MathUtils.clamp(
-              glass + ((state.xray ? 1 : -1) * (now - lastTime)) / 200,
+              reducedMotion.matches ? Number(state.xray) : glass + ((state.xray ? 1 : -1) * (now - lastTime)) / 200,
               0,
               1,
             );
@@ -787,12 +910,15 @@ export default function Viewport(props: Props) {
               }
               glass = next;
             }
-            if (state.showIds && dirtyFrames > 0) projectCallouts();
+            if (state.routingDraft !== lastRoutingDraft) dirtyFrames = 2;
+            lastRoutingDraft = state.routingDraft;
+            if ((state.idsVisible || inspectorMix > 0.001) && dirtyFrames > 0)
+              projectCallouts();
             lastPose = state.pose;
+            lastAngles = state.angles;
             lastProfile = state.profile;
-            lastHighlight = state.highlight;
+            lastGroup = state.activeGroup;
             lastActive = state.active;
-            lastIds = state.showIds;
             lastOverLimit = state.overLimitServoIds;
           }
           lastTime = now;
@@ -816,25 +942,20 @@ export default function Viewport(props: Props) {
     return release;
   }, []);
 
-  const servo =
-    !props.shortcutsDisabled &&
-    props.profile.servos.find((s) => s.id === selected);
+  const routes = props.routingDraft ?? props.profile;
+  const { onSelectServo } = props;
   // Camera and playback frames write to these DOM nodes without reconciling 21 buttons.
   const callouts = useMemo(() => {
     const invalid = new Set([
-      ...conflicts(props.profile),
+      ...conflicts(routes),
       ...(props.overLimitServoIds ?? []),
     ]);
-    if (draftConflict && selected) {
-      invalid.add(draftConflict);
-      invalid.add(selected);
-    }
     const boardColor = (s: Servo) =>
       invalid.has(s.id) ? "#ef6f6c" : s.board === 0 ? "#55c4d4" : "#e6a961";
     return (
-      <div className="servo-overlay">
+      <div className="servo-overlay" inert={!idsVisible}>
         <svg aria-hidden="true">
-          {props.profile.servos.map((s) => (
+          {routes.servos.map((s) => (
             <g
               key={s.id}
               stroke={boardColor(s)}
@@ -850,21 +971,22 @@ export default function Viewport(props: Props) {
             </g>
           ))}
         </svg>
-        {props.profile.servos.map((s) => (
+        {routes.servos.map((s) => (
           <button
             key={s.id}
             className="servo-tag"
+            data-servo-id={s.id}
+            title={s.id + " · B" + s.board + " · " +
+              (Number.isFinite(routes.addresses[s.board]) ? "0x" + routes.addresses[s.board].toString(16).toUpperCase() : "地址无效") +
+              " · CH" + s.ch + (props.connected ? " · 指令角" : " · 预览角")}
+            aria-pressed={active === s.id}
             data-active={active === s.id}
             style={{ "--board-color": boardColor(s) } as CSSProperties}
             ref={(el) => {
               if (el) tags.current.set(s.id, el);
               else tags.current.delete(s.id);
             }}
-            onPointerEnter={() => setHover(s.id)}
-            onPointerLeave={() => setHover(null)}
-            onFocus={() => setHover(s.id)}
-            onBlur={() => setHover(null)}
-            onClick={() => select(s.id)}
+            onClick={() => onSelectServo(s.id)}
           >
             <i />
             <code>
@@ -876,22 +998,23 @@ export default function Viewport(props: Props) {
         ))}
       </div>
     );
-  }, [props.profile, props.overLimitServoIds, draftConflict, selected, active]);
+  }, [routes, props.overLimitServoIds, props.connected, active, idsVisible, onSelectServo]);
   return (
-    <section className={"viewport" + (servo ? " configuring" : "")}>
+    <section className="viewport" ref={viewport}>
       <div className="viewport-stage">
         <div className="render-host" ref={host} />
-        {idsVisible && callouts}
+        {overlaysMounted && callouts}
 
         <header className="viewtitle">
           <Box size={17} />
-          <strong>模型视口</strong>
+          <strong>{props.hardwareOpen ? "电机定位" : "模型视口"}</strong>
+          {props.hardwareOpen && <small>{props.connected ? "串口指令角" : "离线预览角"}</small>}
         </header>
         {status && <div className="model-state" role="status"><i className="dot" />{status}</div>}
-        {props.highlight && (
+        {activeGroup && (
           <div className="picked">
             <Focus size={13} />
-            {groupNames[groupForNode(props.highlight)!]}
+            {groupNames[activeGroup]}
           </div>
         )}
       </div>
@@ -902,43 +1025,7 @@ export default function Viewport(props: Props) {
         <button aria-pressed={xray} onClick={() => setXray((v) => !v)}>
           外壳透视 (X)
         </button>
-        <button
-          aria-pressed={showIds}
-          onClick={() => {
-            setShowIds((v) => !v);
-            setHover(null);
-          }}
-        >
-          电机 ID (I)
-        </button>
       </div>
-      {servo && (
-        <ServoInspector
-          key={servo.id}
-          servo={servo}
-          profile={props.profile}
-          info={info[servo.id]}
-          value={props.pose[servo.dof]}
-          port={props.port}
-          emergency={props.emergency}
-          ready={props.profileReady}
-          online={props.boards[servo.board]}
-          onJog={(value) =>
-            props.onPreview({ ...props.pose, [servo.dof]: value })
-          }
-          onSaveProfile={props.onSaveProfile}
-          onConflict={setDraftConflict}
-          onOpenHardware={(id) => {
-            setHover(null);
-            props.onOpenHardware(id);
-          }}
-          close={() => {
-            select(null);
-            setHover(null);
-            props.onCloseInspector();
-          }}
-        />
-      )}
     </section>
   );
 }

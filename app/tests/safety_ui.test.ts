@@ -14,30 +14,43 @@ const noop = () => {};
 const props = {
   profile: defaults(), pose: rest, profileStatus: "ready" as const, review:null, onReview:noop,
   boardStatus: { boards: [true, false] as [boolean, boolean], bench: false },
-  lastAngles:{}, emergency:true, port:"test", logs:[], tab:0,
-  close:noop, save:async () => {}, notify:noop, onPose:noop, onStop:noop,
+  open:true, focusServoId:"gaze_lr", onSelectServo:noop, onEditState:noop,
+  angles:{}, emergency:true, port:"test", logs:[],
+  close:noop, save:async () => {}, notify:noop, onPreview:noop,
 };
-test("Hardware renders an available STOP on every connected tab, plus the actual board interlocks and wiring guide", () => {
-  for (const tab of [0, 1, 2]) {
-    const html = renderToStaticMarkup(createElement(Hardware, {...props, tab}));
-    assert.match(html, /class="danger emergency-stop"/);
-    assert.match(html, /急停 \(STOP\)/);
-    assert.match(html, /关闭舵机 V\+ 电源.*0x41/);
-    if (tab === 0) {
-      assert.match(html, /<button disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*回自然姿态/);
-      for (const part of ["逻辑 VCC 接 5V", "独立 5–6V 大电流电源", "共 GND", "断电核对 A0", "先取下舵臂", "50% 中位", "机械限位"])
-        assert.ok(html.includes(part), part);
-      assert.match(html, /单板调试模式（确认仅接入 1 块驱动板，另一块已断电\/断开）/);
-    } else if (tab === 1) {
-      assert.match(html, /请先归位确认当前位置后再逐度扩程/);
-      assert.match(html, /<output[^>]*>未知<\/output>/);
-    }
-  }
+test("one workspace exposes the connection, wiring, calibration and file actions with missing-board interlocks", () => {
+  const html = renderToStaticMarkup(createElement(Hardware, props));
+  assert.doesNotMatch(html, /class="scrim"|aria-modal="true"|drawer-tabs|role="tab"/);
+  assert.match(html, /关闭舵机 V\+ 电源.*0x41/);
+  assert.match(html, /<button disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*回自然姿态/);
+  for (const label of ["USB 串口", "驱动板地址", "板 0 地址", "板 1 地址", "实体控制",
+    "单板调试", "串口日志", "导入接线档案", "导出当前草稿", "应用配置", "实体点动锁定"])
+    assert.ok(html.includes(label), label);
+  assert.equal((html.match(/data-servo-id=/g) ?? []).length, 21);
+  assert.equal((html.match(/>设为默认位</g) ?? []).length, 1);
+  assert.match(html, /<output[^>]*>未知<\/output>/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>设为最小/);
+});
+
+test("hardware distinguishes simulated targets and connected acknowledgements, and never displays a measured angle", () => {
+  const offline = renderToStaticMarkup(createElement(Hardware, { ...props, port: "" }));
+  assert.match(offline, /离线预览/);
+  assert.match(offline, /无位置反馈/);
+  assert.doesNotMatch(offline, /已确认指令|实测/);
+  const ready = renderToStaticMarkup(createElement(Hardware, {
+    ...props, emergency: false, angles: { "0:5": 114 },
+    boardStatus: { boards: [true, true], bench: false },
+  }));
+  assert.match(ready, /实体点动已就绪/);
+  assert.match(ready, /已确认指令/);
+  assert.match(ready, />114°<\/output>/);
+  assert.match(ready, /B0 0x40 CH5/);
+  assert.doesNotMatch(ready, /实测/);
 });
 
 test("review persists visibly in calibration and recovery controls are reachable", () => {
   const review = loadProfileData({...defaults(), version:1, pwmUs:[1000,2000]});
-  const html = renderToStaticMarkup(createElement(Hardware, {...props, review, tab:2}));
+  const html = renderToStaticMarkup(createElement(Hardware, {...props, review}));
   assert.match(html, /已按等脉宽将 v1/);
   assert.match(html, /应用配置/);
   assert.match(html, /恢复出厂默认 v2 档案/);

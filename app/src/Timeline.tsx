@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Play,
   Pause,
@@ -13,16 +13,22 @@ import {
 import {
   tracks,
   trackNames,
-  easingNames,
   instanceKey,
   moveOrResizeInstance,
+  itemStepTimings,
+  sequentialSteps,
+  dragInstanceDivider,
+  editInstanceStepDuration,
+  editInstanceStepGap,
+  repairInstanceMinDurations,
+  type MinDurationInfo,
+  type StepDivider,
   snapInsertStart,
   snapMoveInstance,
   snapResizeInstanceEdge,
   snapThresholdMs,
   deleteInstance,
   evaluateTimelineDiagnostics,
-  type Easing,
   clamp,
   type Track,
   type Project,
@@ -30,7 +36,7 @@ import {
   type Item,
 } from "../shared/model";
 import { servoName, type Profile } from "../shared/hardware";
-import { trackColor, TrackBadges } from "./Editor";
+import { trackColor, TrackBadges, TimeInput } from "./Editor";
 export interface Wave {
   path: string;
   buffer: AudioBuffer;
@@ -78,8 +84,6 @@ type Props = {
   playing: boolean;
   switching?: boolean;
   shortcuts: boolean;
-  preview: "playing" | "paused" | null;
-  togglePreview: () => void;
   sync: boolean;
   onSync: () => void;
   play: () => void;
@@ -115,6 +119,36 @@ export function rulerWindow(
     ),
   };
 }
+function multiTimings(clip: Clip, item: Item) {
+  if (clip.steps.length <= 1) return null;
+  const timings = itemStepTimings(clip, item);
+  return sequentialSteps(timings) ? timings : null;
+}
+function StepDividers({ clip, item }: { clip: Clip; item: Item }) {
+  const timings = multiTimings(clip, item);
+  if (!timings) return null;
+  const percent = (ms: number) => ms / item.durationMs * 100 + "%";
+  const line = (kind: StepDivider["kind"], k: number, ms: number, title: string) =>
+    <i className="step-divider" data-divider={kind} data-step={k} title={title} style={{ left: percent(ms) }} />;
+  return timings.slice(1).map((right, i) => {
+    const end = timings[i].offsetMs + timings[i].durationMs;
+    const gap = right.offsetMs - end;
+    return <Fragment key={i}>{gap <= 1e-7
+      ? line("joint", i + 1, right.offsetMs, `拖动调整第${i + 1}段与第${i + 2}段分界`)
+      : <>
+          <i className="step-gap" style={{ left: percent(end), width: percent(gap) }} />
+          {line("end", i, end, `拖动调整第${i + 1}段结束时间`)}
+          {line("start", i + 1, right.offsetMs, `拖动调整第${i + 2}段开始时间`)}
+        </>}</Fragment>;
+  });
+}
+
+type ClampedState = { minMs: number; stepIndex: number | null; bottleneck?: string };
+function atLimitMessage({ minMs, stepIndex, bottleneck }: ClampedState) {
+  const label = stepIndex === null ? "已达物理最快耗时" : `第${stepIndex + 1}段已达最快`;
+  return `⚠ ${label} ${minMs}ms` + (bottleneck ? `（${bottleneck}）` : "");
+}
+
 export default function Timeline({
   p,
   profile,
@@ -125,8 +159,6 @@ export default function Timeline({
   playing,
   switching,
   shortcuts,
-  preview,
-  togglePreview,
   sync,
   onSync,
   play,
@@ -145,7 +177,7 @@ export default function Timeline({
   const [zoom, setZoom] = useState(110);
   const snapMs = snapThresholdMs(zoom);
   const [snapTimeMs, setSnapTimeMs] = useState<number | null>(null);
-  const [clampedMs, setClampedMs] = useState<number | null>(null);
+  const [clampedState, setClampedState] = useState<ClampedState | null>(null);
   const drag = useRef<{
     base: Project;
     item: Item;
@@ -153,7 +185,7 @@ export default function Timeline({
     y: number;
     moved: boolean;
     pointerId: number;
-    mode: "move" | "left" | "right";
+    mode: "move" | "left" | "right" | StepDivider;
     next?: Project | null;
   } | null>(null);
   const lane = useRef<HTMLDivElement>(null);
@@ -261,18 +293,38 @@ export default function Timeline({
   }, [shown.items, notices, current]);
   const summary = visible && instances.get(instanceKey(visible));
   const minimum = visible && current.resizeMinDurations.get(visible.id);
-  const hitSpeedLimit =
-    visible && minimum && (
-      clampedMs !== null ||
-      minimum.tooFast ||
-      (minimum.travelDeg > 0 && visible.durationMs <= minimum.minMs)
-    );
+  const selectedClip = visible && clips.get(visible.clipId);
+  const singleStep = selectedClip?.steps.length === 1;
+  const timings = visible && selectedClip && multiTimings(selectedClip, visible);
+  const stepMins = visible ? current.stepMinDurations.get(visible.id)! : [];
+  const shortStep = timings?.findIndex((_, k) => stepMins[k].tooFast) ?? -1;
+  const needsRepair = shortStep >= 0 || minimum?.tooFast;
   const motorNames = useMemo(
     () => new Map(profile.servos.map((s) => [s.id, servoName(s)])),
     [profile],
   );
-  const bottleneck =
-    minimum?.bottleneckServoId && motorNames.get(minimum.bottleneckServoId);
+  const motorName = (info: MinDurationInfo) => info.bottleneckServoId ? motorNames.get(info.bottleneckServoId) : undefined;
+  let speedMessage: string | undefined;
+  if (visible && minimum) {
+    if (clampedState) speedMessage = atLimitMessage(clampedState);
+    else if (needsRepair) {
+      const info = shortStep >= 0 ? stepMins[shortStep] : minimum;
+      const motor = motorName(info);
+      speedMessage = `⚠ ${shortStep >= 0 ? `第${shortStep + 1}段` : ""}最短 ≥ ${info.minMs}ms` + (motor ? `（${motor}）` : "");
+    } else {
+      let k = timings?.findIndex((s, i) => stepMins[i].travelDeg > 0 && s.durationMs <= stepMins[i].minMs) ?? -1;
+      const atFloor = minimum.travelDeg > 0 && visible.durationMs <= minimum.minMs;
+      if (atFloor && timings && k < 0) {
+        // Rounding the whole-block floor can leave the limiting segment a fraction above its floor.
+        k = timings.findIndex((s, i) => stepMins[i].bottleneckServoId === minimum.bottleneckServoId &&
+          Math.ceil(stepMins[i].minMs * visible.durationMs / s.durationMs) >= minimum.minMs);
+      }
+      if (k >= 0 || atFloor) {
+        const info = k >= 0 ? stepMins[k] : minimum;
+        speedMessage = atLimitMessage({ minMs: info.minMs, stepIndex: k >= 0 ? k : null, bottleneck: motorName(info) });
+      }
+    }
+  }
   const laneItems = useMemo(() => {
     const lanes = new Map(tracks.map((t) => [t, [] as Item[]]));
     for (const item of shown.items) lanes.get(item.track)!.push(item);
@@ -295,12 +347,12 @@ export default function Timeline({
       e.ctrlKey ||
       (e.target instanceof HTMLElement &&
         (e.target.isContentEditable ||
-          e.target.closest("input, textarea, select, [role=textbox]")))
+          e.target.closest("input, textarea, select, [role=textbox], .library-clip")))
     )
       return;
     if (e.code === "Space" || e.key === " ") {
       e.preventDefault();
-      if (!e.repeat) (preview ? togglePreview : playing ? pause : play)();
+      if (!e.repeat) (playing ? pause : play)();
     } else if ((e.key === "Delete" || e.key === "Backspace") && visible) {
       e.preventDefault();
       if (!e.repeat) removeSelected();
@@ -325,10 +377,14 @@ export default function Timeline({
       total,
     );
   const collisionMessage = "请检查时间范围，动作的任一轨道都不能与其他动作重叠";
-  function edit(item: Item, patch: Parameters<typeof moveOrResizeInstance>[2]) {
-    const next = moveOrResizeInstance(p, item.id, patch);
-    if (next) commit(next);
-    else notify(collisionMessage);
+  function applyEdit(next: Project | null, warning?: string) {
+    if (next && next !== p) commit(next);
+    if (!next || warning) notify([warning, !next && collisionMessage].filter(Boolean).join("。"));
+  }
+  function durationWarning(ms: number, info: MinDurationInfo, label: string) {
+    if (ms >= info.minMs) return;
+    const motor = motorName(info);
+    return (motor ? `受限于「${motor}」最大转速，` : "") + `${label}最短需 ${info.minMs} ms`;
   }
   function begin(e: React.PointerEvent<HTMLButtonElement>, item: Item) {
     e.stopPropagation();
@@ -338,6 +394,8 @@ export default function Timeline({
     e.currentTarget.setPointerCapture(e.pointerId);
     onSelectItem(item, "press");
     onDragProject(p);
+    const hit = (e.target as HTMLElement).dataset;
+    setClampedState(null);
     drag.current = {
       base: p,
       item,
@@ -345,8 +403,8 @@ export default function Timeline({
       y: e.clientY,
       moved: false,
       pointerId: e.pointerId,
-      mode:
-        ((e.target as HTMLElement).dataset.edge as "left" | "right") || "move",
+      mode: hit.divider ? { kind: hit.divider as StepDivider["kind"], stepIndex: Number(hit.step) }
+        : (hit.edge as "left" | "right") || "move",
     };
   }
   function move(e: React.PointerEvent) {
@@ -361,13 +419,24 @@ export default function Timeline({
       const result = snapMoveInstance(p, i.id, i.startMs + delta, snapMs);
       d.next = result.startMs === i.startMs ? undefined : result.project;
       setSnapTimeMs(result.snapTimeMs);
+    } else if (typeof d.mode === "object") {
+      const step = itemStepTimings(clips.get(i.clipId)!, i)[d.mode.stepIndex];
+      const seam = step.offsetMs + (d.mode.kind === "end" ? step.durationMs : 0);
+      const minima = diagnostics.stepMinDurations.get(i.id)!;
+      const result = dragInstanceDivider(p, i.id, d.mode, seam + delta, minima.map(s => s.minMs));
+      d.next = result.project === p ? undefined : result.project;
+      const k = result.clampedStepIndex;
+      setClampedState(k !== null && result.clampedMs !== null
+        ? { stepIndex: k, minMs: result.clampedMs, bottleneck: motorName(minima[k]) } : null);
     } else {
       const requested = i.durationMs + (d.mode === "left" ? -delta : delta);
-      const { minMs } = diagnostics.resizeMinDurations.get(i.id)!;
+      const floor = diagnostics.resizeMinDurations.get(i.id)!;
+      const { minMs } = floor;
       const result = snapResizeInstanceEdge(p, i, d.mode, requested, minMs, snapMs);
       d.next = result.durationMs === i.durationMs ? undefined : result.project;
       setSnapTimeMs(result.snapTimeMs);
-      setClampedMs(result.clampedToMin && result.durationMs === minMs ? minMs : null);
+      setClampedState(result.clampedToMin && result.durationMs === minMs
+        ? { stepIndex: null, minMs, bottleneck: motorName(floor) } : null);
     }
     onDragProject(d.next ?? p);
   }
@@ -380,27 +449,30 @@ export default function Timeline({
   }
   function scrubMove(e: React.PointerEvent) {
     if (
-      e.buttons === 1 &&
+      !switching && e.buttons === 1 &&
       e.currentTarget.hasPointerCapture(e.pointerId) &&
       !drag.current
     )
       seek(tAt(e.clientX));
   }
   function scrubEnd(e: React.PointerEvent) {
-    if (e.currentTarget.hasPointerCapture(e.pointerId) && !drag.current) {
+    if (!switching && e.currentTarget.hasPointerCapture(e.pointerId) && !drag.current) {
       const settled = tAt(e.clientX);
       if (settled !== time) seek(settled);
     }
   }
   function clearDrag() {
     drag.current = null;
-    setClampedMs(null);
+    setClampedState(null);
     setSnapTimeMs(null);
     onDragProject(null);
   }
   function cancelDrag(e: React.PointerEvent) {
     if (drag.current?.pointerId === e.pointerId) clearDrag();
   }
+  useLayoutEffect(() => {
+    if (switching && drag.current) clearDrag();
+  }, [switching]);
   return (
     <section className="timeline" inert={switching}>
       <header className="transport">
@@ -417,12 +489,6 @@ export default function Timeline({
           {playing ? <Pause size={14} /> : <Play size={14} />}{" "}
           {playing ? "暂停" : "播放"}
         </button>
-        {preview && (
-          <button onClick={togglePreview}>
-            {preview === "playing" ? <Pause size={13} /> : <Play size={13} />}
-            {preview === "playing" ? "暂停试播" : "继续试播"}
-          </button>
-        )}
         <button onClick={zero} title="停止并归零">
           <Square size={12} />
           归零
@@ -616,13 +682,15 @@ export default function Timeline({
                         if (!d.moved) onSelectItem(i, "activate");
                         else if (d.base === p) {
                           if (d.next) commit(d.next);
-                          else if (d.next === null) notify(collisionMessage);
+                          else if (d.next === null) notify(typeof d.mode === "object"
+                            ? "当前时长不足，请先修正分段或增加总时长" : collisionMessage);
                         }
                         clearDrag();
                       }}
                     >
                       <i data-edge="left" />
-                      <span>
+                      <StepDividers clip={clip} item={i} />
+                      <span className="item-name">
                         {info.limit && <strong>⚠ </strong>}
                         {tooFast && <strong>⏱ </strong>}
                         {clip.name}
@@ -645,74 +713,49 @@ export default function Timeline({
         </div>
       </div>
       <div className={visible ? "properties" : "properties empty"}>
-        {visible && summary && minimum ? <>
-          <b>{clips.get(visible.clipId)?.name}</b>
+        {visible && selectedClip && summary && minimum ? <>
+          <b>{selectedClip.name}</b>
           <TrackBadges modules={summary.modules} />
-          {(["startMs", "durationMs"] as const).map((k, i) => (
-            <label key={k + visible.id + ":" + visible[k]}>
-              {["开始 (ms)", "时长 / 速度 (ms)"][i]}{" "}
-              <input
-                type="number"
-                defaultValue={visible[k]}
-                min={k === "durationMs" ? minimum.minMs : 0}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") e.currentTarget.blur();
-                }}
-                onBlur={(e) => {
-                  if (e.target.value === e.target.defaultValue) return;
-                  let n = Math.round(e.target.valueAsNumber);
-                  if (k === "durationMs" && n < minimum.minMs) {
-                    notify(
-                      bottleneck
-                        ? `受限于「${bottleneck}」最大转速，此动作最短需 ${minimum.minMs} ms`
-                        : `此动作最短需 ${minimum.minMs} ms`,
-                    );
-                    n = minimum.minMs;
-                  }
-                  if (n !== visible[k]) edit(visible, { [k]: n });
-                  e.target.value = String(visible[k]);
-                }}
-              />
-            </label>
-          ))}
-          <label>
-            速度曲线{" "}
-            <select
-              value={visible.easingOverride ?? ""}
-              onChange={(e) =>
-                edit(visible, {
-                  easingOverride: (e.target.value || undefined) as
-                    | Easing
-                    | undefined,
-                })
-              }
-            >
-              <option value="">沿用动作</option>
-              {Object.entries(easingNames).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
+          <label>开始 (ms){" "}
+            <TimeInput label="开始 (ms)" value={visible.startMs} min={0}
+              onCommit={ms => applyEdit(moveOrResizeInstance(p, visible.id, { startMs: Math.round(ms) }))} />
           </label>
+          <span className="prop-total">总时长 <output aria-label="总时长 (ms)">{Math.round(visible.durationMs)} ms</output></span>
+          {timings ? timings.map((s, k) => {
+            const info = stepMins[k];
+            const label = `第${k + 1}段`;
+            return <Fragment key={visible.id + k}>
+              {k > 0 && <label>段间
+                <TimeInput label={label + "前停顿"} min={0}
+                  value={Math.max(0, s.offsetMs - (timings[k - 1].offsetMs + timings[k - 1].durationMs))}
+                  onCommit={ms => applyEdit(editInstanceStepGap(p, visible.id, k, ms))} />
+              </label>}
+              <label>{label}
+                <TimeInput label={label + "时长"} min={info.minMs} value={s.durationMs} onCommit={ms =>
+                  applyEdit(editInstanceStepDuration(p, visible.id, k, ms, info.minMs), durationWarning(ms, info, label))} />
+              </label>
+            </Fragment>;
+          }) : (
+            <label>{singleStep ? "第1段" : "时长"}
+              <TimeInput label={singleStep ? "第1段时长" : "时长 (ms)"}
+                value={visible.durationMs} min={minimum.minMs} onCommit={ms => {
+                  const durationMs = Math.max(Math.round(ms), minimum.minMs);
+                  const next = durationMs === visible.durationMs ? p : moveOrResizeInstance(p, visible.id, { durationMs });
+                  applyEdit(next, durationWarning(ms, minimum, "此动作"));
+                }} />
+            </label>
+          )}
           <button onClick={removeSelected}>
             <Trash2 size={13} />
             删除
           </button>
-          {hitSpeedLimit && (
-            <output className="min-duration" role="status">
-              {minimum.tooFast && clampedMs === null
-                ? `⚠ 最短 ≥ ${minimum.minMs}ms`
-                : `⚠ 已达物理最快耗时 ${clampedMs ?? minimum.minMs}ms`}
-              {bottleneck && `（${bottleneck}）`}
-            </output>
-          )}
-          {minimum.tooFast && (
+          {speedMessage && <output className="min-duration" role="status">{speedMessage}</output>}
+          {!clampedState && needsRepair && (
             <button
               className="repair-duration"
-              onClick={() => edit(visible, { durationMs: minimum.minMs })}
+              onClick={() => applyEdit(repairInstanceMinDurations(p, visible.id, stepMins, minimum.minMs))}
             >
-              修正为最短 ({minimum.minMs}ms)
+              {timings ? "修正为最短" : `修正为最短 (${minimum.minMs}ms)`}
             </button>
           )}
           {summary.messages.size > 0 && (
@@ -723,7 +766,7 @@ export default function Timeline({
               ⚠ 行程超限 · {[...summary.messages].join(" / ")}
             </span>
           )}
-        </> : <span>点击时间轴中的动作块可定位到结束时刻并编辑对应模块，拖动块的边缘可调整时长</span>}
+        </> : null}
       </div>
     </section>
   );

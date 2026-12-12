@@ -10,6 +10,7 @@ import {
   newProject,
   preset,
   rest,
+  validateProject,
   type Project,
 } from "../shared/model";
 import {
@@ -181,8 +182,8 @@ test("70 s idle, mirrored jaw at remapped channels, off-grid end and persistent 
   assert.deepEqual(
     [...groups[1].pairs],
     [
-      [30, 59],
-      [17, 117],
+      [30, 63],
+      [17, 114],
     ],
   );
   assert.deepEqual(
@@ -325,55 +326,41 @@ test("a 60.5 ms peak is evaluated before rounding the event timestamp", () => {
   assert.equal(new Set(at.map(g => g.time)).size, at.length);
 });
 
-test("every Arduino sample interval includes each calibrated step arrival and holds the exact angles", () => {
+test("every Arduino interval samples the full linear ramp and its off-grid end, including for legacy projects", () => {
   const custom = defaults();
   custom.servos.find(s => s.id === "gaze_lr")!.max = 150;
   const clip = preset("扫视张嘴", { gaze_lr: 1, jaw_open: 1 }, 320);
-  clip.steps[0].easing = "step";
   const p = insertClip({ ...newProject(), clips: [clip] }, clip, 13);
+  const legacy = structuredClone(p);
+  legacy.clips[0].steps[0].easing = "step";
+  legacy.items[0].easingOverride = "easeIn";
   for (const interval of [40, 50, 80, 100] as const) {
-    const groups = readGroups(encodeArduinoTimeline(p, custom, interval).events);
-    const sample = (time: number) => groups.find(g => g.time === time)?.pairs;
-    assert.equal(sample(interval)?.get(5), Math.round(90 + (interval - 13) * .4));
-    assert.equal(sample(157)?.get(16), 54); // Both jaw servos travel 36° in 144 ms.
-    assert.equal(sample(157)?.get(17), 126);
-    assert.equal(sample(163)?.get(5), 150); // 60° at 400°/s takes 150 ms.
-    assert.deepEqual(groups.filter(g => g.time > 163), [{ time: 333, pairs: new Map() }]);
+    const encoded = encodeArduinoTimeline(p, custom, interval);
+    assert.deepEqual(encodeArduinoTimeline(validateProject(legacy), custom, interval), encoded);
+    const groups = readGroups(encoded.events);
+    const times = [];
+    for (let t = interval; t < 333; t += interval) times.push(t);
+    times.push(333);
+    assert.deepEqual(groups.map(g => g.time), times);
+    for (const { time, pairs } of groups) {
+      const phase = (time - 13) / 320;
+      assert.equal(pairs.get(5), Math.round(90 + 60 * phase));
+      assert.equal(pairs.get(16), Math.round(90 - 36 * phase));
+      assert.equal(pairs.get(17), Math.round(90 + 36 * phase));
+    }
+    assert.equal(encoded.estimate.progmemBytes, 48 + times.length * (3 + 3 * 2));
   }
 });
 
-test("only steps reaching a non-rest target less than one PWM cycle before looping warn", () => {
-  const c = preset("jump", {jaw_open: 1}, 100);
-  c.steps[0].easing = "step";
-  const p = insertClip({...newProject(), clips:[c]}, c, 0);
-  const estimate = (tail = 0) => encodeArduinoTimeline(p, profile, 50, tail).estimate;
-  assert.ok(estimate().terminalStep);
-  assert.ok(estimate(119).terminalStep);
-  assert.equal(estimate(120).terminalStep, false);
-  p.items[0].durationMs = 163;
-  assert.ok(estimate().terminalStep); // Arrives at 144 ms and holds for 19 ms.
-  p.items[0].durationMs = 164;
-  assert.equal(estimate().terminalStep, false);
-  p.items[0].durationMs = 100;
-  p.items[0].easingOverride = "linear";
-  assert.equal(estimate().terminalStep, false);
-  delete p.items[0].easingOverride;
-  c.steps[0].values = {jaw_open: 0};
-  assert.equal(estimate().terminalStep, false);
-});
-
-test("an off-grid step reversal preserves the partial peak of the interrupted motion", () => {
+test("an off-grid linear reversal preserves the partial peak of the interrupted motion", () => {
   const clip = preset("折返", { gaze_lr: 1 }, 300);
   clip.steps[0].durationMs = 60;
   clip.steps.push({
-    offsetMs: 30, durationMs: 30, mode: "rest", easing: "step", values: { gaze_lr: .5 },
+    offsetMs: 30, durationMs: 30, mode: "target", easing: "linear", values: { gaze_lr: .5 },
   });
   const p = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
-  for (const easing of ["step", "linear"] as const) {
-    clip.steps[0].easing = easing;
-    const groups = readGroups(encodeArduinoTimeline(p, profile, 100).events);
-    assert.deepEqual(groups.map(g => [g.time, g.pairs.get(5)]), [[30, 105], [60, 90], [300, undefined]]);
-  }
+  const groups = readGroups(encodeArduinoTimeline(p, profile, 100).events);
+  assert.deepEqual(groups.map(g => [g.time, g.pairs.get(5)]), [[30, 105], [60, 90], [300, undefined]]);
 });
 
 test("both exported sketch headers include power isolation, A0 checks and horn-free centering", () => {
@@ -388,10 +375,8 @@ test("both exported sketch headers include power isolation, A0 checks and horn-f
 
 test("a shortened terminal step lands at the exact item end despite floating-point scaling", () => {
   const c = preset("terminal", {jaw_open:1}, 25);
-  c.steps[0].easing = "step";
   const p = insertClip({...newProject(), clips:[c]}, c, 0, 7);
   const encoded = encodeArduinoTimeline(p, profile, 50);
   assert.equal(evaluateTimeline(p, 7).jaw_open, 1);
   assert.equal(readGroups(encoded.events).at(-1)!.pairs.get(16), 54);
-  assert.equal(encoded.estimate.terminalStep, true);
 });

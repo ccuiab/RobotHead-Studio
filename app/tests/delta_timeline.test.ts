@@ -2,7 +2,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaults } from "../shared/hardware";
 import { demonstration } from "../shared/demonstration";
+import { migrateProject } from "../shared/migration";
 import {
+  MAX_CLIP_STEPS,
+  addClipStep,
+  removeClipStep,
+  setClipStepDuration,
+  setClipStepGap,
+  setClipTotalDuration,
+  clipStepTiming,
+  blinkClip,
+  placedSteps,
+  itemStepTimings,
+  editInstanceStepDuration,
+  editInstanceStepGap,
+  dragInstanceDivider,
+  repairInstanceMinDurations,
   bundleItemsAsClip,
   compileTimeline,
   clipMinDuration,
@@ -33,6 +48,7 @@ import {
   type Easing,
   type Item,
   type Project,
+  type StepTiming,
 } from "../shared/model";
 
 const profile = defaults();
@@ -41,7 +57,7 @@ function near(actual: number, expected: number, epsilon = 1e-10) {
 }
 function jaw(value: number, duration = 100, mode: ActionMode = "delta"): Clip {
   const clip = preset("下颌", { jaw_open: value }, duration);
-  clip.steps[0] = { ...clip.steps[0], mode, easing: "linear" };
+  clip.steps[0].mode = mode;
   return clip;
 }
 function arrange(...placements: [Clip, number][]) {
@@ -57,6 +73,271 @@ function equivalent(a: Project, b: Project, end: number) {
     y = compileTimeline(b);
   for (let t = 0; t <= end; t += 0.5) assert.deepEqual(x(t), y(t), "t=" + t);
 }
+
+test("author up to four targets, with return-to-rest, independent durations and pauses", () => {
+  assert.equal(MAX_CLIP_STEPS, 4);
+  const first = preset("眨眼挑眉", { lid_tl: 0, brow_l_head: .7 }, 81);
+  const added = addClipStep(first);
+  assert.equal(added.selectedStep, 1);
+  assert.deepEqual(added.clip.steps[1], { offsetMs: 122, durationMs: 81, easing: "linear",
+    mode: "target", values: { lid_tl: 1, brow_l_head: .5 } });
+  const third = addClipStep(added.clip);
+  assert.deepEqual(third.clip.steps[2].values, added.clip.steps[1].values);
+  assert.notEqual(third.clip.steps[2].values, added.clip.steps[1].values);
+  const fourth = addClipStep(third.clip);
+  assert.deepEqual(addClipStep(fourth.clip), fourth);
+  assert.equal(fourth.clip.steps.length, 4);
+
+  const timed = setClipStepDuration(setClipStepGap(fourth.clip, 2, 13.8), 1, 104.6);
+  assert.deepEqual(clipStepTiming(timed), { sequential: true, totalMs: 444,
+    stepDurations: [81, 105, 81, 81], gaps: [0, 41, 14, 41] });
+  const removed = removeClipStep(timed, 1);
+  assert.equal(removed.selectedStep, 1);
+  assert.deepEqual(clipStepTiming(removed.clip), { sequential: true, totalMs: 298,
+    stepDurations: [81, 81, 81], gaps: [0, 14, 41] });
+  assert.deepEqual(clipStepTiming(removeClipStep(timed, 0).clip).gaps, [0, 14, 41]);
+  assert.equal(removeClipStep(timed, 3).selectedStep, 2);
+  assert.deepEqual(removeClipStep(first, 0), { clip: first, selectedStep: 0 });
+  assert.equal(setClipStepDuration(first, 0, -200).durationMs, 20);
+  assert.equal(setClipStepDuration(first, 0, 900_000).durationMs, 600_000);
+  assert.equal(clipStepTiming(setClipStepGap(timed, 2, 650_000)).gaps[2], 600_000);
+  assert.equal(clipStepTiming(setClipStepGap(timed, 2, -25)).gaps[2], 0);
+  assert.equal(setClipStepGap(timed, 0, 10), timed);
+  assert.equal(first.steps.length, 1);
+  for (const clip of [first, added.clip, third.clip, fourth.clip, timed, removed.clip])
+    validateProject(arrange([clip, 0]));
+});
+
+test("total duration packs integral endpoints exactly, including lopsided steps at the authoring floor", () => {
+  const blink = blinkClip();
+  assert.deepEqual(clipStepTiming(setClipTotalDuration(blink, 440)), {
+    sequential: true, totalMs: 440, stepDurations: [160, 160], gaps: [0, 120],
+  });
+  const skew = setClipStepDuration(setClipStepGap(addClipStep(blink).clip, 2, 5123), 1, 600_000);
+  for (const [request, total] of [[0, 60], [60, 60], [61, 61], [103.6, 104], [999_999, 600_000]]) {
+    const clip = setClipTotalDuration(skew, request);
+    const last = clip.steps.at(-1)!;
+    assert.equal(clip.durationMs, total);
+    assert.equal(clip.steps[0].offsetMs, 0);
+    assert.equal(last.offsetMs + last.durationMs, total);
+    assert.ok(clipStepTiming(clip).sequential);
+    assert.ok(clip.steps.every(s => s.durationMs >= 20 && Number.isInteger(s.durationMs) && Number.isInteger(s.offsetMs)));
+    validateProject(arrange([clip, 0]));
+  }
+  const parallel = { ...blink, steps: blink.steps.map(s => ({ ...s, offsetMs: 20 })) };
+  assert.equal(setClipStepGap(parallel, 1, 30), parallel);
+  const scaled = setClipTotalDuration(parallel, 40);
+  assert.deepEqual(scaled.steps.map(s => [s.offsetMs, s.durationMs]), [[0, 40], [0, 40]]);
+  validateProject(arrange([scaled, 0]));
+});
+
+test("placed steps preserve source indices and exact instance timing through playback, resizing, saves and clip updates", () => {
+  const clip = blinkClip();
+  clip.steps[1].values = { ...clip.steps[1].values, gaze_lr: 0 };
+  const p = arrange([clip, 123], [clip, 710]);
+  const [eye, lid] = p.items;
+  assert.deepEqual([eye.track, lid.track], ["gaze", "lids"]);
+  const timings = [{ offsetMs: 0, durationMs: 91.5 }, { offsetMs: 142, durationMs: 78 }];
+  const custom = moveOrResizeInstance(p, eye.id, { stepTimings: timings })!;
+  assert.deepEqual(custom.items.slice(0, 2).map(i => i.stepTimings), [timings, timings]);
+  assert.equal(custom.items[2].stepTimings, undefined);
+  const [gaze] = placedSteps(clip, custom.items[0]);
+  assert.equal(gaze.stepIndex, 1);
+  assert.deepEqual([gaze.step.offsetMs, gaze.step.durationMs, gaze.end], [265, 78, 343]);
+  assert.deepEqual(placedSteps(clip, custom.items[1]).map(s => s.stepIndex), [0, 1]);
+  near(evaluateTimeline(custom, 123 + 91.5 / 2).lid_tl, .5);
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(custom))), custom);
+  const moved = moveOrResizeInstance(custom, lid.id, { startMs: 101 })!;
+  assert.deepEqual(moved.items[0].stepTimings, timings);
+  const scaled = moveOrResizeInstance(custom, lid.id, { durationMs: 330 })!;
+  const expected = [{ offsetMs: 0, durationMs: 137.25 }, { offsetMs: 213, durationMs: 117 }];
+  assert.deepEqual(scaled.items.slice(0, 2).map(i => itemStepTimings(clip, i)), [expected, expected]);
+  assert.deepEqual(itemStepTimings(clip, { ...lid, durationMs: 330, stepTimings: [] }),
+    [{ offsetMs: 0, durationMs: 120 }, { offsetMs: 210, durationMs: 120 }]);
+
+  const sameCount = storeClip(scaled, setClipStepDuration(clip, 1, 90));
+  assert.deepEqual(sameCount.items[0].stepTimings, expected);
+  const added = addClipStep(clip).clip;
+  added.steps[2].values.jaw_open = 1;
+  const changedCount = storeClip(scaled, added);
+  assert.ok(changedCount.items.every(i => !Object.hasOwn(i, "stepTimings")));
+  assert.equal(changedCount.items.filter(i => i.track === "jaw").length, 2);
+  validateProject(changedCount);
+});
+
+test("project validation rejects malformed per-instance timings and allows fractional boundaries", () => {
+  const clip = blinkClip(), p = arrange([clip, 30]);
+  const a = { offsetMs: 0, durationMs: 80 }, b = { offsetMs: 140, durationMs: 80 };
+  const withTimings = (stepTimings: unknown) => ({ ...p, items: [{ ...p.items[0], stepTimings }] });
+  for (const invalid of [null, {}, [], [a], [a, b, b], [a, null], Array(2),
+    [a, { ...b, offsetMs: -1 }], [a, { ...b, offsetMs: NaN }], [a, { ...b, durationMs: 0 }],
+    [a, { ...b, durationMs: Infinity }], [a, { ...b, durationMs: 80.00001 }]])
+    assert.throws(() => validateProject(withTimings(invalid)), /工程格式无效/);
+  for (const valid of [undefined, [a, b], [a, { ...b, durationMs: 80 + 1e-8 }]])
+    assert.doesNotThrow(() => validateProject(withTimings(valid)));
+  const rounded = validateProject(withTimings([a, { ...b, durationMs: 80 + 1e-8 }]));
+  const stretched = moveOrResizeInstance(rounded, rounded.items[0].id, { durationMs: 10_000 })!;
+  const last = stretched.items[0].stepTimings![1];
+  assert.equal(last.offsetMs + last.durationMs, 10_000);
+  validateProject(stretched);
+});
+
+test("segment diagnostics pick the limiting servo on any linked track using actual timing and the preceding pose", () => {
+  const clip = blinkClip();
+  clip.steps[0].values.jaw_open = 1;
+  const third = addClipStep(clip).clip;
+  const p = arrange([third, 0]);
+  const id = p.items[0].id;
+  const timings = [{ offsetMs: 0, durationMs: 150 }, { offsetMs: 190, durationMs: 50 }, { offsetMs: 270, durationMs: 40 }];
+  const custom = moveOrResizeInstance(p, id, { durationMs: 310, stepTimings: timings })!;
+  const diag = evaluateTimelineDiagnostics(custom, profile);
+  const [close, open, hold] = diag.stepMinDurations.get(id)!;
+  assert.deepEqual(close, { minMs: 144, bottleneckServoId: "JL", bottleneckDof: "jaw_open", travelDeg: 36, maxDegPerSec: 250, tooFast: false });
+  assert.deepEqual(open, { minMs: 75, bottleneckServoId: "lid_tl", bottleneckDof: "lid_tl", travelDeg: 30, maxDegPerSec: 400, tooFast: true });
+  assert.deepEqual(hold, { minMs: 1, bottleneckServoId: null, bottleneckDof: null, travelDeg: 0, maxDegPerSec: 0, tooFast: false });
+  for (const row of custom.items) assert.equal(diag.resizeMinDurations.get(row.id)!.minMs, 465);
+  const atFloor = moveOrResizeInstance(custom, id, { durationMs: 465 })!;
+  assert.ok(evaluateTimelineDiagnostics(atFloor, profile).stepMinDurations.get(id)!.every(s => !s.tooFast));
+  const closed = preset("闭眼张嘴", { ...clip.steps[0].values }, 150);
+  const preceded = arrange([closed, 0], [third, 150]);
+  const after = evaluateTimelineDiagnostics(preceded, profile).stepMinDurations.get(preceded.items.at(-1)!.id)!;
+  assert.equal(after[0].minMs, 1);
+  assert.equal(after[1].minMs, 75);
+  const nudge = preset("轻移", { gaze_lr: .51 }, 200);
+  nudge.steps[0].durationMs = 10;
+  const short = arrange([nudge, 0]);
+  const small = evaluateTimelineDiagnostics(short, profile);
+  assert.equal(small.stepMinDurations.get(short.items[0].id)![0].minMs, 20);
+  assert.equal(small.resizeMinDurations.get(short.items[0].id)!.minMs, 400);
+});
+test("editing a duration or pause shifts later segments on every linked row and rejects blocked expansion atomically", () => {
+  const clip = addClipStep(blinkClip()).clip;
+  clip.steps[0].values.gaze_lr = 1;
+  const blocker = preset("占用眼皮", { lid_tl: 0 }, 500);
+  const p = arrange([clip, 50], [blocker, 410]);
+  const before = structuredClone(p), id = p.items[0].id;
+  const clamped = editInstanceStepDuration(p, id, 1, -5, 75)!;
+  const paused = editInstanceStepGap(clamped, id, 2, 45)!;
+  const joined = editInstanceStepGap(paused, id, 1, -10)!;
+  for (const [project, expected, total] of [
+    [clamped, [[0, 80], [140, 75], [255, 80]], 335],
+    [paused, [[0, 80], [140, 75], [260, 80]], 340],
+    [joined, [[0, 80], [80, 75], [200, 80]], 280],
+  ] as const) {
+    for (const row of project.items.slice(0, 2)) {
+      assert.equal(row.startMs, 50);
+      assert.equal(row.durationMs, total);
+      assert.deepEqual(row.stepTimings!.map(s => [s.offsetMs, s.durationMs]), expected);
+    }
+    assert.equal(project.items[2], p.items[2]);
+    validateProject(project);
+  }
+  assert.equal(editInstanceStepDuration(p, id, 1, 105, 75), null);
+  assert.equal(editInstanceStepGap(p, id, 2, 61), null);
+  assert.equal(editInstanceStepGap(p, id, 0, 1), null);
+  assert.equal(editInstanceStepDuration(p, id, 3, 50, 1), null);
+  assert.equal(editInstanceStepDuration(p, id, 2, 1, 1)!.items[0].stepTimings![2].durationMs, 20);
+  assert.deepEqual(p, before);
+});
+
+test("segment floors stay feasible after fractional resizing and on legacy siblings stretched by different amounts", () => {
+  const clip = blinkClip();
+  clip.steps[0].values.jaw_open = 1;
+  clip.steps[1].values.jaw_open = 0;
+  const linked = arrange([clip, 0]);
+  const [lids, jaw] = linked.items;
+  jaw.durationMs /= 2;
+  const diag = evaluateTimelineDiagnostics(linked, profile);
+  assert.deepEqual(diag.stepMinDurations.get(lids.id)!.map(s => s.minMs), [288, 288]);
+  assert.deepEqual(diag.stepMinDurations.get(jaw.id)!.map(s => s.minMs), [144, 144]);
+  for (const anchor of linked.items) {
+    const fixed = repairInstanceMinDurations(linked, anchor.id, diag.stepMinDurations.get(anchor.id)!,
+      diag.resizeMinDurations.get(anchor.id)!.minMs)!;
+    assert.deepEqual(fixed.items.map(i => i.durationMs), [636, 318]);
+    assert.ok([...evaluateTimelineDiagnostics(fixed, profile).stepMinDurations.values()].flat().every(s => !s.tooFast));
+    validateProject(fixed);
+  }
+  const sample = arrange([blinkClip(), 500]);
+  const id = sample.items[0].id;
+  const original = moveOrResizeInstance(sample, id, { durationMs: 106,
+    stepTimings: [{ offsetMs: 0, durationMs: 25 }, { offsetMs: 25, durationMs: 81 }] })!;
+  const scaled = moveOrResizeInstance(original, id, { durationMs: 106 * .622 })!;
+  const floor = evaluateTimelineDiagnostics(scaled, profile).resizeMinDurations.get(id)!.minMs;
+  const atFloor = moveOrResizeInstance(scaled, id, { durationMs: floor })!;
+  assert.equal(atFloor.items[0].stepTimings![0].durationMs, 75);
+  assert.ok(evaluateTimelineDiagnostics(atFloor, profile).stepMinDurations.get(id)!.every(s => !s.tooFast));
+});
+
+test("divider drags keep the outer edges fixed, enforce both joint floors, and reclaim pauses from either side", () => {
+  const clip = blinkClip();
+  clip.steps[0].values = { lid_tl: .2 };
+  clip.steps[1].values.jaw_open = .5;
+  const p = arrange([clip, 407]);
+  const id = p.items[1].id;
+  const mins = evaluateTimelineDiagnostics(p, profile).stepMinDurations.get(id)!.map(s => s.minMs);
+  assert.deepEqual(mins, [60, 72]); // 24° lid closure, then 18° jaw opening.
+  const joint = editInstanceStepGap(p, id, 1, 0)!;
+  function check(base: Project, kind: "joint" | "end" | "start", target: number,
+    expected: StepTiming[], hit: number | null) {
+    const k = kind === "end" ? 0 : 1;
+    const result = dragInstanceDivider(base, id, { kind, stepIndex: k }, target, mins);
+    assert.equal(result.clampedStepIndex, hit);
+    assert.equal(result.clampedMs, hit === null ? null : mins[hit]);
+    assert.ok(result.project);
+    for (const row of result.project.items) {
+      assert.equal(row.startMs, 407);
+      assert.equal(row.durationMs, base.items[0].durationMs);
+      assert.deepEqual(itemStepTimings(clip, row), expected);
+    }
+    validateProject(result.project);
+  }
+  const pair = (left: number, offset: number, right: number) =>
+    [{ offsetMs: 0, durationMs: left }, { offsetMs: offset, durationMs: right }];
+  check(joint, "joint", 15, pair(60, 60, 100), 0);
+  check(joint, "joint", 86, pair(86, 86, 74), null);
+  check(joint, "joint", 200, pair(88, 88, 72), 1);
+  check(p, "end", 10, pair(60, 140, 80), 0);
+  check(p, "end", 110, pair(110, 140, 80), null);
+  check(p, "end", 190, pair(140, 140, 80), null);
+  check(p, "start", 189, pair(80, 148, 72), 1);
+  check(p, "start", 112, pair(80, 112, 108), null);
+  check(p, "start", 25, pair(80, 80, 140), null);
+  assert.equal(dragInstanceDivider(p, id, { kind: "joint", stepIndex: 1 }, 90, mins).project, null);
+  assert.equal(dragInstanceDivider(joint, id, { kind: "joint", stepIndex: 1 }, 75, [90, 90]).project, null);
+  assert.equal(p.items[1].stepTimings, undefined);
+});
+
+test("repair grows only the short segments, preserves gaps and siblings, and fits where a proportional stretch would collide", () => {
+  const clip = addClipStep(blinkClip()).clip;
+  clip.steps[0].values.jaw_open = 1;
+  clip.steps[2].values.jaw_open = 0;
+  const blocker = preset("占用下颌", { jaw_open: .5 }, 300);
+  const p = arrange([clip, 100], [blocker, 650]);
+  const id = p.items[0].id;
+  const timings = [{ offsetMs: 0, durationMs: 40 }, { offsetMs: 60, durationMs: 100 }, { offsetMs: 200, durationMs: 50 }];
+  const custom = moveOrResizeInstance(p, id, { durationMs: 250, stepTimings: timings })!;
+  const diag = evaluateTimelineDiagnostics(custom, profile);
+  const steps = diag.stepMinDurations.get(id)!;
+  assert.deepEqual(steps.map(s => s.tooFast), [true, false, true]);
+  const total = diag.resizeMinDurations.get(id)!.minMs;
+  assert.equal(total, 900);
+  assert.equal(moveOrResizeInstance(custom, id, { durationMs: total }), null);
+  const repaired = repairInstanceMinDurations(custom, id, steps, total)!;
+  for (const row of repaired.items.slice(0, 2)) {
+    assert.equal(row.durationMs, 448);
+    assert.deepEqual(row.stepTimings, [
+      { offsetMs: 0, durationMs: 144 }, { offsetMs: 164, durationMs: 100 }, { offsetMs: 304, durationMs: 144 },
+    ]);
+  }
+  assert.ok(evaluateTimelineDiagnostics(repaired, profile).stepMinDurations.get(id)!.every(s => !s.tooFast));
+  const blocked = { ...custom, items: custom.items.map(i => i.clipId === blocker.id ? { ...i, startMs: 500 } : i) };
+  assert.equal(repairInstanceMinDurations(blocked, id, steps, total), null);
+  const single = arrange([jaw(1, 30, "target"), 0]);
+  const fixed = repairInstanceMinDurations(single, single.items[0].id, [], 144)!;
+  assert.equal(fixed.items[0].durationMs, 144);
+  assert.equal(fixed.items[0].stepTimings, undefined);
+  validateProject(repaired);
+});
 
 test("random access holds sparse state across gaps, stacks deltas and explicitly returns to rest", () => {
   const p = arrange(
@@ -80,39 +361,53 @@ test("random access holds sparse state across gaps, stacks deltas and explicitly
   assert.deepEqual(at(1000), rest);
 });
 
-test("a 60° SG90 step slews from its placed start for 150 ms, then holds its target", () => {
+test("a legacy step reaches its target at the placed end under either calibration", () => {
   const custom = defaults();
   custom.servos.find(s => s.id === "gaze_lr")!.max = 150; // 90° at rest to 150°
   const clip = preset("扫视", { gaze_lr: 1 }, 400);
   clip.steps[0].easing = "step";
   const p = arrange([clip, 37]);
   const at = compileTimeline(p, custom);
-  for (const [ms, value] of [[36, .5], [37, .5], [74.5, .625], [112, .75], [187, 1], [437, 1]]) {
+  for (const [ms, value] of [[36, .5], [37, .5], [137, .625], [187, .6875], [237, .75], [337, .875], [437, 1], [537, 1]]) {
     assert.equal(at(ms).gaze_lr, value);
-    assert.equal(evaluateTimeline(p, ms, custom).gaze_lr, value);
-  }
-  assert.equal(evaluateTimeline(p, 112).gaze_lr, 1); // Factory travel is only 30°.
-});
-
-test("easing curves at both endpoints and every quarter of their motion", () => {
-  const cases: Record<Easing, number[]> = {
-    linear: [0, 0.25, 0.5, 0.75, 1],
-    easeIn: [0, 0.0625, 0.25, 0.5625, 1],
-    easeOut: [0, 0.4375, 0.75, 0.9375, 1],
-    easeInOut: [0, 0.15625, 0.5, 0.84375, 1],
-    step: [0, 0.25, 0.5, 0.75, 1],
-  };
-  for (const [curve, expected] of Object.entries(cases)) {
-    const p = arrange([jaw(1), 0]);
-    p.items[0].easingOverride = curve as Easing;
-    expected.forEach((v, i) => {
-      assert.equal(ease(curve as Easing, i / 4), v);
-      assert.equal(evaluateTimeline(p, i * 25).jaw_open, v);
-    });
+    assert.equal(evaluateTimeline(p, ms).gaze_lr, value);
   }
 });
 
-test("resize scales offsets, duration and physical speed, override changes the peak", () => {
+test("v2 legacy easing and placement overrides load, play and save as uniform linear motion", () => {
+  const clip = jaw(1, 400, "target");
+  const clean = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
+  const curves: Easing[] = ["linear", "easeInOut", "easeIn", "easeOut", "step"];
+  for (const curve of curves) {
+    const legacy = structuredClone(clean);
+    legacy.clips[0].steps[0].easing = curve;
+    for (const override of [undefined, ...curves]) {
+      legacy.items[0].easingOverride = override;
+      const json = JSON.stringify(legacy);
+      const loaded = validateProject(JSON.parse(json));
+      assert.deepEqual(loaded, clean);
+      assert.deepEqual(migrateProject(legacy), clean);
+      assert.equal(JSON.stringify(legacy), json);
+      assert.deepEqual(validateProject(JSON.parse(JSON.stringify(loaded))), clean);
+      for (const project of [legacy, loaded]) {
+        const at = compileTimeline(project);
+        for (const phase of [-.25, 0, .25, .5, .75, 1, 1.25]) {
+          const expected = Math.max(0, Math.min(phase, 1));
+          assert.equal(ease(curve, phase), expected);
+          assert.equal(at(phase * 400).jaw_open, expected);
+        }
+        const diag = evaluateTimelineDiagnostics(project, profile);
+        const id = project.items[0].id;
+        assert.equal(diag.speeds.get(id)!.peakDegPerSec, 90); // 36° / 0.4 s
+        assert.equal(diag.stepMinDurations.get(id)![0].minMs, 144);
+      }
+    }
+  }
+  assert.throws(() => validateProject({ ...clean, items: [{ ...clean.items[0], easingOverride: "unknown" }] }));
+  assert.throws(() => validateProject({ ...clean, clips: [{ ...clip, steps: [{ ...clip.steps[0], easing: "unknown" }] }] }));
+});
+
+test("resize scales offsets, duration and physical speed", () => {
   const clip = jaw(0.5, 400);
   clip.steps[0].offsetMs = 100;
   clip.steps[0].durationMs = 200;
@@ -122,8 +417,6 @@ test("resize scales offsets, duration and physical speed, override changes the p
     const next = { ...p, items: [i] };
     near(evaluateTimeline(next, 100 + 200 * scale).jaw_open, 0.25);
     near(itemSpeedInfo(next, i, profile).peakDegPerSec, 90 / scale);
-    i.easingOverride = "easeInOut";
-    near(itemSpeedInfo(next, i, profile).peakDegPerSec, 135 / scale);
   }
 });
 
@@ -158,40 +451,37 @@ test("clamps both endpoints, reports opposed calibrated limits and accumulates f
     );
 });
 
-test("a 60° SG90 step reports 400°/s down to 150 ms and the required speed below it", () => {
+test("a 60° SG90 move uses the full duration and reaches its 400°/s limit at 150 ms", () => {
   const left = preset("左", { gaze_lr: 0 }, 200);
   const right = preset("右", { gaze_lr: 1 }, 400);
   const p = arrange([left, 0], [right, 200]);
   const item = p.items[1];
-  item.easingOverride = "step";
-  for (const [duration, peak, tooFast] of [[400, 400, false], [150, 400, false], [100, 600, true]] as const) {
+  for (const [duration, peak, tooFast] of [[400, 150, false], [150, 400, false], [100, 600, true]] as const) {
     item.durationMs = duration;
     const diag = evaluateTimelineDiagnostics(p, profile);
     const floor = diag.minDurations.get(item.id)!;
     assert.deepEqual([floor.travelDeg, floor.minMs, floor.tooFast], [60, 150, tooFast]);
     assert.deepEqual(diag.speeds.get(item.id), { peakDegPerSec: peak, maxLimitDegPerSec: 400, overSpeed: tooFast });
     assert.deepEqual(diag.speedWarnings.map(w => w.degPerSec), tooFast ? [600] : []);
-    assert.equal(evaluateTimeline(p, 200 + Math.min(duration, 150) / 2).gaze_lr, .5);
+    assert.equal(evaluateTimeline(p, 200 + duration / 2).gaze_lr, .5);
     assert.equal(evaluateTimeline(p, 200 + duration).gaze_lr, 1);
   }
 });
 
-test("the opposed MG996R jaw servos settle 36° in 144 ms at 250°/s", () => {
+test("both MG996R jaw servos take at least 144 ms for 36° and use all 250 ms when available", () => {
   const c = jaw(1, 250, "target");
-  c.steps[0].easing = "step";
   const p = arrange([c, 0]);
   assert.equal(clipMinDuration(c, profile).minMs, 144);
   assert.deepEqual(itemSpeedInfo(p, p.items[0], profile), {
-    peakDegPerSec: 250, maxLimitDegPerSec: 250, overSpeed: false,
+    peakDegPerSec: 144, maxLimitDegPerSec: 250, overSpeed: false,
   });
   const at = compileTimeline(p);
-  for (const [ms, value] of [[0, 0], [72, .5], [144, 1], [250, 1]])
+  for (const [ms, value] of [[0, 0], [62.5, .25], [125, .5], [187.5, .75], [250, 1]])
     assert.equal(at(ms).jaw_open, value);
 });
 
 test("a 20° MG90S brow step rounds its 450°/s travel time up to a 45 ms resize floor", () => {
   const clip = preset("挑眉", { brow_l_head: 1 }, 100);
-  clip.steps[0].easing = "step";
   const p = arrange([clip, 0]);
   const item = p.items[0];
   for (const [ms, tooFast, overSpeed] of [[45, false, false], [44.5, true, false], [44, true, true]] as const) {
@@ -205,16 +495,17 @@ test("a 20° MG90S brow step rounds its 450°/s travel time up to a 45 ms resize
 
 test("a small moving step gets a full PWM cycle before scaling its minimum to the whole clip", () => {
   const c = preset("轻移", { gaze_lr: .51 }, 200);
-  c.steps[0] = { ...c.steps[0], easing: "step", durationMs: 10 };
+  c.steps[0].durationMs = 10;
   const p = arrange([c, 0]);
   assert.equal(clipMinDuration(c, profile).minMs, 400);
   assert.equal(clipMinDuration(c, profile).tooFast, true);
   assert.equal(itemSpeedInfo(p, p.items[0], profile).overSpeed, false);
   p.items[0].durationMs = 800;
-  near(evaluateTimeline(p, 10).gaze_lr, .505);
-  assert.equal(evaluateTimeline(p, 20).gaze_lr, .51);
+  near(evaluateTimeline(p, 20).gaze_lr, .505);
+  assert.equal(evaluateTimeline(p, 40).gaze_lr, .51);
   c.steps[0].values.gaze_lr = .501; // Both calibrated endpoints round to 90°.
-  assert.equal(evaluateTimeline(p, 0).gaze_lr, .501);
+  assert.equal(evaluateTimeline(p, 0).gaze_lr, .5);
+  assert.equal(evaluateTimeline(p, 40).gaze_lr, .501);
   assert.equal(itemSpeedInfo(p, p.items[0], profile).peakDegPerSec, 0);
 });
 
@@ -226,19 +517,17 @@ test("speed warnings use the individual servo caps, actual start state and calib
   assert.deepEqual(
     diag.speedWarnings.map((w) => [w.servoId, w.degPerSec, w.limitDegPerSec]),
     [
-      ["JL", 360, 250],
-      ["JR", 360, 250],
-      ["gaze_lr", 900, 400],
+      ["JL", 362.5, 250],
+      ["JR", 362.5, 250],
+      ["gaze_lr", 600, 400],
     ],
   );
-  p.items[0].easingOverride = "step";
   assert.deepEqual(itemSpeedInfo(p, p.items[0], profile), {
     peakDegPerSec: 362.5,
     maxLimitDegPerSec: 250,
     overSpeed: true,
   });
   const same = arrange([jaw(0), 0]);
-  same.items[0].easingOverride = "step";
   assert.deepEqual(
     evaluateTimelineDiagnostics(same, profile).speedWarnings,
     [],
@@ -246,13 +535,15 @@ test("speed warnings use the individual servo caps, actual start state and calib
   assert.equal(itemSpeedInfo(same, same.items[0], profile).peakDegPerSec, 0);
 });
 
-test("exploded and rebundled scaled blink preserves timing, holds and easing overrides", () => {
+test("exploding and rebundling a legacy blink preserves timing and holds with linear steps", () => {
   const p = newProject(),
     blink = p.clips.find((c) => c.name === "双眼眨眼")!;
   const show = insertClip(p, blink, 113);
   show.items[0].durationMs = 330;
   show.items[0].easingOverride = "easeOut";
-  const split = validateProject(explodeItem(show, show.items[0].id));
+  const split = explodeItem(show, show.items[0].id);
+  assert.ok(split.clips.every(c => c.steps.every(s => s.easing === "linear")));
+  assert.equal(validateProject(split), split);
   assert.deepEqual(
     split.items.map((i) => [i.startMs, i.durationMs]),
     [
@@ -269,6 +560,7 @@ test("exploded and rebundled scaled blink preserves timing, holds and easing ove
   const bundle = saved.clips.at(-1)!;
   assert.equal(bundle.name, "慢眨");
   assert.equal(bundle.steps.length, 2);
+  assert.ok(bundle.steps.every(s => s.easing === "linear"));
   equivalent(show, insertClip({ ...saved, items: [] }, bundle, 113), 700);
 });
 
@@ -276,7 +568,6 @@ test("bundling selected lanes projects sparse channels and preserves each indepe
   const p = newProject(),
     laugh = p.clips.find((c) => c.name === "大笑")!;
   const show = insertClip(p, laugh, 12);
-  show.items[0].easingOverride = "linear";
   show.items[1].startMs = 112;
   show.items[1].durationMs = 600;
   const bundled = bundleItemsAsClip(
@@ -317,6 +608,7 @@ test("v1 sparse keyframes and independent item fades migrate to clean, round-tri
         startMs: 50,
         durationMs: 500,
         fadeMs: 100,
+        easingOverride: "easeInOut",
       },
       {
         id: "g",
@@ -325,13 +617,15 @@ test("v1 sparse keyframes and independent item fades migrate to clean, round-tri
         startMs: 50,
         durationMs: 1000,
         fadeMs: 0,
+        easingOverride: "step",
       },
     ],
   };
-  const next = validateProject(legacy);
+  const next = migrateProject(legacy);
   assert.equal(next.version, 2);
+  assert.ok(next.clips.every(c => c.steps.every(s => s.easing === "linear")));
   assert.deepEqual(validateProject(JSON.parse(JSON.stringify(next))), next);
-  assert.doesNotMatch(JSON.stringify(next), /"keys"|"fadeMs"/);
+  assert.doesNotMatch(JSON.stringify(next), /"keys"|"fadeMs"|"easingOverride"/);
   assert.deepEqual(
     next.items.map((i) => [i.id, i.track, i.startMs, i.durationMs]),
     [
@@ -354,6 +648,16 @@ test("v1 sparse keyframes and independent item fades migrate to clean, round-tri
       items: [{ ...legacy.items[0], fadeMs: 300 }],
     }),
   );
+});
+
+test("factories, fresh drafts and additional steps all use linear timing", () => {
+  const clips = [...newProject().clips, jawBeat(), preset("", { gaze_lr: .5 }, 500), preset("往返", { gaze_lr: 1 }, 600, true)];
+  for (const clip of clips) {
+    assert.ok(clip.steps.every(s => s.easing === "linear"), clip.name);
+    const legacy = structuredClone(clip);
+    legacy.steps.at(-1)!.easing = "easeOut";
+    assert.equal(addClipStep(legacy).clip.steps.at(-1)!.easing, "linear");
+  }
 });
 
 test("all factory clips and jawBeat fit at their authored durations after any other built-in clip", () => {
@@ -412,7 +716,7 @@ test("demonstration keeps the authored durations, has no limit violations and en
   assert.deepEqual(evaluateTimeline(p, 8000), rest);
 });
 
-test("v2 combined rows split by all clip steps and retain IDs, timing, easing and linked editing", () => {
+test("v2 combined rows split by all clip steps and retain IDs, timing and linked editing", () => {
   const clip = preset("表情", { jaw_open: .6, cheek_ul: 1 }, 500);
   clip.steps[0].durationMs = 250;
   clip.steps.push({ ...clip.steps[0], offsetMs: 250, values: {lip_lr: .05} });
@@ -431,7 +735,7 @@ test("v2 combined rows split by all clip steps and retain IDs, timing, easing an
     for (const row of siblings) {
       assert.equal(row.startMs, item.startMs);
       assert.equal(row.durationMs, item.durationMs);
-      assert.equal(row.easingOverride, item.easingOverride);
+      assert.ok(!Object.hasOwn(row, "easingOverride"));
       assert.equal(row.clipId, item.clipId);
     }
     assert.equal(deleteInstance(migrated, siblings[2].id).items.length, 3);
@@ -504,7 +808,7 @@ test("v1 faded keyframes migrate before their combined row splits into two linke
   for (const row of p.items) {
     assert.equal(row.startMs, 100);
     assert.equal(row.durationMs, 500);
-    assert.equal(row.easingOverride, "linear");
+    assert.ok(!Object.hasOwn(row, "easingOverride"));
   }
   const at = compileTimeline(p);
   assert.deepEqual(at(100), rest);
@@ -514,7 +818,7 @@ test("v1 faded keyframes migrate before their combined row splits into two linke
   assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))), p);
 });
 
-test("editing either lane moves, scales, overrides and deletes one whole instance", () => {
+test("editing either lane moves, scales and deletes one whole instance, ignoring legacy overrides", () => {
   const clip = preset("并联", { gaze_ud: 1, brow_l_head: 1 }, 500);
   const blocker = preset("眉毛", { brow_l_head: 0 }, 200);
   const project = arrange([clip, 100], [blocker, 1000], [clip, 2000]);
@@ -523,18 +827,14 @@ test("editing either lane moves, scales, overrides and deletes one whole instanc
     const moved = moveOrResizeInstance(project, anchor.id, {
       startMs: 250,
       durationMs: 750,
-      easingOverride: "linear",
+      easingOverride: "easeIn",
     })!;
     assert.equal(validateProject(moved), moved);
     for (const lane of moved.items.slice(0, 2)) {
       assert.equal(lane.startMs, 250);
       assert.equal(lane.durationMs, 750);
-      assert.equal(lane.easingOverride, "linear");
+      assert.ok(!Object.hasOwn(lane, "easingOverride"));
     }
-    const cleared = moveOrResizeInstance(moved, anchor.id, {
-      easingOverride: undefined,
-    })!;
-    assert.ok(cleared.items.every((i) => i.easingOverride === undefined));
     assert.deepEqual(
       deleteInstance(moved, anchor.id).items,
       project.items.slice(2),
@@ -866,7 +1166,7 @@ test("a library drop uses only flush placements that fit all destination tracks 
   assert.equal(snapInsertStart(atEnd, linked, projectLimitMs - 50, 20), projectLimitMs - 400);
 });
 
-test("clip minimum uses rounded calibrated endpoints, both jaw servos and each easing peak", () => {
+test("clip minimum uses rounded calibrated endpoints and the limiting jaw servo", () => {
   const custom = defaults();
   Object.assign(custom.servos.find((s) => s.id === "JL")!, {
     min: 10,
@@ -874,23 +1174,14 @@ test("clip minimum uses rounded calibrated endpoints, both jaw servos and each e
     max: 140,
   });
   const c = jaw(0.5, 500, "target");
-  for (const [easing, minMs] of Object.entries({
-    linear: 400,
-    step: 400,
-    easeInOut: 600,
-    easeIn: 800,
-    easeOut: 800,
-  })) {
-    c.steps[0].easing = easing as Easing;
-    assert.deepEqual(clipMinDuration(c, custom), {
-      minMs,
-      tooFast: minMs > 500,
-      travelDeg: 100,
-      bottleneckDof: "jaw_open",
-      maxDegPerSec: 250,
-      bottleneckServoId: "JL",
-    });
-  }
+  assert.deepEqual(clipMinDuration(c, custom), {
+    minMs: 400,
+    tooFast: false,
+    travelDeg: 100,
+    bottleneckDof: "jaw_open",
+    maxDegPerSec: 250,
+    bottleneckServoId: "JL",
+  });
   const stationary = clipMinDuration(c, custom, { ...rest, jaw_open: 0.5 });
   assert.equal(stationary.minMs, 1);
   assert.equal(stationary.bottleneckServoId, null);
@@ -936,27 +1227,23 @@ test("multi-step scaling rounds each servo travel up before scaling back to clip
     ...c.steps[0],
     offsetMs: 300,
     durationMs: 25,
-    values: { jaw_open: 0.9 },
+    values: { gaze_lr: .75 },
   });
-  // The final 14.4° at 250°/s needs 57.6 ms, rounded to 58 ms before scaling by 500 / 25.
-  assert.equal(clipMinDuration(c, profile).minMs, 1160);
+  // The final 15° at 400°/s needs 37.5 ms, rounded to 38 ms before scaling by 500 / 25.
+  assert.equal(clipMinDuration(c, profile).minMs, 760);
   const p = arrange([c, 0]);
-  const item = { ...p.items[0], durationMs: 1160 };
+  const item = { ...p.items[0], durationMs: 760 };
   assert.equal(computeItemMinDuration(p, item, profile).tooFast, false);
-  assert.equal(
-    computeItemMinDuration(p, { ...item, easingOverride: "easeOut" }, profile)
-      .minMs,
-    2320,
-  );
+  assert.equal(computeItemMinDuration(p, { ...item, durationMs: 759 }, profile).tooFast, true);
 });
 
 test("an upstream target doubles the gaze travel and either resize edge preserves its opposite edge", () => {
-  const left = preset("left", { gaze_lr: 0, brow_l_head: 0.5 }, 150);
-  const right = preset("right", { gaze_lr: 1 }, 550);
+  const left = preset("left", { gaze_lr: 0, brow_l_head: 0.5 }, 100);
+  const right = preset("right", { gaze_lr: 1 }, 580);
   const before = arrange([left, 600]);
   assert.equal(
     computeItemMinDuration(before, before.items[0], profile).minMs,
-    113,
+    75,
   );
   const p = insertClip(
     { ...before, clips: [...before.clips, right] },
@@ -968,7 +1255,7 @@ test("an upstream target doubles the gaze travel and either resize edge preserve
   assert.equal(diag.minDurations.get(anchor.id)!.minMs, 1);
   const floor = diag.instanceMinDurations.get(instanceKey(anchor))!;
   assert.deepEqual(floor, {
-    minMs: 225,
+    minMs: 150,
     tooFast: true,
     bottleneckServoId: "gaze_lr",
     bottleneckDof: "gaze_lr",
@@ -979,10 +1266,10 @@ test("an upstream target doubles the gaze travel and either resize edge preserve
   const fixed = resizeInstanceEdge(p, anchor, "right", 5, floor.minMs)!;
   for (const item of fixed.items.slice(0, 2)) {
     assert.equal(item.startMs, 600);
-    assert.equal(item.durationMs, 225);
+    assert.equal(item.durationMs, 150);
     assert.equal(computeItemMinDuration(fixed, item, profile).tooFast, false);
   }
-  const blocked = insertClip(p, right, 750);
+  const blocked = insertClip(p, right, 700);
   assert.equal(
     resizeInstanceEdge(blocked, anchor, "right", 5, floor.minMs),
     null,
@@ -998,7 +1285,7 @@ test("an upstream target doubles the gaze travel and either resize edge preserve
   assert.ok(
     trimmed.items
       .slice(0, 2)
-      .every((i) => i.startMs === 875 && i.durationMs === 225),
+      .every((i) => i.startMs === 950 && i.durationMs === 150),
   );
 });
 
@@ -1009,16 +1296,16 @@ test("unequally stretched legacy rows expose the correct resize floor for either
   delete jaw.instanceId;
   jaw.durationMs = 250;
   const diag = evaluateTimelineDiagnostics(p, profile);
-  assert.equal(diag.minDurations.get(eye.id)!.minMs, 113);
-  assert.equal(diag.minDurations.get(jaw.id)!.minMs, 216);
-  assert.equal(diag.instanceMinDurations.get(instanceKey(eye))!.minMs, 216);
+  assert.equal(diag.minDurations.get(eye.id)!.minMs, 75);
+  assert.equal(diag.minDurations.get(jaw.id)!.minMs, 144);
+  assert.equal(diag.instanceMinDurations.get(instanceKey(eye))!.minMs, 144);
   for (const anchor of [eye, jaw]) {
     const floor = diag.resizeMinDurations.get(anchor.id)!;
-    assert.equal(floor.minMs, anchor === eye ? 432 : 216);
+    assert.equal(floor.minMs, anchor === eye ? 288 : 144);
     const next = resizeInstanceEdge(p, anchor, "right", 1, floor.minMs)!;
     assert.deepEqual(
       next.items.map((i) => i.durationMs),
-      [432, 216],
+      [288, 144],
     );
     assert.ok(
       [
@@ -1028,32 +1315,20 @@ test("unequally stretched legacy rows expose the correct resize floor for either
   }
 });
 
-test("asymmetric calibration checks both half-range slopes over the actual easing intervals", () => {
+test("asymmetric and reversed calibration use the actual endpoint travel for the linear duration floor", () => {
   const custom = defaults();
   const motor = custom.servos.find(s => s.id === "gaze_lr")!;
   Object.assign(motor, {min:60, mid:80, max:120});
   const c = preset("sweep", { gaze_lr: 1 }, 120);
   const p = arrange([c, 0]);
-  function result(easing: Easing, from = 0) {
-    p.items[0].easingOverride = easing;
-    return evaluateTimelineDiagnostics(p, custom, { ...rest, gaze_lr: from });
-  }
-  const lin = result("linear");
-  assert.equal(Math.round(lin.speeds.get(p.items[0].id)!.peakDegPerSec), 667);
-  assert.equal(lin.minDurations.get(p.items[0].id)!.minMs, 200);
   for (const reverse of [false, true]) {
     motor.reverse = reverse;
-    for (const easing of ["easeIn", "easeOut", "easeInOut"] as const) {
-      const diagnostic = result(easing);
-      // Independent numerical derivative of the continuous physical trajectory.
-      const physical = (t: number) => {
-        const u = ease(easing, t), x = reverse ? 1 - u : u;
-        return x <= .5 ? 60 + 40 * x : 80 + 80 * (x - .5);
-      };
-      let maximum = 0;
-      for (let i = 1; i <= 10000; i++)
-        maximum = Math.max(maximum, Math.abs(physical(i / 10000) - physical((i-1) / 10000)) / .000012);
-      near(diagnostic.speeds.get(p.items[0].id)!.peakDegPerSec, maximum, .3);
+    for (const [from, travel, minMs] of [[0, 60, 150], [.5, reverse ? 20 : 40, reverse ? 50 : 100]]) {
+      const diag = evaluateTimelineDiagnostics(p, custom, { ...rest, gaze_lr: from });
+      const id = p.items[0].id;
+      const floor = diag.minDurations.get(id)!;
+      assert.deepEqual([floor.travelDeg, floor.minMs], [travel, minMs]);
+      near(diag.speeds.get(id)!.peakDegPerSec, travel / .12);
     }
   }
 });

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   FilePlus2,
@@ -17,22 +17,31 @@ import {
   newProject,
   insertClip,
   clipTracks,
+  groupIds,
+  groups,
+  tracks,
+  trackNames,
   compileTimeline,
+  compileClip,
+  itemStepTimings,
   evaluateTimelineDiagnostics,
   storeClip,
   rest,
   preset,
   clamp,
   type Pose,
+  type Sparse,
   type Project,
   type Clip,
   type Item,
   type Group,
+  type Track,
 } from "../shared/model";
 import {
   defaults,
   frames,
   boardWarning,
+  endpoint,
   onlineMask,
   profileConfirmed,
   profileWarning,
@@ -44,14 +53,13 @@ import {
   type Profile,
 } from "../shared/hardware";
 import type { Action, AudioFile } from "../shared/bridge";
-import Viewport from "./Viewport";
+import Viewport, { defaultServoForHighlight } from "./Viewport";
 import type { ShaftInfo } from "./servoLayout";
 import { servoSpecs } from "../shared/servoSpecs";
 import {
   Editor,
   Library,
   compileStudioTimeline,
-  firstClipItem,
   openDraft,
   standaloneDraftPose,
   timelineEditorSelection,
@@ -61,10 +69,11 @@ import Timeline, { wavePoints, type Wave } from "./Timeline";
 import ExportDialog from "./ExportDialog";
 import firmwareSource from "../../firmware/robot_head_nano/robot_head_nano.ino?raw";
 import { demonstration } from "../shared/demonstration";
-import Hardware from "./Hardware";
+import Hardware, { type HardwareEditState } from "./Hardware";
 import EmergencyStop from "./EmergencyStop";
-import { clearPlaybackTimers, frameThrottle, standalonePreview, startPlaybackTimers, type PlaybackTimers } from "./transport";
+import { clearPlaybackTimers, frameThrottle, startPlaybackTimers, type PlaybackTimers } from "./transport";
 import "./studio.css";
+import "./motors.css";
 
 const fresh = () => preset("", { gaze_lr: rest.gaze_lr, gaze_ud: rest.gaze_ud }, 500);
 type HistoryStep =
@@ -85,15 +94,13 @@ type HistoryStep =
     };
 type ProjectStep = Extract<HistoryStep, { kind: "project" }>;
 type Playback = {
-  durationMs: number;
   position: () => number;
-  poseAt: (ms: number) => Pose;
-  clip?: Clip;
+  draw: (ms: number) => void;
 };
 type ViewportSource =
   | { kind: "timeline"; liveDraft?: boolean }
   | { kind: "draft" }
-  | { kind: "preview"; pose: Pose; paused?: { clip: Clip; ms: number } };
+  | { kind: "clip"; clipId: string; pose: Pose };
 const timelineView = { kind: "timeline" } as const;
 function Studio() {
   const [p, setP] = useState<Project>(demonstration),
@@ -111,40 +118,36 @@ function Studio() {
   });
   const [time, setTime] = useState(0),
     position = useRef(0);
-  const [playing, setPlaying] = useState<"timeline" | "preview" | null>(null);
+  const [playing, setPlaying] = useState(false);
   const playback = useRef<Playback | null>(null);
-  const [tab, setTab] = useState("edit"),
-    [active, setActive] = useState<Group>("gaze"),
+  const [libraryFilter, setLibraryFilter] = useState<Track | "all">("all");
+  const [active, setActive] = useState<Group>("gaze"),
     [signal, setSignal] = useState(0),
-    [highlight, setHighlight] = useState("gaze");
+    [expandedGroup, setExpandedGroup] = useState<Group | null>("gaze");
   const [profile, setProfile] = useState<Profile>(defaults);
   const [editor, renderEditor] = useState(() => openDraft(fresh(), profile));
   const currentEditor = useRef(editor);
   const [dragProject, setDragProject] = useState<Project | null>(null);
   const [view, setView] = useState<ViewportSource>(timelineView);
-  const [jogPose, setJogPose] = useState<Pose | null>(null);
-  const pausedPreview = view.kind === "preview" ? view.paused : undefined;
   const liveDraft = view.kind === "timeline" && view.liveDraft ? editor : null;
   const shownProject = dragProject ?? p;
   const timelineAt = useMemo(() => compileStudioTimeline(shownProject, liveDraft, profile), [shownProject, liveDraft, profile]);
   const pose = useMemo(() => {
-    if (jogPose) return jogPose;
-    if (view.kind === "preview") {
-      if (view.paused) return standalonePreview(view.paused.clip, p.follow, profile).poseAt(view.paused.ms);
-      return view.pose;
-    }
+    if (view.kind === "clip") return view.pose;
     if (view.kind === "draft") return standaloneDraftPose(editor, p.follow, profile);
     return timelineAt(time);
-  }, [jogPose, view, editor, p.follow, profile, timelineAt, time]);
+  }, [view, editor, p.follow, profile, timelineAt, time]);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
-  const [drawer, setDrawer] = useState<number | null>(null);
-  const showPlayhead = view.kind === "timeline" && drawer === null && jogPose === null;
-  const [focusServoId, setFocusServoId] = useState<string | null>(null);
-  const [shaftInfo, setShaftInfo] = useState<Record<string, ShaftInfo>>(() => ({
-    ...servoSpecs,
-  }));
-  const [overLimitServoIds, setOverLimitServoIds] = useState<string[]>([]);
+  const [hardwareOpen, setHardwareOpen] = useState(false);
+  const hardwareButton = useRef<HTMLButtonElement>(null);
+  const [hardwareEdits, setHardwareEdits] = useState<HardwareEditState>({ dirty: false, busy: false, draft: null });
+  const showPlayhead = view.kind === "timeline" && !hardwareOpen;
+  const [selectedServoId, setSelectedServoId] = useState(() => defaultServoForHighlight(profile, expandedGroup ?? ""));
+  const [previewAngles, setPreviewAngles] = useState<Record<string, number>>({});
+  const previewJog = useCallback((angles: Record<string, number>) =>
+    setPreviewAngles(previous => ({ ...previous, ...angles })), []);
+  const [shaftInfo, setShaftInfo] = useState<Record<string, ShaftInfo>>(() => ({ ...servoSpecs }));
   const [profileStatus, setProfileStatus] = useState<ProfileStatus>("loading");
   const [review, setReview] = useState<ProfileData | null>(null);
   const profileNeedsReview = !!review?.needsReview;
@@ -180,9 +183,9 @@ function Studio() {
   }));
   // Playback has its own 40 ms clock. Drag ghosts and hardware jogs are visual only here.
   useLayoutEffect(() => {
-    if (sync && sendEnabled.current && !emergency && !playing && !dragProject && drawer === null && !jogPose)
+    if (sync && sendEnabled.current && !emergency && !playing && !dragProject && !hardwareOpen)
       frameOutput.push(pose);
-  }, [sync, emergency, playing, dragProject, drawer, jogPose, pose, frameOutput]);
+  }, [sync, emergency, playing, dragProject, hardwareOpen, pose, frameOutput]);
   const missingBoard = !!port && !boardStatus.bench && onlineMask(boardStatus.boards) !== 3;
   const notify = (msg: string) =>
     setNotice(
@@ -218,13 +221,7 @@ function Studio() {
     const run = playback.current;
     if (run) {
       frameOutput.cancel();
-      const t = run.position();
-      if (run.clip) {
-        setView({
-          kind: "preview", pose: run.poseAt(t),
-          paused: t < run.durationMs ? { clip: run.clip, ms: t } : undefined,
-        });
-      } else setClock(t);
+      run.draw(run.position());
     }
     playback.current = null;
     token.current++;
@@ -234,15 +231,13 @@ function Studio() {
       source.current.disconnect();
       source.current = null;
     }
-    setPlaying(null);
+    setPlaying(false);
   }
   function showTimeline() {
-    setJogPose(null);
     setView(timelineView);
   }
   function closeJog() {
-    setJogPose(null);
-    setView(current => current.kind === "timeline" ? timelineView : current);
+    setPreviewAngles({});
   }
   function seek(t: number) {
     stop();
@@ -275,12 +270,9 @@ function Studio() {
     currentEditor.current = next;
     renderEditor(next);
   }
-  function showDraft(next: DraftState) {
-    const placement = firstClipItem(doc.current, next.draft.id);
+  function showEditedDraft(next: DraftState) {
     setEditor(next);
-    setJogPose(null);
-    setView(placement ? { kind: "timeline", liveDraft: true } : { kind: "draft" });
-    return placement;
+    setView(current => current.kind === "timeline" ? { kind: "timeline", liveDraft: true } : { kind: "draft" });
   }
   function updateDraft(next: DraftState, field?: string) {
     const before = currentEditor.current;
@@ -294,7 +286,7 @@ function Studio() {
         last?.kind === "draft" &&
         last.after === before &&
         last.field === field &&
-        now - last.when < 450
+        (field.startsWith("3d:") || now - last.when < 450)
       ) {
         last.after = next;
         last.when = now;
@@ -308,7 +300,41 @@ function Studio() {
         });
     }
     stop();
-    showDraft(next);
+    showEditedDraft(next);
+    if (view.kind === "timeline" && (field === undefined || next.selectedStep !== before.selectedStep)) {
+      const item = doc.current.items.find(i => i.id === selectedItemId && i.clipId === next.draft.id);
+      if (item) {
+        const step = itemStepTimings(next.draft, item)[next.selectedStep];
+        setClock(item.startMs + (step.offsetMs + step.durationMs));
+      }
+    }
+  }
+  function manipulateDraft(patch: Sparse, field: string) {
+    const before = currentEditor.current;
+    const step = before.draft.steps[before.selectedStep];
+    const touched = groupIds.filter(g => groups[g].some(d => patch[d] !== undefined));
+    const values = { ...step.values };
+    let baseline: Pose | undefined;
+    for (const g of touched) {
+      for (const d of groups[g]) {
+        if (values[d] !== undefined) continue;
+        baseline ??= compileClip(before.draft, rest, false, profile)(step.offsetMs);
+        values[d] = baseline[d];
+      }
+    }
+    const steps = before.draft.steps.map((s, i) =>
+      i === before.selectedStep ? { ...s, values: { ...values, ...patch } } : s,
+    );
+    updateDraft({ ...before, draft: { ...before.draft, steps }, modified: true }, field);
+
+    // Keep the composed timeline pose when the playhead is showing this target.
+    if (view.kind !== "timeline") return;
+    const rowsAtTarget = doc.current.items.filter(item => {
+      if (item.clipId !== before.draft.id) return false;
+      const timing = itemStepTimings(before.draft, item)[before.selectedStep];
+      return Math.abs(position.current - (item.startMs + timing.offsetMs + timing.durationMs)) < 1e-7;
+    });
+    if (touched.some(g => !rowsAtTarget.some(row => row.track === g))) setView({ kind: "draft" });
   }
   function travel(direction: "before" | "after") {
     const h = history.current;
@@ -319,8 +345,16 @@ function Studio() {
     to.push(step);
     if (step.kind === "draft") {
       stop();
-      setTab("edit");
-      showDraft(step[direction]);
+      const restored = step[direction];
+      const item = view.kind === "timeline" && doc.current.items.find(
+        i => i.id === selectedItemId && i.clipId === restored.draft.id,
+      );
+      if (restored.draft.id !== currentEditor.current.draft.id) {
+        selectGroup(item ? item.track : clipTracks(restored.draft)[0] ?? "gaze");
+      }
+      if (!item) setSelectedItemId(null);
+      setEditor(restored);
+      setView(item ? { kind: "timeline", liveDraft: true } : { kind: "draft" });
       return;
     }
     const next = step[direction],
@@ -337,32 +371,47 @@ function Studio() {
     }
     install(next);
     if (step.timeline || step.audio) showTimeline();
-    else if (view.kind === "draft" || (view.kind === "timeline" && view.liveDraft))
-      showDraft(currentEditor.current);
     if (step.audio) void restoreAudio(step.audio[direction]);
   }
   const undo = () => travel("before"),
     redo = () => travel("after");
   const dirty = p !== saved.current;
   useEffect(() => {
-    window.studio.dirty(dirty || editor.modified);
+    window.studio.dirty(dirty || editor.modified || hardwareEdits.dirty);
     document.title = p.name + (dirty ? " *" : "") + " · RobotHead Studio";
-  }, [dirty, p.name, editor.modified]);
+  }, [dirty, p.name, editor.modified, hardwareEdits.dirty]);
   function selectGroup(g: Group) {
     setActive(g);
-    setHighlight(g === "gaze" ? "gaze" : "");
+    setExpandedGroup(g);
+    setSignal(i => i + 1);
   }
-  function editing(c: Clip) {
-    if (editor.modified && !confirm("放弃当前动作尚未入库的修改？")) return;
-    const state = openDraft(c, profile);
-    if (state.draft !== c) notify("已按自然位试播结果换算目标姿态，保存后更新动作库");
+  function openInEditor(state: DraftState, group: Group, displaced: boolean) {
+    if (displaced) {
+      record({ kind: "draft", before: currentEditor.current, after: state, field: "", when: performance.now() });
+      notify(`已切换到「${state.draft.name || "新动作"}」编辑（撤销可恢复先前草稿）`);
+    }
+    setEditor(state);
+    selectGroup(group);
+  }
+  function selectLibraryClip(c: Clip) {
     stop();
-    const first = showDraft(state);
-    if (first) setClock(first.startMs + first.durationMs);
-    setSelectedItemId(first?.id ?? null);
-    setTab("edit");
-    selectGroup(first?.track ?? clipTracks(c)[0] ?? "gaze");
-    setSignal((i) => i + 1);
+    const state = openDraft(c, profile);
+    if (state.draft !== c) notify("已按自然位换算目标姿态，保存后更新动作库");
+    setSelectedItemId(null);
+    setView({ kind: "draft" });
+    const before = currentEditor.current;
+    openInEditor(state, clipTracks(c)[0] ?? "gaze", before.modified);
+  }
+  function playLibraryClip(c: Clip) {
+    if (playing && view.kind === "clip" && view.clipId === c.id) { stop(); return; }
+    selectLibraryClip(c);
+    const poseAt = compileClip(c, rest, doc.current.follow, profile);
+    runPlayback(0, c.durationMs, () => performance.now(), poseAt, ms => {
+      setView({ kind: "clip", clipId: c.id, pose: poseAt(ms) });
+    });
+  }
+  function newDraft() {
+    selectLibraryClip(fresh());
   }
   function selectTimelineItem(item: Item | null, intent: "press" | "activate") {
     setSelectedItemId(item?.id ?? null);
@@ -371,17 +420,11 @@ function Studio() {
     if (!clip) return;
     stop();
     showTimeline();
-    const { tab, draft, group, time, displaced } = timelineEditorSelection(currentEditor.current, clip, item, profile);
+    const { draft, group, time, displaced } = timelineEditorSelection(currentEditor.current, clip, item, profile);
     if (intent === "activate") setClock(time);
     else frameOutput.cancel();
-    setTab(tab);
-    selectGroup(group);
-    setSignal(i => i + 1);
-    if (displaced) {
-      record({ kind: "draft", before: currentEditor.current, after: draft, field: "", when: performance.now() });
-      notify(`已切换到「${clip.name}」编辑（撤销可恢复先前草稿）`);
-    }
-    setEditor(draft);
+    if (libraryFilter !== "all" && !clipTracks(clip).includes(libraryFilter)) setLibraryFilter("all");
+    openInEditor(draft, group, displaced);
   }
   function reset(next: Project, path: string | null, decoded: Wave | null) {
     sessionId.current++;
@@ -393,13 +436,13 @@ function Studio() {
     enable(false);
     install(next);
     showTimeline();
-    setDrawer(null);
-    setFocusServoId(null);
-    setOverLimitServoIds([]);
+    setHardwareOpen(false);
+    closeJog();
     setClock(0);
     history.current = { past: [], future: [] };
     setEditor(openDraft(fresh(), profile));
     setSelectedItemId(null);
+    setLibraryFilter("all");
     selectGroup("gaze");
   }
   async function decode(file: AudioFile): Promise<Wave> {
@@ -453,84 +496,88 @@ function Studio() {
       if (current()) notify(String(error));
     }
   }
-  async function start(clip?: Clip, previewMs = 0) {
+  async function start() {
     stop();
     const generation = token.current,
       timeline = doc.current;
-    if (clip) setJogPose(null);
-    else showTimeline();
-    const preview = clip && standalonePreview(clip, timeline.follow, profile);
-    const soundtrack = clip ? null : wave;
-    const end =
-      preview?.durationMs ??
-      Math.max(
-        0,
-        ...timeline.items.map((i) => i.startMs + i.durationMs),
-        (soundtrack?.buffer.duration ?? 0) * 1000,
-      );
+    showTimeline();
+    const end = Math.max(
+      0,
+      ...timeline.items.map((i) => i.startMs + i.durationMs),
+      (wave?.buffer.duration ?? 0) * 1000,
+    );
     if (!end) {
       notify("先从动作库加入动作，或导入音乐");
       return;
     }
-    const from = clip
-      ? previewMs
-      : position.current >= end
-        ? 0
-        : position.current;
+    const from = position.current >= end ? 0 : position.current;
     let clock = () => performance.now();
-    if (soundtrack) {
+    if (wave) {
       const ctx = audio.current!;
       await ctx.resume();
       if (generation !== token.current) return;
       clock = () => ctx.currentTime * 1000;
-      if (from < soundtrack.buffer.duration * 1000) {
+      if (from < wave.buffer.duration * 1000) {
         const s = ctx.createBufferSource();
-        s.buffer = soundtrack.buffer;
+        s.buffer = wave.buffer;
         s.connect(ctx.destination);
         s.start(0, from / 1000);
         source.current = s;
       }
     }
+    runPlayback(from, end, clock, compileTimeline(timeline, profile), setClock);
+  }
+  function runPlayback(from: number, end: number, clock: () => number,
+    poseAt: (ms: number) => Pose, draw: (ms: number) => void) {
     const startAt = clock() - from;
     const run: Playback = {
-      durationMs: end,
       position: () => clamp(clock() - startAt, 0, end),
-      poseAt: preview?.poseAt ?? compileTimeline(timeline, profile),
-      clip,
+      draw,
     };
     playback.current = run;
-    setPlaying(clip ? "preview" : "timeline");
+    setPlaying(true);
     const sendTick = (t = run.position()) => {
       if (playback.current !== run) return;
       if (t >= end) {
         stop();
         return;
       }
-      if (sendEnabled.current) frameOutput.push(run.poseAt(t));
+      if (sendEnabled.current) frameOutput.push(poseAt(t));
     };
     startPlaybackTimers(timers.current, () => playback.current === run, sendTick, (t = run.position()) => {
       if (t >= end) {
         stop();
         return;
       }
-      if (clip) setView({ kind: "preview", pose: run.poseAt(t) });
-      else setClock(t);
+      draw(t);
     }, from);
   }
   const diagnostics = useMemo(() => evaluateTimelineDiagnostics(p, profile), [p, profile]);
-  const combinedOverLimitServoIds = useMemo(
-    () => [
-      ...new Set([
-        ...overLimitServoIds,
-        ...diagnostics.violations.flatMap((v) => v.servoIds),
-      ]),
-    ],
-    [overLimitServoIds, diagnostics],
-  );
-  function config(which: number) {
-    enable(false);
-    stop();
-    setDrawer(which);
+  const calibrationAngles = port ? lastAngles : previewAngles;
+  const overLimitServoIds = useMemo(() => [
+    ...(hardwareOpen ? [] : diagnostics.violations.flatMap(v => v.servoIds)),
+    ...profile.servos.filter(s => {
+      const a = calibrationAngles[endpoint(s)];
+      return a < s.min || a > s.max;
+    }).map(s => s.id),
+  ], [calibrationAngles, profile, diagnostics, hardwareOpen]);
+  function config() {
+    if (!hardwareOpen) {
+      enable(false);
+      stop();
+      setSelectedServoId(defaultServoForHighlight(profile, expandedGroup ?? "", selectedServoId));
+      setHardwareOpen(true);
+    }
+  }
+  function canCloseHardware() {
+    const { dirty, busy } = hardwareEdits;
+    return !busy && (!dirty || window.confirm("放弃未应用的硬件配置更改？"));
+  }
+  function closeHardware() {
+    if (!canCloseHardware()) return;
+    closeJog();
+    setHardwareOpen(false);
+    hardwareButton.current?.focus({ preventScroll: true });
   }
   function emergencyStop() {
     enable(false);
@@ -544,7 +591,10 @@ function Studio() {
   }
   async function action(a: Action) {
     if (fileBusy.current) return;
+    if (hardwareOpen && (a === "undo" || a === "redo" || a === "music")) return;
+    if (hardwareOpen && (a === "new" || a === "open") && !canCloseHardware()) return;
     if (a === "exportArduino") {
+      if (hardwareEdits.dirty || hardwareEdits.busy) { notify("请先应用或放弃硬件配置更改，再导出 Arduino 程序"); return; }
       if (!confirmed) { notify(profileWarning); return; }
       enable(false);
       stop();
@@ -561,7 +611,7 @@ function Studio() {
       return;
     }
     if (a === "hardware" || a === "calibrate") {
-      config(a === "hardware" ? 0 : 1);
+      config();
       return;
     }
     if (a === "music") {
@@ -572,7 +622,6 @@ function Studio() {
     fileBusy.current = true;
     try {
       if (a === "save" || a === "saveAs") {
-        if (playback.current?.clip) stop();
         const before = doc.current;
         const path = await window.studio.saveProject(
           before,
@@ -635,6 +684,7 @@ function Studio() {
     );
     const status = window.studio.portStatus((name) => {
       setPort(name);
+      closeJog();
       if (!name) { enable(false); setLastAngles({}); }
     });
     const offBoards = window.studio.boards(status => {
@@ -691,8 +741,7 @@ function Studio() {
       commit(next, {
         editor: { before: previous ? openDraft(previous, profile) : editor, after },
       });
-      if (view.kind === "preview") setEditor(after);
-      else showDraft(after);
+      showEditedDraft(after);
       notify("已保存「" + c.name + "」");
     } catch (error) {
       notify(String(error));
@@ -711,6 +760,7 @@ function Studio() {
     // A run started under the previous calibration has a different step trajectory.
     stop();
     if (mappingChanged(profileRef.current, next)) setLastAngles({});
+    closeJog();
     profileRef.current = next;
     setProfile(next);
   }
@@ -724,7 +774,7 @@ function Studio() {
   }
   return (
     <main className="studio">
-      <header className="toolbar">
+      <header className="toolbar" data-hardware={hardwareOpen}>
         <div className="brand">
           <span className="brand-symbol" aria-hidden="true">
             <img src="./brand-mark.png" alt="" width={28} height={28} />
@@ -753,7 +803,7 @@ function Studio() {
               ["导出 Arduino", "exportArduino", Cpu],
             ] as const
           ).map(([label, a, Icon]) => (
-            <button key={a} disabled={switching || (a === "exportArduino" && !confirmed)}
+            <button key={a} disabled={switching || (a === "exportArduino" && (!confirmed || hardwareEdits.dirty || hardwareEdits.busy))}
               title={a === "exportArduino" && !confirmed ? profileWarning : label}
               onClick={() => void safe(() => action(a))}>
               <Icon size={15} />
@@ -764,7 +814,7 @@ function Studio() {
           <button
             aria-label="撤销"
             title="撤销"
-            disabled={!history.current.past.length}
+            disabled={hardwareOpen || !history.current.past.length}
             onClick={undo}
           >
             <Undo2 size={16} />
@@ -772,102 +822,101 @@ function Studio() {
           <button
             aria-label="重做"
             title="重做"
-            disabled={!history.current.future.length}
+            disabled={hardwareOpen || !history.current.future.length}
             onClick={redo}
           >
             <Redo2 size={16} />
           </button>
         </div>
         {port && <EmergencyStop onStop={emergencyStop} />}
-        <button
+        {!hardwareOpen && <button
           className="port-pill"
           onClick={() =>
-            port ? void safe(() => window.studio.disconnect()) : config(0)
+            port ? void safe(() => window.studio.disconnect()) : config()
           }
         >
           <i className={"dot " + (port ? "green" : "")} />
           {port ? port.split(/[\\/]/).pop() : "串口未连接"}
-        </button>
-        <button className="hardware-btn" disabled={switching} onClick={() => config(0)}>
+        </button>}
+        <button className="hardware-btn" ref={hardwareButton} aria-pressed={hardwareOpen} disabled={switching || hardwareEdits.busy}
+          onClick={() => hardwareOpen ? closeHardware() : config()}>
           <Settings2 size={15} />
           硬件配置
         </button>
       </header>
-      {(!confirmed || missingBoard) && (
+      {!hardwareOpen && (!confirmed || missingBoard) && (
         <div role="alert" className="hardware-warning">
           {profileStatus === "loading" && "正在读取接线档案。"}
           {profileNeedsReview && review!.warnings.join(" ")}
           {!confirmed && profileWarning}
           {missingBoard && boardWarning}
-          <button onClick={() => config(confirmed ? 0 : 2)}>硬件配置</button>
+          <button onClick={() => config()}>硬件配置</button>
         </div>
       )}
-      <div className="upper" inert={switching}>
+      <div className="workspace" data-mode={hardwareOpen ? "hardware" : "studio"} inert={switching}>
         <Viewport
           pose={pose}
           profile={profile}
-          profileReady={confirmed}
-          boards={boardStatus.boards}
-          port={port}
-          emergency={emergency}
-          shortcutsDisabled={switching || drawer !== null || exportOpen}
-          overLimitServoIds={combinedOverLimitServoIds}
-          onShaftInfo={(next) => setShaftInfo({ ...servoSpecs, ...next })}
-          onSaveProfile={saveProfile}
-          onOpenHardware={id => { setFocusServoId(id); config(1); }}
-          onPreview={next => { enable(false); stop(); setJogPose(next); }}
-          onCloseInspector={closeJog}
-          highlight={highlight}
-          onPick={(g, n) => {
-            setHighlight(n);
-            setActive(g);
-            setSignal((i) => i + 1);
-            setTab("edit");
-          }}
+          hardwareOpen={hardwareOpen}
+          selectedServoId={selectedServoId}
+          angles={hardwareOpen ? calibrationAngles : undefined}
+          connected={!!port}
+          routingDraft={hardwareOpen ? hardwareEdits.draft : null}
+          shortcutsDisabled={switching || exportOpen}
+          overLimitServoIds={overLimitServoIds}
+          onShaftInfo={next => setShaftInfo({ ...servoSpecs, ...next })}
+          onSelectServo={setSelectedServoId}
+          onCloseHardware={closeHardware}
+          activeGroup={expandedGroup}
+          onPick={selectGroup}
+          onManipulate={manipulateDraft}
         />
-        <aside className="inspector">
-          <nav className="tabs">
-            <button
-              className={tab === "edit" ? "active" : ""}
-              onClick={() => setTab("edit")}
-            >
-              <SlidersHorizontal size={15} />
-              动作编辑
-            </button>
-            <button
-              className={tab === "lib" ? "active" : ""}
-              onClick={() => setTab("lib")}
-            >
-              <LibraryBig size={15} />
-              动作库
-            </button>
-            <button title="新建动作" onClick={() => editing(fresh())}>
-              <Plus size={16} />
-              新建动作
-            </button>
-          </nav>
-          <div className="editor editor-content" hidden={tab !== "edit"}>
-            <Editor
-              state={editor}
-              profile={profile}
-              diagnostics={diagnostics}
-              update={updateDraft}
-              project={p}
-              active={active}
-              setActive={selectGroup}
-              selectSignal={signal}
-              follow={p.follow}
-              onFollow={() => commit({ ...p, follow: !p.follow })}
-              onSave={saveClip}
-              onPreview={(c) => void safe(() => start(c))}
-            />
-          </div>
-          {tab === "lib" && (
+        <div className="studio-panes" inert={hardwareOpen}>
+          <aside className="inspector editor-pane" aria-labelledby="editor-heading">
+            <header className="pane-head">
+              <h2 id="editor-heading"><SlidersHorizontal size={15} />动作编辑</h2>
+              <button title="新建动作" onClick={newDraft}><Plus size={14} />新建动作</button>
+            </header>
+            <div className="editor editor-content">
+              <Editor
+                state={editor}
+                profile={profile}
+                diagnostics={diagnostics}
+                update={updateDraft}
+                project={p}
+                active={active}
+                setActive={setActive}
+                onExpandedGroupChange={setExpandedGroup}
+                selectSignal={signal}
+                follow={p.follow}
+                onFollow={() => commit({ ...p, follow: !p.follow })}
+                onSave={saveClip}
+              />
+            </div>
+          </aside>
+          <aside className="inspector library-pane" aria-labelledby="library-heading">
+            <header className="pane-head">
+              <h2 id="library-heading">
+                <LibraryBig size={15} />动作库
+                <small title={p.clips.length + " 个动作"}>{p.clips.length}</small>
+              </h2>
+              <select
+                aria-label="轨道分类"
+                value={libraryFilter}
+                onChange={e => setLibraryFilter(e.target.value as Track | "all")}
+              >
+                <option value="all">全部轨道</option>
+                {tracks.map(t => <option key={t} value={t}>{trackNames[t]}</option>)}
+              </select>
+            </header>
             <Library
               project={p}
+              filter={libraryFilter}
+              selectedClipId={editor.draft.id}
+              playingClipId={playing && view.kind === "clip" ? view.clipId : null}
+              play={playLibraryClip}
+              select={selectLibraryClip}
               add={(c) => put(c)}
-              edit={editing}
-              preview={(c) => void safe(() => start(c))}
               remove={(c) => {
                 const placed = p.items.some(i => i.clipId === c.id);
                 if (placed && !confirm("删除动作和时间轴上的所有引用？")) return;
@@ -880,55 +929,56 @@ function Studio() {
                 else commit(next);
               }}
             />
-          )}
-        </aside>
+          </aside>
+        </div>
+        <Timeline
+          selectedId={selectedItemId}
+          onSelectItem={selectTimelineItem}
+          ghost={dragProject !== p ? dragProject : null}
+          onDragProject={next => { if (doc.current === p) setDragProject(next); }}
+          switching={switching || hardwareOpen}
+          p={p}
+          profile={profile}
+          diagnostics={diagnostics}
+          wave={wave}
+          time={time}
+          showPlayhead={showPlayhead}
+          playing={playing && view.kind === "timeline"}
+          shortcuts={!switching && !hardwareOpen && !exportOpen}
+          sync={sync}
+          onSync={() => {
+            if (!port) {
+              notify("先在硬件配置中连接 USB 串口");
+              return;
+            }
+            if (!confirmed) { notify(profileWarning); return; }
+            if (missingBoard) { notify(boardWarning); return; }
+            if (emergencyLock.current) {
+              notify("硬件已锁定，请检查机构后在硬件配置中点击「回自然姿态」。");
+              return;
+            }
+            enable(!sync);
+          }}
+          play={() => void safe(() => start())}
+          pause={() => stop()}
+          seek={seek}
+          zero={() => seek(0)}
+          music={() => void safe(music)}
+          commit={commitTimeline}
+          add={put}
+          notify={notify}
+        />
+        <Hardware
+          open={hardwareOpen}
+          focusServoId={selectedServoId} onSelectServo={setSelectedServoId}
+          onEditState={setHardwareEdits} shaftInfo={shaftInfo}
+          profile={profile} profileStatus={profileStatus} review={review}
+          onReview={v => { enable(false); stop(); setReview(v); }}
+          pose={pose} angles={calibrationAngles} onPreview={previewJog}
+          boardStatus={boardStatus} emergency={emergency} port={port} logs={logs}
+          close={closeHardware} save={saveProfile} notify={notify}
+        />
       </div>
-      <Timeline
-        selectedId={selectedItemId}
-        onSelectItem={selectTimelineItem}
-        ghost={dragProject !== p ? dragProject : null}
-        onDragProject={next => { if (doc.current === p) setDragProject(next); }}
-        switching={switching}
-        p={p}
-        profile={profile}
-        diagnostics={diagnostics}
-        wave={wave}
-        time={time}
-        showPlayhead={showPlayhead}
-        playing={playing === "timeline"}
-        preview={
-          playing === "preview" ? "playing" : pausedPreview ? "paused" : null
-        }
-        togglePreview={() => {
-          if (playing === "preview") stop();
-          else if (pausedPreview)
-            void safe(() => start(pausedPreview.clip, pausedPreview.ms));
-        }}
-        shortcuts={!switching && drawer === null && !exportOpen}
-        sync={sync}
-        onSync={() => {
-          if (!port) {
-            notify("先在硬件配置中连接 USB 串口");
-            return;
-          }
-          if (!confirmed) { notify(profileWarning); return; }
-          if (missingBoard) { notify(boardWarning); return; }
-          if (emergencyLock.current) {
-            notify("硬件已锁定，请检查机构后在硬件配置中点击「回自然姿态」。");
-            return;
-          }
-          if (jogPose) closeJog();
-          enable(!sync);
-        }}
-        play={() => void safe(() => start())}
-        pause={() => stop()}
-        seek={seek}
-        zero={() => seek(0)}
-        music={() => void safe(music)}
-        commit={commitTimeline}
-        add={put}
-        notify={notify}
-      />
       {exportOpen && (
         <ExportDialog
           project={p}
@@ -939,37 +989,6 @@ function Studio() {
           onStop={port ? emergencyStop : undefined}
           close={() => setExportOpen(false)}
           notify={notify}
-        />
-      )}
-      {drawer !== null && (
-        <Hardware
-          pose={pose}
-          focusServoId={focusServoId}
-          shaftInfo={shaftInfo}
-          onOverLimits={setOverLimitServoIds}
-          profile={profile}
-          profileStatus={profileStatus}
-          review={review}
-          onReview={v => { enable(false); stop(); setReview(v); }}
-          boardStatus={boardStatus}
-          lastAngles={lastAngles}
-          emergency={emergency}
-          port={port}
-          logs={logs}
-          tab={drawer}
-          close={() => {
-            closeJog();
-            setDrawer(null);
-            setFocusServoId(null);
-            setOverLimitServoIds([]);
-          }}
-          save={saveProfile}
-          notify={notify}
-          onPose={(v, n) => {
-            setJogPose(v);
-            setHighlight(n);
-          }}
-          onStop={emergencyStop}
         />
       )}
       {notice && (

@@ -1,26 +1,3 @@
-import { clamp, compileClip, dofs, ease, rest, samePose, type Clip } from "../shared/model";
-import type { Profile } from "../shared/hardware";
-
-export function standalonePreview(clip: Clip, follow: boolean, profile?: Profile) {
-  const clipAt = compileClip(clip, rest, follow, profile);
-  const target = clipAt(clip.durationMs);
-  if (samePose(target, rest)) return { durationMs: clip.durationMs, poseAt: clipAt };
-
-  const returnStart = clip.durationMs + 240;
-  const returnMs = clamp(clip.durationMs, 260, 500);
-  const durationMs = returnStart + returnMs;
-  function poseAt(ms: number) {
-    if (ms <= clip.durationMs) return clipAt(ms);
-    if (ms <= returnStart) return target;
-    if (ms >= durationMs) return rest;
-    const progress = ease("easeInOut", (ms - returnStart) / returnMs);
-    const pose = { ...target };
-    for (const d of dofs) pose[d] += (rest[d] - target[d]) * progress;
-    return pose;
-  }
-  return { durationMs, poseAt };
-}
-
 // All full poses share one 25 Hz output, including the trailing scrub or playback pose.
 export function frameThrottle<T>(send: (value: T) => void | Promise<void>) {
   let last = -Infinity;

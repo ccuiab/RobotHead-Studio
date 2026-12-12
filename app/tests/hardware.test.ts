@@ -36,7 +36,7 @@ test("calibration requires two nonzero half-ranges and both jaw servos on one bo
   for (const key of ["min", "max"] as const) {
     const p = defaults();
     p.servos[0][key] = p.servos[0].mid;
-    assert.throws(() => validProfile(p), /最小 < 中位 < 最大/);
+    assert.throws(() => validProfile(p), /最小 < 默认位 < 最大/);
   }
   const p = defaults();
   p.servos.find((s) => s.id === "JR")!.board = 0;

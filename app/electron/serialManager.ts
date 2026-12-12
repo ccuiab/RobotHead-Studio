@@ -1,11 +1,19 @@
 import { ReadlineParser, SerialPort } from "serialport";
-import { boardWarning, commandedAngles, motionMask, onlineMask, type Boards, type BoardStatus } from "../shared/hardware";
+import {
+  boardWarning, commandedAngles, endpoint, motionMask, onlineMask, validAddress,
+  type Boards, type BoardStatus, type Profile,
+} from "../shared/hardware";
 
 const pong = /^PONG,B0:([01]),B1:([01]),STOP:([01]),PWM:500-2500$/;
 const firmwareWarning = "Nano 固件的 PWM 协议不匹配。请重新导出并烧录新的 500–2500 µs 实时联机固件。";
 const frame = /^[FH],[01]:\d{1,2}=\d{1,3}(,\d{1,2}=\d{1,3})*$/;
 const jog = /^J,[01],\d{1,2},\d{1,3}$/;
-const address = /^ADDR,[\da-f]{1,2},[\da-f]{1,2}$/i;
+function addressLine(line: string) {
+  if (!/^ADDR,[\da-fA-F]{1,2},[\da-fA-F]{1,2}$/.test(line)) return false;
+  const [, first, second] = line.split(",");
+  const a = parseInt(first, 16), b = parseInt(second, 16);
+  return validAddress(a) && validAddress(b) && a !== b;
+}
 const acknowledgements: Record<string, string> = {
   PING: "PONG",
   HOME: "OK:HOME",
@@ -13,7 +21,7 @@ const acknowledgements: Record<string, string> = {
   STOP: "OK:STOP",
   ADDR: "OK:ADDR",
 };
-type Kind = "frame" | "jog" | "home" | "stop" | "control";
+type Kind = "frame" | "jog" | "home" | "stop" | "address" | "control";
 
 function validMotionLine(line: string) {
   if (jog.test(line)) {
@@ -43,7 +51,8 @@ function commandKind(lines: string[]): Kind {
     if (lines.every((l) => l.startsWith("J,") && validMotionLine(l))) return "jog";
     if (lines.length === 1) {
       if (lines[0] === "STOP") return "stop";
-      if (lines[0] === "PING" || address.test(lines[0])) return "control";
+      if (lines[0] === "PING") return "control";
+      if (addressLine(lines[0])) return "address";
     }
     if (
       lines.length >= 3 &&
@@ -54,6 +63,23 @@ function commandKind(lines: string[]): Kind {
       return "home";
   }
   throw Error("串口指令格式错误");
+}
+
+function checkProfileMotion(profile: Profile, kind: Kind, lines: string[]) {
+  if (kind !== "home" && kind !== "jog" && kind !== "frame") return;
+  const angles = commandedAngles(lines);
+  const mapped = new Map(profile.servos.map(servo => [endpoint(servo), servo]));
+  for (const [route, degrees] of Object.entries(angles)) {
+    const servo = mapped.get(route);
+    if (!servo) throw Error("指令包含未映射的舵机通道");
+    if (kind !== "jog" && (degrees < servo.min || degrees > servo.max))
+      throw Error("指令超出已应用的舵机行程");
+  }
+  if (kind === "home") {
+    const mask = Number(lines[0].split(",")[1] ?? 3);
+    if (profile.servos.some(s => (mask & (1 << s.board)) && !(endpoint(s) in angles)))
+      throw Error("归位缺少已映射舵机");
+  }
 }
 
 function completion() {
@@ -146,7 +172,10 @@ export class SerialManager {
 
     const reply = this.reply;
     if (!reply) return;
-    if (line === reply.expected[0] || (reply.expected[0] === "PONG" && match)) {
+    const expected = reply.expected[0];
+    const acknowledged = expected === "PONG:LOCKED" ? match?.[3] === "1"
+      : expected === "PONG" ? !!match : line === expected;
+    if (acknowledged) {
       reply.expected.shift();
       if (!reply.expected.length) reply.done.resolve();
     } else if (line.startsWith("ERR:") && reply.expected[0] !== "OK:STOP")
@@ -162,7 +191,7 @@ export class SerialManager {
 
   private hasBarrier() {
     return [this.active, ...this.queue].some(
-      (j) => j?.kind === "home" || j?.kind === "stop",
+      (j) => j?.kind === "home" || j?.kind === "stop" || j?.kind === "address",
     );
   }
 
@@ -180,10 +209,11 @@ export class SerialManager {
     }
   }
 
-  async send(lines: string[]) {
+  async send(lines: string[], profile?: Profile) {
     if (this.closed) throw Error("串口已断开");
     const kind = commandKind(lines);
     if (this.incompatible && kind !== "stop") throw Error(firmwareWarning);
+    if (profile) checkProfileMotion(profile, kind, lines);
     if (kind === "home" || kind === "frame" || kind === "jog") this.checkMotion(kind, lines);
     if (kind === "frame" || kind === "jog") {
       if (this.hasBarrier())
@@ -204,6 +234,16 @@ export class SerialManager {
       if (this.active && this.active.kind !== "stop") {
         this.active.cancelled = reason;
         this.reply?.done.reject(reason);
+      }
+    } else if (kind === "address") {
+      if (!this.identified) throw Error(firmwareWarning);
+      if (!this.emergency || this.hasBarrier() ||
+          [this.active, ...this.queue].some(job => job?.kind === "frame" || job?.kind === "jog"))
+        throw Error("请先完成急停，再更改驱动板地址");
+      this.lock(true);
+      if (this.status.bench) {
+        this.status = { ...this.status, bench: false };
+        this.boardsChanged(this.status);
       }
     } else if (kind === "home") {
       if (this.hasBarrier()) throw Error("请等待当前急停或归位完成");
@@ -266,8 +306,9 @@ export class SerialManager {
   }
 
   private async exchange(lines: string[], logged = true) {
-    const expected = lines.map(line => {
+    const expected = lines.flatMap(line => {
       const command = line.split(",", 1)[0];
+      if (command === "ADDR") return ["PONG:LOCKED", acknowledgements.ADDR];
       return ["H", "J", "F"].includes(command) ? "OK:" + command + ",B" + line[2] : acknowledgements[command];
     });
     const done = completion();
@@ -315,7 +356,7 @@ export class SerialConnection {
 
   async connect(device: string, addresses: string) {
     if (this.session || this.connecting) throw Error("已有串口连接");
-    if (!address.test(addresses)) throw Error("地址格式错误");
+    if (!addressLine(addresses)) throw Error("地址格式错误");
     const port = new SerialPort({
       path: device,
       baudRate: 115200,
@@ -382,10 +423,10 @@ export class SerialConnection {
 
   get connected() { return !!this.session?.port.isOpen; }
 
-  async send(lines: string[]) {
+  async send(lines: string[], profile?: Profile) {
     if (!this.session?.port.isOpen || (this.connecting && lines[0] !== "STOP"))
       throw Error("请先连接串口");
-    await this.session.manager.send(lines);
+    await this.session.manager.send(lines, profile);
   }
 
   async disconnect() {

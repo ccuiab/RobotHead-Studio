@@ -9,9 +9,6 @@ import {
   ChevronDown,
   Plus,
   Trash2,
-  Play,
-  Pencil,
-  BookOpen,
   Save,
 } from "lucide-react";
 import {
@@ -23,16 +20,15 @@ import {
   compileClip,
   compileTimeline,
   targetDraft,
-  easingNames,
-  type ActionStep,
   type evaluateTimelineDiagnostics,
-  type Easing,
   uid,
-  values,
-  browMacros,
-  mouthMacros,
   clipTracks,
-  tracks,
+  MAX_CLIP_STEPS,
+  addClipStep,
+  removeClipStep,
+  clipStepTiming,
+  setClipStepDuration,
+  setClipStepGap,
   trackNames,
   clamp,
   type Dof,
@@ -43,7 +39,7 @@ import {
   type Sparse,
   type Track,
 } from "../shared/model";
-import { angle, type Profile } from "../shared/hardware";
+import type { Profile } from "../shared/hardware";
 export const icons = {
   gaze: Eye,
   lids: ScanEye,
@@ -73,17 +69,9 @@ export function openDraft(draft: Clip, profile?: Profile): DraftState {
 export function timelineEditorSelection(editor: DraftState, clip: Clip, item: Item, profile?: Profile) {
   const draft = editor.draft.id === clip.id ? editor : openDraft(clip, profile);
   return {
-    tab: "edit", group: item.track, time: item.startMs + item.durationMs,
+    group: item.track, time: item.startMs + item.durationMs,
     draft, displaced: draft !== editor && editor.modified,
   } as const;
-}
-
-export function firstClipItem(project: Project, clipId: string) {
-  let first: Item | undefined;
-  for (const item of project.items) {
-    if (item.clipId === clipId && (!first || item.startMs < first.startMs)) first = item;
-  }
-  return first;
 }
 
 export function compileStudioTimeline(project: Project, editor: DraftState | null, profile?: Profile) {
@@ -116,6 +104,22 @@ export function TrackBadges({ modules }: { modules: Track[] }) {
   );
 }
 
+function commitNumber(input: HTMLInputElement, onCommit: (value: number) => void) {
+  if (input.value === input.defaultValue) return;
+  const value = input.valueAsNumber;
+  input.value = input.defaultValue;
+  if (Number.isFinite(value)) onCommit(value);
+}
+
+export function TimeInput({ label, value, min, max, onCommit }: {
+  label: string; value: number; min: number; max?: number; onCommit: (ms: number) => void;
+}) {
+  return <input key={value} type="number" aria-label={label} min={min} max={max} defaultValue={value}
+    onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+    onBlur={e => commitNumber(e.currentTarget, onCommit)}
+  />;
+}
+
 export function Editor({
   state,
   update,
@@ -125,8 +129,8 @@ export function Editor({
   active,
   setActive,
   selectSignal,
+  onExpandedGroupChange,
   onSave,
-  onPreview,
   follow,
   onFollow,
 }: {
@@ -138,13 +142,15 @@ export function Editor({
   active: Group;
   setActive: (g: Group) => void;
   selectSignal: number;
+  onExpandedGroupChange?: (group: Group | null) => void;
   onSave: (c: Clip) => void;
-  onPreview: (c: Clip) => void;
   follow: boolean;
   onFollow: () => void;
 }) {
   const { draft, selectedStep } = state;
   const step = draft.steps[selectedStep];
+  const timing = clipStepTiming(draft);
+  const multi = draft.steps.length > 1;
   const limit =
     !state.modified &&
     diagnostics?.violations.find((v) => v.clipId === draft.id);
@@ -158,6 +164,9 @@ export function Editor({
   );
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    onExpandedGroupChange?.(expanded);
+  }, [expanded, onExpandedGroupChange]);
+  useEffect(() => {
     if (!expanded) return;
     ref.current
       ?.querySelector('[data-group="' + expanded + '"]')
@@ -170,20 +179,22 @@ export function Editor({
   function edit(patch: Partial<DraftState>, field: string) {
     update({ ...state, ...patch, modified: true }, field);
   }
-  function setStep(
-    patch: Partial<Pick<ActionStep, "values" | "easing">>,
-    field = "",
-  ) {
+  const selectStep = (i: number) => update({ ...state, selectedStep: i });
+  const timingField = (label: string, value: number, min: number, change: (ms: number) => Clip) => (
+    <label>{label}
+      <TimeInput key={draft.id + selectedStep} label={label} value={value} min={min} max={600_000}
+        onCommit={ms => edit({ draft: change(ms) }, "")} />
+      <small>ms</small>
+    </label>
+  );
+  function setValues(values: Sparse, field = "") {
     const steps = draft.steps.map((s, i) =>
-      i === selectedStep ? { ...s, ...patch } : s,
+      i === selectedStep ? { ...s, values } : s,
     );
     edit({ draft: { ...draft, steps } }, field + "@" + selectedStep);
   }
   function change(patch: Sparse) {
-    setStep(
-      { values: { ...step.values, ...patch } },
-      Object.keys(patch).join(),
-    );
+    setValues({ ...step.values, ...patch }, Object.keys(patch).join());
   }
   function toggle(g: Group) {
     const values = { ...step.values };
@@ -192,30 +203,21 @@ export function Editor({
       if (remove) delete values[d];
       else values[d] ??= baseline[d];
     }
-    setStep({ values });
+    setValues(values);
   }
   function resetSelected() {
     const values: Sparse = {};
     for (const g of selectedGroups)
       for (const d of groups[g]) values[d] = rest[d];
-    setStep({ values });
+    setValues(values);
   }
   const masked = () => ({ ...draft, name: draft.name.trim() || "新动作" });
-  const lidPoses: Record<string, Sparse> = {
-    睁眼: values("lids", [1, 1, 1, 1]),
-    闭眼: values("lids", [0, 0, 0, 0]),
-    左闭: { lid_tl: 0, lid_bl: 0 },
-    右闭: { lid_tr: 0, lid_br: 0 },
-    眯眼: values("lids", [0.38, 0.45, 0.38, 0.45]),
-  };
   const inputValue = (d: Dof) => step.values[d] ?? baseline[d];
   const slider = (d: Dof) => {
     const v = inputValue(d);
-    const angles = profile.servos
-      .filter((s) => s.dof === d)
-      .map((s) => angle(s, v) + "°");
+    const percent = Math.round(v * 100);
     return (
-      <label className="fine-row" key={d}>
+      <div className="fine-row" key={d}>
         <span>{labels[d]}</span>
         <span className="range-track">
           <input
@@ -231,11 +233,27 @@ export function Editor({
             onChange={(e) => change({ [d]: +e.target.value })}
           />
         </span>
-        <output title="校准角度">
-          {Math.round(v * 100)}%
-          {angles.length > 0 && " · " + angles.join(" / ")}
-        </output>
-      </label>
+        <span className="fine-percent">
+          <input
+            key={`${draft.id}:${selectedStep}:${percent}`}
+            type="number"
+            aria-label={labels[d] + "百分比"}
+            min={0}
+            max={100}
+            step={1}
+            defaultValue={percent}
+            onKeyDown={e => {
+              if (e.key !== "Enter" && e.key !== "Escape") return;
+              if (e.key === "Escape") e.currentTarget.value = e.currentTarget.defaultValue;
+              e.preventDefault();
+              e.currentTarget.blur();
+            }}
+            onBlur={e => commitNumber(e.currentTarget, n =>
+              change({ [d]: Math.round(clamp(n, 0, 100)) / 100 }))}
+          />
+          <span>%</span>
+        </span>
+      </div>
     );
   };
   function joy(e: React.PointerEvent<HTMLDivElement>) {
@@ -341,56 +359,14 @@ export function Editor({
                     </div>
                   )}
                   {g === "lids" && (
-                    <>
-                      <div className="chips">
-                        {Object.entries(lidPoses).map(([n, patch]) => (
-                          <button key={n} onClick={() => change(patch)}>
-                            {n}
-                          </button>
-                        ))}
-                      </div>
-                      <label className="check">
-                        <input
-                          type="checkbox"
-                          checked={follow}
-                          onChange={onFollow}
-                        />
-                        眼皮随视线上下微动
-                      </label>
-                    </>
-                  )}
-                  {g === "brows" && (
-                    <div className="chips">
-                      {Object.entries(browMacros).map(([n, v]) => (
-                        <button key={n} onClick={() => change(values(g, v))}>
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {(g === "lips" || g === "cheeks") && (
-                    <div className="chips">
-                      {Object.entries(mouthMacros).map(([n, v]) => (
-                        <button
-                          key={n}
-                          onClick={() =>
-                            change(values(g, g === "lips" ? v : v.slice(4)))
-                          }
-                        >
-                          {n}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {g === "jaw" && (
-                    <div className="chips">
-                      <button onClick={() => change({ jaw_open: 0.85 })}>
-                        张嘴
-                      </button>
-                      <button onClick={() => change({ jaw_open: 0 })}>
-                        闭嘴
-                      </button>
-                    </div>
+                    <label className="check">
+                      <input
+                        type="checkbox"
+                        checked={follow}
+                        onChange={onFollow}
+                      />
+                      眼皮随视线上下微动
+                    </label>
                   )}
                   {groups[g].map(slider)}
                 </div>
@@ -400,37 +376,37 @@ export function Editor({
         })}
       </div>
       <section className="key-editor step-editor">
-        {draft.steps.length > 1 && (
-          <div className="step-strip" role="group" aria-label="选择动作段">
-            {draft.steps.map((_, i) => (
-              <button
-                key={i}
-                aria-pressed={i === selectedStep}
-                onClick={() => update({ ...state, selectedStep: i })}
-              >
-                第{i + 1}段
-              </button>
+        <div className="step-strip" role="group" aria-label="选择动作段">
+          {draft.steps.map((_, i) => (
+            <button key={i} aria-pressed={i === selectedStep} onClick={() => selectStep(i)}>
+              第{i + 1}段
+            </button>
+          ))}
+          <button className="add-step" disabled={!valid || draft.steps.length >= MAX_CLIP_STEPS}
+            title={`添加下一段，最多 ${MAX_CLIP_STEPS} 段`}
+            onClick={() => {
+              const { clip, selectedStep } = addClipStep(draft);
+              edit({ draft: clip, selectedStep }, "");
+            }}>+ 下一段</button>
+          {multi && <button className="remove-step" onClick={() => {
+            const result = removeClipStep(draft, selectedStep);
+            edit({ draft: result.clip, selectedStep: result.selectedStep }, "");
+          }}>删除本段</button>}
+        </div>
+        {multi && (
+          <div className="step-rhythm" role="group" aria-label="分段节奏">
+            {draft.steps.map((s, i) => (
+              <button key={i} aria-pressed={i === selectedStep}
+                title={`第${i + 1}段 · ${Math.round(s.durationMs)}ms`}
+                style={{ left: s.offsetMs / timing.totalMs * 100 + "%", width: s.durationMs / timing.totalMs * 100 + "%" }}
+                onClick={() => selectStep(i)} />
             ))}
           </div>
         )}
-        <div className="easing-row">
-          <label>
-            速度曲线
-            <select
-              value={step.easing}
-              onChange={(e) => setStep({ easing: e.target.value as Easing })}
-            >
-              {Object.entries(easingNames).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button disabled={!valid} onClick={() => onPreview(masked())}>
-            <Play size={13} />
-            试播
-          </button>
+        <div className="step-timing">
+          {timingField("本段时长", step.durationMs, 20, ms => setClipStepDuration(draft, selectedStep, ms))}
+          {selectedStep > 0 && timing.sequential && timingField("段前停顿", timing.gaps[selectedStep], 0,
+            ms => setClipStepGap(draft, selectedStep, ms))}
         </div>
         <div className="clip-save">
           <input
@@ -469,79 +445,86 @@ export function Editor({
 }
 export function Library({
   project,
+  filter = "all",
+  selectedClipId,
+  playingClipId,
+  play,
+  select,
   add,
-  edit,
-  preview,
   remove,
 }: {
   project: Project;
+  filter?: Track | "all";
+  selectedClipId?: string;
+  playingClipId: string | null;
+  play: (c: Clip) => void;
+  select: (c: Clip) => void;
   add: (c: Clip) => void;
-  edit: (c: Clip) => void;
-  preview: (c: Clip) => void;
   remove: (c: Clip) => void;
 }) {
-  const [filter, setFilter] = useState<Track | "all">("all");
+  const selectedCard = useRef<HTMLElement>(null);
+  useEffect(() => {
+    selectedCard.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedClipId, filter]);
   return (
     <div className="library scroll">
-      <div className="lib-tools">
-        <label>
-          <BookOpen size={15} />
-          {project.clips.length} 个动作
-        </label>
-        <select
-          aria-label="轨道分类"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value as Track | "all")}
-        >
-          <option value="all">全部轨道</option>
-          {tracks.map((t) => (
-            <option key={t} value={t}>
-              {trackNames[t]}
-            </option>
-          ))}
-        </select>
-      </div>
-      {project.clips
-        .filter((c) => filter === "all" || clipTracks(c).includes(filter))
-        .map((c) => (
+      {project.clips.map(c => {
+        const modules = clipTracks(c);
+        if (filter !== "all" && !modules.includes(filter)) return null;
+        const selected = c.id === selectedClipId;
+        return (
           <article
-            className="library-clip"
+            className={selected ? "library-clip active" : "library-clip"}
             key={c.id}
+            ref={selected ? selectedCard : undefined}
+            onClick={() => select(c)}
             draggable
             onDragStart={(e) => {
               e.dataTransfer.effectAllowed = "copy";
               e.dataTransfer.setData("application/robothead", c.id);
-              for (const track of clipTracks(c))
+              for (const track of modules)
                 e.dataTransfer.setData("application/robothead-" + track, "");
             }}
             style={
-              { "--track": trackColor[clipTracks(c)[0]] } as React.CSSProperties
+              { "--track": trackColor[modules[0]] } as React.CSSProperties
             }
           >
-            <div>
-              <b>{c.name}</b>
-              <TrackBadges modules={clipTracks(c)} />
+            <div
+              role="button"
+              tabIndex={0}
+              aria-label={c.name}
+              aria-pressed={selected}
+              onKeyDown={e => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  if (!e.repeat) select(c);
+                }
+              }}
+            >
+              <div className="clip-title">
+                <b>{c.name}</b>
+                <span className={c.steps.length > 1 ? "clip-steps multi" : "clip-steps"}>{c.steps.length}段</span>
+                <small className="clip-dur">{Math.round(c.durationMs)}ms</small>
+              </div>
+              <TrackBadges modules={modules} />
             </div>
             <div className="library-actions">
-              <button title="试播" onClick={() => preview(c)}>
-                <Play size={13} />
-                试播
-              </button>
-              <button title="编辑" onClick={() => edit(c)}>
-                <Pencil size={13} />
-                编辑
-              </button>
-              <button title="加入时间轴" onClick={() => add(c)}>
+              <button title="加入时间轴" onClick={e => { e.stopPropagation(); add(c); }}>
                 <Plus size={13} />
                 加入时间轴
               </button>
-              <button title="删除" onClick={() => remove(c)}>
+              {c.steps.length > 1 && <button className={playingClipId === c.id ? "clip-play playing" : "clip-play"}
+                onClick={e => { e.stopPropagation(); play(c); }}>
+                {playingClipId === c.id ? "停止" : "播放"}
+              </button>}
+              <button title="删除" onClick={e => { e.stopPropagation(); remove(c); }}>
                 <Trash2 size={13} />
                 删除
               </button>
             </div>
           </article>
-        ))}
+        );
+      })}
     </div>
   );
 }

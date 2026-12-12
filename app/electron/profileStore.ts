@@ -1,5 +1,8 @@
 import { readFile } from "node:fs/promises";
-import { defaults, loadProfileData, profileWarning, type Profile, type ProfileData } from "../shared/hardware";
+import {
+  addressCommand, defaults, loadProfileData, mappingChanged, profileWarning, validProfile,
+  type Profile, type ProfileData,
+} from "../shared/hardware";
 
 // Importing a legacy file also latches review across drawer and renderer reloads.
 export class ProfileStore {
@@ -46,5 +49,29 @@ export class ProfileStore {
     this.applied = data.profile;
     this.current = data;
     return data;
+  }
+}
+
+interface ProfileSerial {
+  readonly connected: boolean;
+  send(lines: string[]): Promise<void>;
+  disconnect(): Promise<void>;
+}
+
+// Change the hardware routing while locked, then publish the new applied profile.
+export async function rememberHardwareProfile(profiles: ProfileStore, serial: ProfileSerial, profile: Profile) {
+  const next = validProfile(profile);
+  const previous = profiles.applied;
+  const remap = serial.connected && (!previous || mappingChanged(previous, next));
+  try {
+    if (remap) {
+      await serial.send(["STOP"]);
+      if (!previous || addressCommand(previous) !== addressCommand(next))
+        await serial.send([addressCommand(next)]);
+    }
+    return await profiles.remember(next);
+  } catch (error) {
+    if (remap) await serial.disconnect();
+    throw error;
   }
 }

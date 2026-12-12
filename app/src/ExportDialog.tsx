@@ -260,9 +260,6 @@ export default function ExportDialog({
             {w}
           </p>
         ))}
-        {options.loop && estimate?.terminalStep && <p className="export-warning">
-          末尾瞬间跳变后即将循环归位。建议在末尾至少保持 20 ms，让舵机收到一个完整的 PWM 周期。
-        </p>}
         {standalone && !validDelay && (
           <p className="export-warning">请输入 0 至 4294967295 的整数毫秒。</p>
         )}

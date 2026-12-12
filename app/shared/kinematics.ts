@@ -1,6 +1,6 @@
 import { Object3D, Vector3 } from "three";
 import { bindElasticBrow } from "./elasticBrow";
-import { angle, defaults, type Profile, type Servo } from "./hardware";
+import { angle, defaults, endpoint, type Profile, type Servo } from "./hardware";
 import type { Pose } from "./model";
 import { servoSpecs } from "./servoSpecs";
 
@@ -135,13 +135,12 @@ export function solveFiveBar(
   return out;
 }
 
-export function servoMechDeltaRad(
-  servo: Servo,
-  value: number,
-  spec = servoSpecs[servo.id],
-) {
-  const delta = angle(servo, value) - angle(servo, spec.cadZeroValue);
+export function shaftRotationAtAngle(servo: Servo, degrees: number, spec = servoSpecs[servo.id]) {
+  const delta = degrees - angle(servo, spec.cadZeroValue);
   return delta * spec.mechSign * Math.PI / 180;
+}
+export function servoMechDeltaRad(servo: Servo, value: number, spec = servoSpecs[servo.id]) {
+  return shaftRotationAtAngle(servo, angle(servo, value), spec);
 }
 
 const factory = defaults();
@@ -195,12 +194,13 @@ function place(body: { node: Object3D; base: Vector3 }, a0: Point, a: Point, ang
   body.node.rotation.set(angle, 0, 0);
 }
 
-export function applyRigKinematics(root: Object3D, pose: Pose, profile: Profile = factory) {
+export function applyRigKinematics(root: Object3D, pose: Pose, profile: Profile = factory, angles?: Record<string, number>) {
   const rig = binding(root);
   if (!rig.joints) return false;
   for (let i = 0; i < profile.servos.length; i++) {
     const servo = profile.servos[i], drive = rig.drives[servo.id];
-    const turn = servoMechDeltaRad(servo, pose[servo.dof], drive.spec);
+    const degrees = angles?.[endpoint(servo)] ?? angle(servo, pose[servo.dof]);
+    const turn = shaftRotationAtAngle(servo, degrees, drive.spec);
     drive.shaft.quaternion.setFromAxisAngle(drive.axis, turn);
     if (servo.id === "gaze_lr") {
       rig.eyeL.rotation.y = rig.eyeR.rotation.y = turn;

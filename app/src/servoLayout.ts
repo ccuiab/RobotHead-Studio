@@ -1,6 +1,7 @@
 import { servoMechDeltaRad } from "../shared/kinematics";
 import {
   angle,
+  endpoint,
   jog,
   normalized,
   servoAngleClamped,
@@ -24,10 +25,10 @@ export const shortName = (s: Servo) =>
 
 export const servoShaftDeltaRad = servoMechDeltaRad;
 
-export function safeJog(profile: Profile, s: Servo, target: number) {
+export function safeJog(profile: Profile, s: Servo, target: number, jawLinked = true) {
   const degrees = servoAngleClamped(s, target, false);
   const value = normalized(s, degrees);
-  if (s.dof !== "jaw_open") return { value, command: jog(s, degrees) };
+  if (s.dof !== "jaw_open" || !jawLinked) return { value, command: jog(s, degrees) };
   const pair = profile.servos.filter((other) => other.dof === "jaw_open");
   const channels = pair.map((other) => other.ch + "=" + angle(other, value));
   return { value, command: "F," + s.board + ":" + channels.join(",") };
@@ -36,6 +37,27 @@ export function safeJog(profile: Profile, s: Servo, target: number) {
 export type ServoPatch = Partial<
   Pick<Servo, "board" | "ch" | "reverse" | "min" | "mid" | "max">
 >;
+const servoFields = ["board", "ch", "reverse", "min", "mid", "max"] as const;
+
+// Keep the table's order and pending fields when the dock saves against the applied profile.
+export function rebaseCalibrationDraft(applied: Profile, table: Profile, saved: Profile): Profile {
+  const conflict = "映射与校准有冲突的草稿，请先应用或恢复草稿。";
+  const merged = table.servos.map(row => {
+    const before = applied.servos.find(s => s.id === row.id)!;
+    const after = saved.servos.find(s => s.id === row.id)!;
+    const pending = servoFields.filter(k => row[k] !== before[k]);
+    if (pending.some(k => after[k] !== before[k] && after[k] !== row[k])) throw Error(conflict);
+    const next = { ...after, ...Object.fromEntries(pending.map(k => [k, row[k]])) };
+    const limitsChanged = after.min !== before.min || after.mid !== before.mid || after.max !== before.max;
+    if (limitsChanged && !(next.min < next.mid && next.mid < next.max)) throw Error(conflict);
+    return next;
+  });
+  for (const [i, row] of merged.entries()) {
+    if (endpoint(row) !== endpoint(table.servos[i]) &&
+        merged.some(other => other.id !== row.id && endpoint(other) === endpoint(row))) throw Error(conflict);
+  }
+  return { ...table, servos: merged };
+}
 type Edit =
   | { profile: Profile; error?: never; conflict?: never }
   | { error: string; conflict?: Servo; profile?: never };
@@ -53,7 +75,7 @@ export function applyServoIdEdit(
     (s) => s.id !== servoId && s.board === edited.board && s.ch === edited.ch,
   );
   if (previous.dof === "jaw_open" && previous.board !== edited.board)
-    return { error: "JL 和 JR 必须在同一块板上。请在硬件校准页同时移动两路。" };
+    return { error: "JL 和 JR 必须在同一块板上。请在「映射与校准」中同时移动两路。" };
   if (conflict && !swapOnConflict)
     return { conflict, error: "已被「" + shortName(conflict) + "」占用" };
 
@@ -87,17 +109,7 @@ export function layoutCallouts(
   height: number,
 ): Callout[] {
   if (!anchors.length || width <= 0 || height <= 0) return [];
-  const rowCapacity = Math.max(1, Math.floor(height / 20));
-  const columns = Math.min(
-    anchors.length,
-    Math.max(
-      2,
-      Math.min(
-        Math.ceil(anchors.length / rowCapacity),
-        Math.max(2, Math.floor(width / 145)),
-      ),
-    ),
-  );
+  const columns = Math.min(2, anchors.length);
   const rows = Math.ceil(anchors.length / columns);
   const cellHeight = height / rows;
   const cellWidth = width / columns;

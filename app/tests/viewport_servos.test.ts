@@ -1,19 +1,135 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { CircleGeometry, Group, Mesh, PerspectiveCamera, Quaternion, Vector3 } from "three";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CircleGeometry, Group, Mesh, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { defaults, validProfile } from "../shared/hardware";
+import { defaults, endpoint, validProfile } from "../shared/hardware";
 import { servoSpecs } from "../shared/servoSpecs";
-import { rest } from "../shared/model";
-import { applyPose, mountFor, limitFan, resetFrontView } from "../src/Viewport";
+import { groups, rest } from "../shared/model";
+import { calibrationJogger, jogControl } from "../src/servoCalibration";
+import ServoInspector from "../src/ServoInspector";
+import {
+  applyPose, defaultServoForHighlight, easeOutCubic, limitFan,
+  mountFor, resetFrontView,
+} from "../src/Viewport";
 import {
   applyServoIdEdit,
   layoutCallouts,
+  rebaseCalibrationDraft,
   safeJog,
   servoShaftDeltaRad,
 } from "../src/servoLayout";
+
+const state = {
+  port: "", confirmed: true, emergency: false, boardStatus: { boards: [true, true] as [boolean, boolean], bench: false },
+  angles: {}, pose: rest, wide: false, jawLinked: true, busy: false, wiringChanged: false,
+};
+
+test("the selected motor has individual capture and stepping, and locks an unhomed serial endpoint", () => {
+  const profile = defaults(), servo = profile.servos[0];
+  const render = (port = "") => renderToStaticMarkup(createElement(ServoInspector, {
+    profile, servo, applied: servo, appliedAddress: profile.addresses[servo.board],
+    busy: false, wide: true, linked: true, control: jogControl(servo, { ...state, port, wide: true }),
+    onJog() {}, onWide() {}, onLinked() {}, onSelect() {}, onChange() {},
+  }));
+  const html = render();
+  assert.ok(html.includes(servo.id));
+  for (const name of ["上一路", "下一路", "最小°", "默认位°", "最大°", "扩程 0°–180°", "当前目标",
+    "离线预览", "−1°", "+1°", "设为最小", "设为默认位", "设为最大", "已应用", "0x40"])
+    assert.ok(html.includes(name), name);
+  assert.doesNotMatch(html, /应用并保存|打开硬件校准页|shaft-spec|shaft-note|关闭电机配置/);
+  const unhomed = render("PTY");
+  assert.match(unhomed, /请先归位确认当前位置后再逐度扩程/);
+  assert.match(unhomed, /<output[^>]+>未知<\/output>/);
+  for (const name of ["−1°", "+1°", "设为最小", "设为默认位", "设为最大"])
+    assert.match(unhomed, new RegExp('<button [^>]*disabled[^>]*>' + name.replace("+", "\\+") + '</button>'), name);
+});
+
+test("both surfaces share confirmed endpoint, board, profile and one-degree expansion gates", async () => {
+  const profile = defaults(), servo = profile.servos.find(s => s.id === "gaze_lr")!;
+  const angles = { [endpoint(servo)]: 120 };
+  const connected = { ...state, port: "PTY", angles };
+  const commands: string[] = [];
+  const previews: Record<string, number>[] = [];
+  let time = 0;
+  let ack: (() => void) | undefined;
+  const jog = calibrationJogger(async lines => {
+    commands.push(...lines);
+    await new Promise<void>(resolve => { ack = resolve; });
+  }, values => previews.push(values), () => time);
+  const attempt = (options: Partial<typeof state>, target: number) =>
+    jog(profile, servo, target, jogControl(servo, { ...connected, ...options }));
+  for (const wide of [false, true]) {
+    for (const lock of [{ angles: {} }, { emergency: true }, { confirmed: false }, { wiringChanged: true },
+      { boardStatus: { boards: [true, false] as [boolean, boolean], bench: false } },
+      { boardStatus: { boards: [false, true] as [boolean, boolean], bench: true } }])
+      await attempt({ ...lock, wide }, 180);
+  }
+  assert.deepEqual(commands, []);
+  const first = attempt({ wide: true, boardStatus: { boards: [true, false], bench: true } }, 180);
+  time = 81;
+  await attempt({ wide: true }, 180); // Even a slow acknowledgement cannot allow a second step in flight.
+  ack!(); await first;
+  time += 79;
+  await attempt({ wide: true }, 180);
+  assert.equal(commands.length, 1);
+  time++;
+  const second = attempt({ angles: { [endpoint(servo)]: 121 }, wide: true }, 180);
+  ack!(); await second;
+  time += 79;
+  await attempt({ wide: true }, 0);
+  assert.deepEqual(commands, ["J,0,5,121", "J,0,5,122"]);
+  const safe = attempt({}, 180);
+  ack!(); await safe;
+  assert.equal(commands.at(-1), "J,0,5,120");
+  await attempt({ port: "", angles: {}, wide: true }, 179);
+  assert.deepEqual(previews, [{ "0:5": 179 }]);
+  const jaw = profile.servos.find(s => s.id === "JL")!;
+  const pair = jogControl(jaw, { ...state, wide: true });
+  assert.equal(pair.expanded, false);
+  await jog(profile, jaw, 180, pair);
+  assert.equal(Object.keys(previews.at(-1)!).length, 2);
+  const single = jogControl(jaw, { ...state, wide: true, jawLinked: false });
+  await jog(profile, jaw, 180, single);
+  assert.deepEqual(previews.at(-1), { [endpoint(jaw)]: 180 });
+});
+
+test("the highlighted mechanism picks its first servo in profile order, then falls back to a valid preference", () => {
+  const profile = defaults();
+  profile.servos.reverse();
+  for (const [node, group] of [
+    ["eye_R", "gaze"], ["lid_TL", "lids"], ["link_carrier_brow_L", "brows"],
+    ["jaw_group", "jaw"], ["lip_UR", "lips"], ["cheek_LL", "cheeks"], ["tongue", "tongue"],
+  ] as const) {
+    const first = profile.servos.find((s) => groups[group].some((dof) => dof === s.dof))!;
+    assert.equal(defaultServoForHighlight(profile, node, "lid_tl"), first.id);
+  }
+  assert.equal(defaultServoForHighlight(profile, "", "JL"), "JL");
+  assert.equal(defaultServoForHighlight(profile, "unknown", "missing"), profile.servos[0].id);
+  assert.equal(defaultServoForHighlight(profile, ""), profile.servos[0].id);
+  const lids = { ...profile, servos: profile.servos.filter((s) => s.dof.startsWith("lid_")) };
+  assert.equal(defaultServoForHighlight(lids, "jaw_group", "lid_bl"), "lid_bl");
+});
+
+test("the mode mix eases out and the center ray stays on target as the viewport width changes", () => {
+  assert.deepEqual([-1, 0, .5, 1, 2].map(easeOutCubic), [0, 0, .875, 1, 1]);
+  const camera = new PerspectiveCamera(32, 1, 0.02, 60);
+  const target = new Vector3(.2, -.1, 0);
+  camera.position.set(1, 2, 5);
+  camera.lookAt(target);
+  camera.updateMatrixWorld();
+  const ray = new Raycaster();
+  for (const width of [535, 532, 530, 720, 900]) {
+    camera.aspect = width / 540;
+    camera.updateProjectionMatrix();
+    assert.ok(Math.abs(target.clone().project(camera).x) < 1e-9);
+    ray.setFromCamera(new Vector2(0, 0), camera);
+    assert.ok(ray.ray.distanceToPoint(target) < 1e-9);
+  }
+});
 
 test("the startup camera and repeated front resets have the same position and target", () => {
   const camera = new PerspectiveCamera();
@@ -54,6 +170,7 @@ test("all 21 clustered shaft labels fit without overlap at desktop and compact s
     for (const [i, a] of boxes.entries()) {
       assert.ok(a.width > 0 && a.height > 0 && a.x >= 0 && a.y >= 0);
       assert.ok(a.x + a.width <= width && a.y + a.height <= height);
+      assert.ok(a.x === 0 || a.x + a.width === width, a.id + " should stay on a side margin");
       for (const b of boxes.slice(i + 1))
         assert.ok(
           a.x + a.width <= b.x ||
@@ -86,6 +203,29 @@ test("editing an occupied endpoint reports its owner and can swap across boards 
     }),
   );
   assert.deepEqual(p, before);
+});
+
+test("dock saves preserve independent table edits and imported order, and reject conflicting fields, channels and limits", () => {
+  const profile = defaults(), id = "gaze_lr";
+  const saved = applyServoIdEdit(profile, id, { min: 65 }).profile!;
+  const table = structuredClone(profile);
+  table.servos.reverse();
+  const gaze = table.servos.find(s => s.id === id)!;
+  gaze.max = 115;
+  const merged = rebaseCalibrationDraft(profile, table, saved);
+  const result = merged.servos.find(s => s.id === id)!;
+  assert.deepEqual(merged.servos.map(s => s.id), table.servos.map(s => s.id));
+  assert.deepEqual([result.min, result.max], [65, 115]);
+  assert.equal(gaze.min, 60);
+  gaze.min = 63;
+  assert.throws(() => rebaseCalibrationDraft(profile, table, saved), /冲突/);
+  gaze.min = 60;
+  gaze.mid = 64;
+  assert.throws(() => rebaseCalibrationDraft(profile, table, saved), /冲突/);
+  gaze.mid = 90;
+  table.servos.find(s => s.id === "gaze_ud")!.ch = 15;
+  const remapped = applyServoIdEdit(profile, id, { ch: 15 }).profile!;
+  assert.throws(() => rebaseCalibrationDraft(profile, table, remapped), /冲突/);
 });
 
 test("both the edited and displaced jaw servo stay on the linked board", () => {
@@ -175,6 +315,19 @@ test("real GLB face animates with a profile, including legacy assets without sha
     scene.getObjectByName("jaw_group")?.rotation.x,
     (36 * Math.PI) / 180,
   );
+});
+
+test("expanded physical angles turn the real CAD drive beyond the stops and releasing the preview restores it", async () => {
+  const profile = defaults(), servo = profile.servos.find(s => s.id === "gaze_lr")!;
+  const bytes = await readFile("public/models/robot_head.glb");
+  const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, "");
+  const eye = scene.getObjectByName("eye_R")!;
+  for (const degrees of [servo.max, 121, 130, 180]) {
+    applyPose(scene, rest, profile, { [endpoint(servo)]: degrees });
+    assert.ok(Math.abs(eye.rotation.y - (degrees - servo.mid) * Math.PI / 180) < 1e-9);
+  }
+  applyPose(scene, rest, profile);
+  assert.equal(Math.abs(eye.rotation.y), 0);
 });
 
 test("21 mounted shafts always rotate from neutral about their local unit axes", () => {

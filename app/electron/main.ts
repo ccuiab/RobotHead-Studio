@@ -16,8 +16,8 @@ import { pathToFileURL } from "node:url";
 import { fixture, exercise } from "./smoke";
 import { randomUUID } from "node:crypto";
 import { linkLegacyInstances, validateProject } from "../shared/model";
-import { addressCommand, commandedAngles, endpoint, loadProfileData, mappingChanged, profileWarning, validProfile } from "../shared/hardware";
-import { ProfileStore } from "./profileStore";
+import { addressCommand, loadProfileData, profileWarning, validProfile } from "../shared/hardware";
+import { ProfileStore, rememberHardwareProfile } from "./profileStore";
 import type { Action, AudioFile } from "../shared/bridge";
 
 const smoke = process.argv.includes("--studio-smoke");
@@ -73,8 +73,7 @@ function menu() {
     {
       label: "硬件",
       submenu: [
-        entry("串口与驱动板", "hardware"),
-        entry("电机校准", "calibrate"),
+        entry("硬件配置", "hardware"),
       ],
     },
     {
@@ -130,7 +129,7 @@ function confirmDiscard() {
       buttons: ["继续编辑", "放弃更改"],
       defaultId: 0,
       cancelId: 0,
-      message: "放弃尚未保存的工程或动作修改？",
+      message: "放弃尚未保存的工程、动作或硬件配置更改？",
     }) === 1
   );
 }
@@ -245,7 +244,7 @@ function handlers() {
     if (action === "load") return profiles.load();
     if (action === "import") {
       return updateProfile(async () => {
-        const p = await pick("接线档案", ["json"]);
+        const p = smokeFiles?.profile ?? await pick("接线档案", ["json"]);
         if (!p) return null;
         const result = await profiles.import(p);
         if (result.needsReview && serial.connected) {
@@ -255,26 +254,10 @@ function handlers() {
         return result;
       });
     }
-    const profile = validProfile(data);
-    if (action === "remember") {
-      return updateProfile(async () => {
-        const previous = profiles.applied;
-        const remap = serial.connected && (!previous || mappingChanged(previous, profile));
-        try {
-          if (remap) {
-            await serial.send(["STOP"]);
-            if (!previous || addressCommand(previous) !== addressCommand(profile))
-              await serial.send([addressCommand(profile)]);
-          }
-          return await profiles.remember(profile);
-        } catch (error) {
-          if (remap) await serial.disconnect();
-          throw error;
-        }
-      });
-    }
+    if (action === "remember") return updateProfile(() => rememberHardwareProfile(profiles, serial, data));
     if (action !== "export") throw Error("未知档案操作");
-    const p = (await dialog.showSaveDialog(win, {
+    const profile = validProfile(data);
+    const p = smokeFiles?.profile ?? (await dialog.showSaveDialog(win, {
       defaultPath: "hardware_profile.json",
       filters: [{ name: "接线档案", extensions: ["json"] }],
     })).filePath;
@@ -282,24 +265,16 @@ function handlers() {
     return p ? loadProfileData(profile) : null;
   });
   ipcMain.handle("ports", () => serial.ports());
-  ipcMain.handle("connect", async (_, device) => {
+  ipcMain.handle("connect", (_, device) => updateProfile(async () => {
     const data = await profiles.load();
     await serial.connect(device, addressCommand(profiles.applied ?? data.profile));
-  });
+  }));
   ipcMain.handle("disconnect", () => serial.disconnect());
-  ipcMain.handle("bench", (_, enabled) => serial.setBench(enabled === true));
+  ipcMain.handle("bench", (_, enabled) => updateProfile(() => serial.setBench(enabled === true)));
   ipcMain.handle("send", (_, lines: string[]) => {
-    if (!(lines.length === 1 && ["STOP", "PING"].includes(lines[0]))) {
-      const profile = confirmed();
-      if (lines[0]?.startsWith("ADDR,")) throw Error("请通过应用配置更改地址");
-      if (lines[0]?.startsWith("HOME")) {
-        const mask = Number(lines[0].split(",")[1] ?? 3);
-        const angles = commandedAngles(lines);
-        if (profile.servos.some(s => (mask & (1 << s.board)) && !(endpoint(s) in angles)))
-          throw Error("归位缺少已映射舵机");
-      }
-    }
-    return serial.send(lines);
+    if (lines.length === 1 && ["STOP", "PING"].includes(lines[0])) return serial.send(lines);
+    if (/^ADDR,/i.test(lines[0])) throw Error("请通过应用配置更改地址");
+    return serial.send(lines, confirmed());
   });
 }
 async function createWindow() {

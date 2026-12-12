@@ -1,40 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clearPlaybackTimers, frameThrottle, standalonePreview, startPlaybackTimers, type PlaybackTimers } from "../src/transport";
-import { compileClip, dofs, followLids, newProject, preset, rest, samePose } from "../shared/model";
-
-test("standalone preview starts at rest, holds the authored endpoint for 240 ms and eases back to rest", () => {
-  const target = followLids({ ...rest, jaw_open: 1, gaze_ud: 0 }, true);
-  for (const [clipMs, returnMs] of [[100, 260], [400, 400], [1200, 500]]) {
-    const clip = preset("张嘴低头", { jaw_open: 1, gaze_ud: 0 }, clipMs);
-    const { durationMs, poseAt } = standalonePreview(clip, true);
-    const returnStart = clipMs + 240;
-    assert.equal(durationMs, returnStart + returnMs);
-    assert.deepEqual(poseAt(0), rest);
-    assert.equal(poseAt(clipMs / 2).jaw_open, 0.5);
-    for (const ms of [clipMs, clipMs + 120, returnStart]) assert.deepEqual(poseAt(ms), target);
-    assert.equal(poseAt(returnStart + returnMs / 4).jaw_open, 0.84375);
-    assert.equal(poseAt(returnStart + returnMs / 2).jaw_open, 0.5);
-    assert.deepEqual(poseAt(durationMs), rest);
-    assert.deepEqual(poseAt(durationMs + 100), rest);
-    assert.deepEqual(compileClip(clip, rest, true)(durationMs), target);
-  }
-});
-
-test("blink, wink and all-rest previews finish at their original duration", () => {
-  const { clips } = newProject();
-  for (const name of ["双眼眨眼", "左眼 Wink", "全部归自然位"]) {
-    const clip = clips.find(c => c.name === name)!;
-    const { durationMs, poseAt } = standalonePreview(clip, true);
-    assert.equal(durationMs, clip.durationMs);
-    assert.deepEqual(poseAt(0), rest);
-    assert.deepEqual(poseAt(durationMs), rest);
-    if (name !== "全部归自然位") {
-      assert.equal(poseAt(110).lid_tl, 0);
-      assert.equal(poseAt(110).lid_tr, name === "左眼 Wink" ? 1 : 0);
-    }
-  }
-});
+import { clearPlaybackTimers, frameThrottle, startPlaybackTimers, type PlaybackTimers } from "../src/transport";
+import { compileClip, dofs, followLids, preset, rest, samePose } from "../shared/model";
 
 test("compileClip applies sparse deltas from an explicit base pose", () => {
   const c = preset("jaw", {jaw_open:.2}, 200);

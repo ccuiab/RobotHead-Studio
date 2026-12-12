@@ -10,6 +10,11 @@ export interface Servo {
   mid: number;
   max: number;
 }
+export const calibrationFields = [
+  ["min", "最小"],
+  ["mid", "默认位"],
+  ["max", "最大"],
+] as const;
 export interface Profile {
   version: 2;
   pwmUs: [500, 2500];
@@ -47,10 +52,14 @@ export function motionMask({ boards, bench }: BoardStatus, required = 3) {
   throw Error(boardWarning);
 }
 export const endpoint = (s: Servo) => s.board + ":" + s.ch;
+export const validAddress = (address: number) =>
+  Number.isInteger(address) && address >= 0x08 && address <= 0x77;
+export const validRoute = ({ board, ch }: Pick<Servo, "board" | "ch">) =>
+  (board === 0 || board === 1) && Number.isInteger(ch) && ch >= 0 && ch <= 15;
 export function mappingChanged(a: Profile, b: Profile) {
   return addressCommand(a) !== addressCommand(b) || a.servos.some(s => {
     const next = b.servos.find(t => t.id === s.id)!;
-    return endpoint(s) !== endpoint(next);
+    return endpoint(s) !== endpoint(next) || s.reverse !== next.reverse;
   });
 }
 export const servoName = (s: Servo) =>
@@ -76,7 +85,8 @@ function checkStructure(raw: unknown) {
     !p ||
     !Array.isArray(p.addresses) ||
     p.addresses.length !== 2 ||
-    !p.addresses.every((a) => num(a, 8, 119)) ||
+    !validAddress(p.addresses[0]) ||
+    !validAddress(p.addresses[1]) ||
     !Array.isArray(p.servos) ||
     p.servos.length !== 21 ||
     !factoryProfile.servos.every((t) =>
@@ -86,8 +96,7 @@ function checkStructure(raw: unknown) {
           s.id === t.id &&
           s.dof === t.dof &&
           dofs.includes(s.dof) &&
-          num(s.board, 0, 1) &&
-          num(s.ch, 0, 15) &&
+          validRoute(s) &&
           typeof s.reverse === "boolean" &&
           num(s.min, 0, 180) &&
           num(s.mid, 0, 180) &&
@@ -95,7 +104,7 @@ function checkStructure(raw: unknown) {
       ),
     )
   )
-    throw Error("接线档案无效，请检查地址、通道和角度（最小 < 中位 < 最大）。");
+    throw Error("接线档案无效，请检查地址、通道和角度（最小 < 默认位 < 最大）。");
   return p;
 }
 const isPair = (v: unknown, a: number, b: number) =>
@@ -107,7 +116,7 @@ export function validProfile(raw: unknown): Profile {
   if (p.addresses[0] === p.addresses[1]) throw Error("两块驱动板的 I²C 地址必须不同。");
   for (const s of p.servos)
     if (!(s.min < s.mid && s.mid < s.max))
-      throw Error(s.id + " 行程无效，请重新标定（最小 < 中位 < 最大）。");
+      throw Error(s.id + " 行程无效，请重新标定（最小 < 默认位 < 最大）。");
   const left = p.servos.find(s => s.id === "JL")!, right = p.servos.find(s => s.id === "JR")!;
   if (left.board !== right.board)
     throw Error("左右下颌 JL 和 JR 必须连接到同一块驱动板。");
