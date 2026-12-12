@@ -6,6 +6,10 @@ import {
   normalized,
   servoAngleClamped,
   servoName,
+  validCalibration,
+  defaultAngle,
+  naturalAnchor,
+  withCurveKnot,
   validProfile,
   type Profile,
   type Servo,
@@ -35,9 +39,27 @@ export function safeJog(profile: Profile, s: Servo, target: number, jawLinked = 
 }
 
 export type ServoPatch = Partial<
-  Pick<Servo, "board" | "ch" | "reverse" | "min" | "mid" | "max">
+  Pick<Servo, "board" | "ch" | "reverse" | "min" | "mid" | "home" | "max">
 >;
-const servoFields = ["board", "ch", "reverse", "min", "mid", "max"] as const;
+const servoFields = ["board", "ch", "reverse", "min", "home", "max"] as const;
+function fieldValue(s: Servo, key: typeof servoFields[number]) {
+  // At a natural stop the visible home is an alias, not a separate edit.
+  return key === "home" ? (naturalAnchor(s) === "home" ? defaultAngle(s) : undefined) : s[key];
+}
+
+// Preserve incomplete draft values until validProfile checks the final stops.
+export function patchServo(s: Servo, patch: ServoPatch): Servo {
+  const next = { ...s, ...patch };
+  if (patch.min === undefined && patch.home === undefined && patch.max === undefined &&
+      (patch.reverse === undefined || s.home === undefined)) return next;
+  const anchor = naturalAnchor(next);
+  if (anchor === "home") next.home = patch.home ?? defaultAngle(next);
+  else {
+    if (patch.home !== undefined && patch[anchor] === undefined) next[anchor] = patch.home;
+    next.home = next[anchor];
+  }
+  return withCurveKnot(next);
+}
 
 // Keep the table's order and pending fields when the dock saves against the applied profile.
 export function rebaseCalibrationDraft(applied: Profile, table: Profile, saved: Profile): Profile {
@@ -45,11 +67,13 @@ export function rebaseCalibrationDraft(applied: Profile, table: Profile, saved: 
   const merged = table.servos.map(row => {
     const before = applied.servos.find(s => s.id === row.id)!;
     const after = saved.servos.find(s => s.id === row.id)!;
-    const pending = servoFields.filter(k => row[k] !== before[k]);
-    if (pending.some(k => after[k] !== before[k] && after[k] !== row[k])) throw Error(conflict);
-    const next = { ...after, ...Object.fromEntries(pending.map(k => [k, row[k]])) };
-    const limitsChanged = after.min !== before.min || after.mid !== before.mid || after.max !== before.max;
-    if (limitsChanged && !(next.min < next.mid && next.mid < next.max)) throw Error(conflict);
+    const pending = servoFields.filter(k => fieldValue(row, k) !== fieldValue(before, k));
+    if (pending.some(k => fieldValue(after, k) !== fieldValue(before, k) &&
+        fieldValue(after, k) !== fieldValue(row, k))) throw Error(conflict);
+    const next = patchServo(after, Object.fromEntries(pending.map(k => [k, fieldValue(row, k)])));
+    const limitsChanged = after.min !== before.min || after.mid !== before.mid || after.max !== before.max ||
+      defaultAngle(after) !== defaultAngle(before);
+    if (limitsChanged && !validCalibration(next)) throw Error(conflict);
     return next;
   });
   for (const [i, row] of merged.entries()) {
@@ -70,7 +94,7 @@ export function applyServoIdEdit(
 ): Edit {
   const previous = profile.servos.find((s) => s.id === servoId);
   if (!previous) return { error: "找不到此舵机" };
-  const edited = { ...previous, ...patch };
+  const edited = patchServo(previous, patch);
   const conflict = profile.servos.find(
     (s) => s.id !== servoId && s.board === edited.board && s.ch === edited.ch,
   );

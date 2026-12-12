@@ -1,10 +1,21 @@
 import { ReadlineParser, SerialPort } from "serialport";
+import { randomInt } from "node:crypto";
 import {
-  boardWarning, commandedAngles, endpoint, motionMask, onlineMask, validAddress,
+  addressCommand, boardWarning, commandedAngles, defaultHomeSequence, endpoint, motionMask, onlineMask, validAddress, validProfile,
   type Boards, type BoardStatus, type Profile,
 } from "../shared/hardware";
+import type { CalibrationRequest, CalibrationStatus } from "../shared/bridge";
 
-const pong = /^PONG,B0:([01]),B1:([01]),STOP:([01]),PWM:500-2500$/;
+const pong = /^PONG,B0:([01]),B1:([01]),STOP:([01]),PWM:500-2500(?:,CAL:([12]))?$/;
+const updateFirmware = "单路定位需要更新联机固件";
+// Never reuse a renderer grant after a STOP, a reconnect or an accepted step.
+let nextRevision = 0;
+let serialNumber = randomInt(1, 0x80000000);
+function numbered(line: string) {
+  const current = serialNumber;
+  serialNumber = current === 0x7fffffff ? 1 : current + 1;
+  return line + "," + current;
+}
 const firmwareWarning = "Nano 固件的 PWM 协议不匹配。请重新导出并烧录新的 500–2500 µs 实时联机固件。";
 const frame = /^[FH],[01]:\d{1,2}=\d{1,3}(,\d{1,2}=\d{1,3})*$/;
 const jog = /^J,[01],\d{1,2},\d{1,3}$/;
@@ -21,7 +32,7 @@ const acknowledgements: Record<string, string> = {
   STOP: "OK:STOP",
   ADDR: "OK:ADDR",
 };
-type Kind = "frame" | "jog" | "home" | "stop" | "address" | "control";
+type Kind = "frame" | "jog" | "home" | "stop" | "address" | "control" | "calibrate";
 
 function validMotionLine(line: string) {
   if (jog.test(line)) {
@@ -93,6 +104,8 @@ function completion() {
 type Job = {
   kind: Kind;
   lines: string[];
+  onPong?: (boards: Boards) => void;
+  calibration?: CalibrationRequest;
   done: ReturnType<typeof completion>;
   cancelled?: Error;
 };
@@ -103,12 +116,21 @@ export class SerialManager {
   private active?: Job;
   private nextJogAt = 0;
   private jogTimer?: ReturnType<typeof setTimeout>;
-  private reply?: { expected: string[]; done: ReturnType<typeof completion> };
+  private reply?: { expected: string[]; acknowledge: () => void; abort: (reason: Error) => void };
   private closed = false;
   private emergency = true;
   identified = false;
   incompatible = false;
   private status: BoardStatus = { boards: [false, false], bench: false };
+  private addresses?: string;
+  private rebooted = false;
+  private supportsCalibration = false;
+  private nanoLocked = false;
+  private halted = false;
+  private stopping = false;
+  private transportFault = false;
+  private needsCheck = false;
+  private calibration: CalibrationStatus = { mode: "locked", revision: ++nextRevision, angles: {} };
 
   constructor(
     private write: (data: string) => Promise<void>,
@@ -116,11 +138,30 @@ export class SerialManager {
     private lockChanged: (locked: boolean) => void,
     private boardsChanged: (status: BoardStatus) => void = () => {},
     private commanded: (angles: Record<string, number>) => void = () => {},
+    private calibrationChanged: (status: CalibrationStatus) => void = () => {},
   ) {}
+
+  private calibrationMode(): CalibrationStatus["mode"] {
+    if (this.stopping) return "stopping";
+    if (this.transportFault) return "fault";
+    if (this.rebooted) return "reconnect";
+    if (!this.emergency || !this.identified || this.incompatible || !this.addresses ||
+        this.status.bench || onlineMask(this.status.boards) !== 3) return "locked";
+    if (this.halted) return "stopped";
+    if (!this.supportsCalibration) return "unsupported";
+    if (this.needsCheck || !this.nanoLocked) return "check";
+    return "ready";
+  }
+
+  private publishCalibration(angles: Record<string, number> = {}) {
+    this.calibration = { mode: this.calibrationMode(), revision: ++nextRevision, angles };
+    this.calibrationChanged(this.calibration);
+  }
 
   private lock(value: boolean) {
     if (this.closed) return;
     this.emergency = value;
+    this.publishCalibration();
     this.lockChanged(value);
   }
 
@@ -144,23 +185,54 @@ export class SerialManager {
   receive(line: string) {
     if (this.closed) return;
     if (!line.startsWith("OK:F,")) this.log("← " + line);
+    if (line === "BOOT") {
+      // Reset also restores the Nano's factory I²C addresses. A new PONG by
+      // itself cannot confirm the routes used before the restart.
+      this.rebooted ||= !!this.addresses || this.active?.kind === "address";
+      this.addresses = undefined;
+      this.identified = this.supportsCalibration = this.nanoLocked = false;
+      this.lock(true);
+      this.updateBoards([false, false]);
+      if (this.rebooted) this.cancelPending(Error("Nano 已重启，请重新连接串口"));
+      return;
+    }
     const match = pong.exec(line);
     if (match) {
       this.identified = true;
       const boards: Boards = [match[1] === "1", match[2] === "1"];
-      if (match[3] === "1" || onlineMask(boards) !== onlineMask(this.status.boards))
+      const changed = this.supportsCalibration !== (match[4] === "2") ||
+        onlineMask(boards) !== onlineMask(this.status.boards);
+      this.supportsCalibration = match[4] === "2";
+      this.nanoLocked = match[3] === "1";
+      // A healthy CAL session deliberately reports STOP:1 on every PING.
+      const unexpected = this.nanoLocked ? !this.emergency || this.active?.kind === "home"
+        : this.emergency;
+      if (unexpected || changed) {
         this.interruptMotion(Error("Nano 已锁定或驱动板状态已改变，请重新归位"));
+        this.lock(true);
+      }
       this.updateBoards(boards);
-      if (match[3] === "1") this.lock(true);
     } else if (line.startsWith("PONG")) {
       this.identified = false;
       this.incompatible = true;
       this.interruptMotion(Error(firmwareWarning));
       this.lock(true);
-      this.reply?.done.reject(Error(firmwareWarning));
+      this.reply?.abort(Error(firmwareWarning));
       return;
-    } else if (line.startsWith("ERR:") || line === "OK:STOP") {
+    } else if (line.startsWith("ERR:") || /^OK:STOP(?:,[1-9]\d*)?$/.test(line)) {
+      const stopped = line.startsWith("OK:STOP");
+      if (stopped && this.active?.kind === "stop") {
+        if (this.reply?.expected[0] !== line) return;
+        // An old, unnumbered ACK is ambiguous after a failed exchange.
+        if (line === "OK:STOP" && (this.transportFault || this.rebooted)) {
+          this.reply.abort(Error("无法确认本次急停，请重新连接串口"));
+          return;
+        }
+      }
       this.interruptMotion(Error(line));
+      this.nanoLocked = stopped;
+      this.needsCheck = !this.nanoLocked;
+      if (this.nanoLocked && this.active?.kind !== "stop") this.halted = true;
       this.lock(true);
       const failure = /^ERR:I2C,B([01])$/.exec(line);
       if (failure) {
@@ -176,27 +248,41 @@ export class SerialManager {
     const acknowledged = expected === "PONG:LOCKED" ? match?.[3] === "1"
       : expected === "PONG" ? !!match : line === expected;
     if (acknowledged) {
+      if (expected === "PONG" && match)
+        this.active?.onPong?.([match[1] === "1", match[2] === "1"]);
       reply.expected.shift();
-      if (!reply.expected.length) reply.done.resolve();
-    } else if (line.startsWith("ERR:") && reply.expected[0] !== "OK:STOP")
-      reply.done.reject(Error(line));
+      if (!reply.expected.length) reply.acknowledge();
+    } else if (line.startsWith("OK:CAL") && this.active?.kind === "calibrate") {
+      this.interruptMotion(Error("单路定位回执不符，请重新检查"));
+    } else if (line.startsWith("ERR:") && this.active?.kind !== "stop")
+      reply.abort(Error(line));
+  }
+
+  private cancelPending(reason: Error) {
+    for (const pending of this.queue.splice(0)) pending.done.reject(reason);
+    if (this.active) {
+      this.active.cancelled = reason;
+      this.reply?.abort(reason);
+    }
   }
 
   private interruptMotion(reason: Error) {
-    if (this.active && ["home", "jog", "frame"].includes(this.active.kind)) {
+    if (this.active && ["home", "jog", "frame", "calibrate"].includes(this.active.kind)) {
       this.active.cancelled ??= reason;
-      this.reply?.done.reject(reason);
+      this.reply?.abort(reason);
     }
   }
 
   private hasBarrier() {
     return [this.active, ...this.queue].some(
-      (j) => j?.kind === "home" || j?.kind === "stop" || j?.kind === "address",
+      (j) => j?.kind === "home" || j?.kind === "stop" || j?.kind === "address" || j?.kind === "calibrate",
     );
   }
 
   private checkMotion(kind: Kind, lines: string[]) {
+    if (this.transportFault) throw Error("串口异常，运动已锁定，请重新连接");
     if (!this.identified || this.incompatible) throw Error(firmwareWarning);
+    if (this.rebooted) throw Error("Nano 已重启，请重新连接串口");
     const mask = motionMask(this.status);
     if (kind === "home") {
       const boards = lines.slice(1, -1).map(l => 1 << Number(l[2]));
@@ -205,11 +291,76 @@ export class SerialManager {
         throw Error("归位板卡掩码与当前模式不符。" + boardWarning);
     } else {
       if (lines.some(line => !(mask & (1 << Number(line[2]))))) throw Error(boardWarning);
-      if (this.emergency) throw Error("已锁定，请检查机构后点击「回自然姿态」");
+      if (this.emergency) throw Error("已锁定，请检查机构后点击「回默认位」");
     }
   }
 
-  async send(lines: string[], profile?: Profile) {
+  async ping(): Promise<Boards> {
+    // A fresh response belongs to this queued request, even if the board
+    // status is unchanged and no boardsChanged event is emitted.
+    if (this.hasBarrier()) throw Error("请等待当前串口操作完成");
+    let result: Boards | undefined;
+    await this.send(["PING"], undefined, boards => { result = boards; });
+    if (this.closed || !result) throw Error("串口已断开");
+    if (!this.hasBarrier() && this.nanoLocked && onlineMask(result) === 3 && (this.halted || this.needsCheck)) {
+      this.halted = this.needsCheck = false;
+      this.publishCalibration();
+    }
+    return result;
+  }
+
+  stop() {
+    this.halted = true;
+    return this.send(["STOP"]);
+  }
+
+  private requireCurrentProfile(revision: number, profile: Profile) {
+    if (this.closed) throw Error("串口已断开");
+    if (this.transportFault) throw Error("串口异常，运动已锁定，请重新连接");
+    if (this.rebooted || !this.addresses || this.addresses !== addressCommand(validProfile(profile)))
+      throw Error("请重新连接串口并确认驱动板地址");
+    if (revision !== this.calibration.revision) throw Error("本次操作已过期，请重新确认");
+    if (this.active || this.queue.length) throw Error("请等待当前串口操作完成");
+    if (this.status.bench || onlineMask(this.status.boards) !== 3) throw Error(boardWarning);
+  }
+
+  async home(revision: number, profile: Profile) {
+    this.requireCurrentProfile(revision, profile);
+    await this.send(defaultHomeSequence(profile, this.status), profile);
+  }
+
+  async calibrate(request: CalibrationRequest, profile: Profile) {
+    this.requireCurrentProfile(request?.revision, profile);
+    if (!this.supportsCalibration) throw Error(updateFirmware);
+    if (this.calibrationMode() !== "ready" || this.calibration.mode !== "ready")
+      throw Error("单路定位已锁定，请重新检查");
+    const servo = profile.servos.find(s => s.id === request.id);
+    if (!servo || request.board !== servo.board || request.ch !== servo.ch ||
+        request.reverse !== servo.reverse || request.address !== profile.addresses[servo.board])
+      throw Error("请先应用接线改动");
+    const { start, singleJaw, expanded, degrees } = request;
+    if (typeof start !== "boolean" || typeof singleJaw !== "boolean" || typeof expanded !== "boolean")
+      throw Error("单路定位参数无效");
+    if (servo.dof === "jaw_open" && !singleJaw) throw Error("请先解除下颌机械联接，再选择单独调试");
+    const within = (n: number) => Number.isInteger(n) && n >= (expanded ? 0 : servo.min) &&
+      n <= (expanded ? 180 : servo.max);
+    if (!within(degrees)) throw Error("目标超出已应用的舵机行程");
+    const previous = this.calibration.angles[endpoint(servo)];
+    if (start ? previous !== undefined : !within(previous) || Math.abs(previous - degrees) !== 1)
+      throw Error("请先确认本路初始角度，再逐度点动");
+    if (performance.now() < this.nextJogAt) throw Error("请稍候再点动");
+    const target = ["CAL", servo.board, servo.ch, degrees].join(",");
+    const job: Job = { kind: "calibrate", calibration: { ...request }, done: completion(),
+      lines: start ? [numbered("CALBEGIN"), numbered(target)] : [numbered(target)] };
+    // Never queue a step behind another movement or retry an absolute target.
+    this.queue.push(job);
+    void this.pump();
+    await job.done.promise;
+    // Keep the UI busy during the debounce interval, without delaying STOP.
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, Math.ceil(this.nextJogAt - performance.now()))));
+  }
+
+  async send(lines: string[], profile?: Profile, onPong?: Job["onPong"]) {
     if (this.closed) throw Error("串口已断开");
     const kind = commandKind(lines);
     if (this.incompatible && kind !== "stop") throw Error(firmwareWarning);
@@ -217,7 +368,7 @@ export class SerialManager {
     if (kind === "home" || kind === "frame" || kind === "jog") this.checkMotion(kind, lines);
     if (kind === "frame" || kind === "jog") {
       if (this.hasBarrier())
-        throw Error("已锁定，请先回自然姿态");
+        throw Error("已锁定，请先回默认位");
       const i = this.queue.findIndex((j) => j.kind === kind);
       if (i >= 0) {
         const [latest] = this.queue.splice(i, 1);
@@ -228,18 +379,19 @@ export class SerialManager {
       }
     }
     if (kind === "stop") {
+      if (this.active?.kind === "stop") return this.active.done.promise;
+      if (this.supportsCalibration && this.identified && !this.incompatible) lines = [numbered("STOP")];
       const reason = Error("急停已取消待发指令");
+      this.stopping = true;
+      this.nanoLocked = false;
       this.lock(true);
-      for (const pending of this.queue.splice(0)) pending.done.reject(reason);
-      if (this.active && this.active.kind !== "stop") {
-        this.active.cancelled = reason;
-        this.reply?.done.reject(reason);
-      }
+      this.cancelPending(reason);
     } else if (kind === "address") {
       if (!this.identified) throw Error(firmwareWarning);
       if (!this.emergency || this.hasBarrier() ||
           [this.active, ...this.queue].some(job => job?.kind === "frame" || job?.kind === "jog"))
         throw Error("请先完成急停，再更改驱动板地址");
+      this.addresses = undefined;
       this.lock(true);
       if (this.status.bench) {
         this.status = { ...this.status, bench: false };
@@ -247,6 +399,7 @@ export class SerialManager {
       }
     } else if (kind === "home") {
       if (this.hasBarrier()) throw Error("请等待当前急停或归位完成");
+      this.nanoLocked = false;
       this.lock(true);
       this.queue = this.queue.filter((job) => {
         if (job.kind !== "frame" && job.kind !== "jog") return true;
@@ -254,7 +407,7 @@ export class SerialManager {
         return false;
       });
     }
-    const job: Job = { kind, lines, done: completion() };
+    const job: Job = { kind, lines, onPong, done: completion() };
     this.queue.push(job);
     void this.pump();
     return job.done.promise;
@@ -281,9 +434,28 @@ export class SerialManager {
           for (const line of job.lines) {
             if (job.cancelled) throw job.cancelled;
             if (job.kind === "home") this.checkMotion("home", job.lines);
+            if (job.calibration && (job.calibration.revision !== this.calibration.revision ||
+                this.calibrationMode() !== "ready")) throw Error("单路定位会话已失效");
             await this.exchange([line]);
           }
-          if (job.kind === "home" && !job.cancelled) this.lock(false);
+          if (job.cancelled) throw job.cancelled;
+          if (job.kind === "stop") {
+            this.stopping = this.needsCheck = false;
+            this.publishCalibration();
+          } else if (job.kind === "home") {
+            this.halted = this.needsCheck = this.nanoLocked = false;
+            this.lock(false);
+          } else if (job.kind === "address") {
+            this.addresses = "ADDR," + job.lines[0].slice(5).toLowerCase();
+            this.rebooted = this.needsCheck = false;
+            this.publishCalibration();
+          } else if (job.calibration) {
+            const { board, ch, degrees, expanded, revision } = job.calibration;
+            if (revision !== this.calibration.revision || this.calibrationMode() !== "ready")
+              throw Error("单路定位会话已失效");
+            this.nextJogAt = performance.now() + (expanded ? 80 : 40);
+            this.publishCalibration({ ...this.calibration.angles, [board + ":" + ch]: degrees });
+          }
         }
         if (job.cancelled) throw job.cancelled;
         if (job.kind === "jog" || job.kind === "frame" || job.kind === "home")
@@ -291,6 +463,11 @@ export class SerialManager {
         job.done.resolve();
       } catch (error) {
         const message = error instanceof Error ? error : Error(String(error));
+        if (job.kind === "stop") {
+          this.stopping = false;
+          this.transportFault = true;
+        }
+        this.needsCheck = true;
         this.lock(true);
         this.log(message.message);
         job.done.reject(message);
@@ -308,20 +485,25 @@ export class SerialManager {
   private async exchange(lines: string[], logged = true) {
     const expected = lines.flatMap(line => {
       const command = line.split(",", 1)[0];
+      if (command === "CAL" || command === "CALBEGIN" || command === "STOP") return ["OK:" + line];
       if (command === "ADDR") return ["PONG:LOCKED", acknowledgements.ADDR];
       return ["H", "J", "F"].includes(command) ? "OK:" + command + ",B" + line[2] : acknowledgements[command];
     });
-    const done = completion();
-    this.reply = { expected, done };
-    // ACK (or STOP cancellation) may arrive before the OS drain callback.
-    void done.promise.catch(() => {});
-    const timer = setTimeout(
-      () => done.reject(Error("等待 Nano 回复超时 · " + lines[0])),
-      1000,
-    );
+    const response = completion(), cancelled = completion();
+    this.reply = { expected, acknowledge: response.resolve, abort: cancelled.reject };
+    // Bound both OS write/drain and the ACK. STOP must be able to interrupt
+    // even after ACK if a native write callback has not returned.
+    let drained = false;
+    const timer = setTimeout(() => {
+      if (!drained) this.transportFault = true;
+      cancelled.reject(Error((drained ? "等待 Nano 回复超时" : "串口写入超时") + " · " + lines[0]));
+    }, 1000);
     try {
-      await this.transmit(lines, logged);
-      await done.promise;
+      const writing = this.transmit(lines, logged).then(() => { drained = true; }, error => {
+        if (this.reply?.abort === cancelled.reject) this.transportFault = true;
+        throw error;
+      });
+      await Promise.race([Promise.all([writing, response.promise]), cancelled.promise]);
     } finally {
       clearTimeout(timer);
       this.reply = undefined;
@@ -330,6 +512,8 @@ export class SerialManager {
 
   close() {
     if (this.closed) return;
+    this.stopping = false;
+    this.addresses = undefined;
     this.lock(true);
     this.status = { boards: [false, false], bench: false };
     this.boardsChanged(this.status);
@@ -341,7 +525,7 @@ export class SerialManager {
       this.active.cancelled = error;
       this.active.done.reject(error);
     }
-    this.reply?.done.reject(error);
+    this.reply?.abort(error);
   }
 }
 
@@ -374,6 +558,7 @@ export class SerialConnection {
       (locked) => this.emit("emergency", locked ? "locked" : "ready"),
       (status) => this.emit("boards", status),
       (angles) => this.emit("commanded", angles),
+      (status) => this.emit("calibration", status),
     );
     this.session = { port, manager };
     this.connecting = true;
@@ -422,6 +607,31 @@ export class SerialConnection {
   }
 
   get connected() { return !!this.session?.port.isOpen; }
+
+  async stop() {
+    const active = this.session;
+    if (!active?.port.isOpen) throw Error("请先连接串口");
+    await active.manager.stop();
+    if (active !== this.session || !active.port.isOpen) throw Error("串口已断开");
+  }
+
+  async home(revision: number, profile: Profile) {
+    if (!this.session?.port.isOpen || this.connecting) throw Error("请先连接串口");
+    await this.session.manager.home(revision, profile);
+  }
+
+  async calibrate(request: CalibrationRequest, profile: Profile) {
+    if (!this.session?.port.isOpen || this.connecting) throw Error("请先连接串口");
+    await this.session.manager.calibrate(request, profile);
+  }
+
+  async ping() {
+    const active = this.session;
+    if (!active?.port.isOpen || this.connecting) throw Error("请先连接串口");
+    const boards = await active.manager.ping();
+    if (active !== this.session || !active.port.isOpen) throw Error("串口已断开");
+    return boards;
+  }
 
   async send(lines: string[], profile?: Profile) {
     if (!this.session?.port.isOpen || (this.connecting && lines[0] !== "STOP"))

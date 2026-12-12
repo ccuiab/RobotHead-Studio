@@ -155,9 +155,9 @@ export function applyPose(root: T.Object3D, p: Pose, profile?: Profile, angles?:
     if (!shaft) continue;
     const base = (shaft.userData.baseQuat ??= shaft.quaternion.clone());
     const axis = (shaft.userData.unitAxis ??= unitAxis(shaft));
-    const degrees = angles?.[endpoint(s)] ?? angle(s, p[s.dof]);
+    const degrees = angles?.[endpoint(s)];
     shaft.quaternion
-      .setFromAxisAngle(axis, shaftRotationAtAngle(s, degrees))
+      .setFromAxisAngle(axis, degrees === undefined ? servoShaftDeltaRad(s, p[s.dof]) : shaftRotationAtAngle(s, degrees))
       .premultiply(base);
   }
 }
@@ -345,6 +345,7 @@ function disposeTree(
 
 interface Props {
   pose: Pose;
+  playbackPose?: { current: Pose | null };
   profile: Profile;
   hardwareOpen: boolean;
   selectedServoId: string;
@@ -653,7 +654,7 @@ export default function Viewport(props: Props) {
         const hit = hitAt(e);
         if (!hit) return;
         const session = beginPartDrag({
-          root, camera, width, height, pose: state.pose, profile: state.profile,
+          root, camera, width, height, pose: state.playbackPose?.current ?? state.pose, profile: state.profile,
           hitObject: hit.object, hitWorldPoint: hit.point, activeGroup: state.dragGroup,
           clientX: e.clientX, clientY: e.clientY,
         });
@@ -743,7 +744,7 @@ export default function Viewport(props: Props) {
           const output = tags.current.get(id)?.lastElementChild;
           const route = routingDraft?.servos.find(s => s.id === id);
           // Never attribute an old physical channel's acknowledgement to its new assignment.
-          const changed = route && (endpoint(route) !== endpoint(servo) ||
+          const changed = route && (endpoint(route) !== endpoint(servo) || route.reverse !== servo.reverse ||
             routingDraft!.addresses[route.board] !== profile.addresses[servo.board]);
           const a = connected
             ? changed ? undefined : angles?.[endpoint(servo)]
@@ -797,6 +798,7 @@ export default function Viewport(props: Props) {
             mixFrom = inspectorMix;
             mixStarted = now;
             lastIds = state.idsVisible;
+            resizePending = true;
           }
           if (resizePending) {
             // Resize the drawing buffer and paint it in the same frame as the camera update.
@@ -810,7 +812,7 @@ export default function Viewport(props: Props) {
           }
           const mixChanged = inspectorMix !== targetMix;
           if (mixChanged) {
-            const t = reducedMotion.matches ? 1 : (now - mixStarted) / 260;
+            const t = reducedMotion.matches ? 1 : (now - mixStarted) / 190;
             const mix = T.MathUtils.lerp(mixFrom, targetMix, easeOutCubic(t));
             if ((mix > 0) !== (inspectorMix > 0)) {
               setFadingIds(mix > 0);
@@ -824,9 +826,10 @@ export default function Viewport(props: Props) {
           if (controls.enabled && controls.update()) dirtyFrames = 2;
           camera.updateMatrixWorld();
           if (root) {
-            const poseChanged = !samePose(state.pose, lastPose) || state.angles !== lastAngles;
+            const pose = state.playbackPose?.current ?? state.pose;
+            const poseChanged = !samePose(pose, lastPose) || state.angles !== lastAngles;
             if (poseChanged || state.profile !== lastProfile) {
-              applyPose(root, state.pose, state.profile, state.angles);
+              applyPose(root, pose, state.profile, state.angles);
               dirtyFrames = 2;
             }
             if (state.dragGroup !== lastDragGroup) {
@@ -872,8 +875,9 @@ export default function Viewport(props: Props) {
                 state.overLimitServoIds !== lastOverLimit)
             ) {
               dirtyFrames = 2;
-              const degrees = state.angles?.[endpoint(servo)] ?? angle(servo, state.pose[servo.dof]);
-              fan.needle.rotation.z = shaftRotationAtAngle(servo, degrees);
+              const degrees = state.angles?.[endpoint(servo)];
+              fan.needle.rotation.z = degrees === undefined ? servoShaftDeltaRad(servo, pose[servo.dof])
+                : shaftRotationAtAngle(servo, degrees);
               const color = state.overLimitServoIds?.includes(servo.id)
                 ? 0xef6f6c
                 : 0x8dfff4;
@@ -914,7 +918,7 @@ export default function Viewport(props: Props) {
             lastRoutingDraft = state.routingDraft;
             if ((state.idsVisible || inspectorMix > 0.001) && dirtyFrames > 0)
               projectCallouts();
-            lastPose = state.pose;
+            lastPose = pose;
             lastAngles = state.angles;
             lastProfile = state.profile;
             lastGroup = state.activeGroup;

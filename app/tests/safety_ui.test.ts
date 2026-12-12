@@ -14,17 +14,18 @@ const noop = () => {};
 const props = {
   profile: defaults(), pose: rest, profileStatus: "ready" as const, review:null, onReview:noop,
   boardStatus: { boards: [true, false] as [boolean, boolean], bench: false },
+  calibration: { mode: "locked" as const, revision: 0, angles: {} },
   open:true, focusServoId:"gaze_lr", onSelectServo:noop, onEditState:noop,
   angles:{}, emergency:true, port:"test", logs:[],
-  close:noop, save:async () => {}, notify:noop, onPreview:noop,
+  save:async () => {}, notify:noop, onPreview:noop,
 };
 test("one workspace exposes the connection, wiring, calibration and file actions with missing-board interlocks", () => {
   const html = renderToStaticMarkup(createElement(Hardware, props));
   assert.doesNotMatch(html, /class="scrim"|aria-modal="true"|drawer-tabs|role="tab"/);
   assert.match(html, /关闭舵机 V\+ 电源.*0x41/);
-  assert.match(html, /<button disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*回自然姿态/);
+  assert.match(html, /<button disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*回默认位/);
   for (const label of ["USB 串口", "驱动板地址", "板 0 地址", "板 1 地址", "实体控制",
-    "单板调试", "串口日志", "导入接线档案", "导出当前草稿", "应用配置", "实体点动锁定"])
+    "串口日志", "导入接线档案", "导出当前草稿", "应用配置", "实体点动锁定"])
     assert.ok(html.includes(label), label);
   assert.equal((html.match(/data-servo-id=/g) ?? []).length, 21);
   assert.equal((html.match(/>设为默认位</g) ?? []).length, 1);
@@ -35,7 +36,7 @@ test("one workspace exposes the connection, wiring, calibration and file actions
 test("hardware distinguishes simulated targets and connected acknowledgements, and never displays a measured angle", () => {
   const offline = renderToStaticMarkup(createElement(Hardware, { ...props, port: "" }));
   assert.match(offline, /离线预览/);
-  assert.match(offline, /无位置反馈/);
+  assert.doesNotMatch(offline, /无位置反馈|单板调试|hw-close|上一路|下一路/);
   assert.doesNotMatch(offline, /已确认指令|实测/);
   const ready = renderToStaticMarkup(createElement(Hardware, {
     ...props, emergency: false, angles: { "0:5": 114 },

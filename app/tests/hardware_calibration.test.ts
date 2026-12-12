@@ -8,7 +8,7 @@ import { ProfileStore, rememberHardwareProfile } from "../electron/profileStore"
 import { parseAddress, swapRoute } from "../src/hardwareDraft";
 import { calibrationJogger, jogControl } from "../src/servoCalibration";
 import {
-  defaults, endpoint, homeSequence, mappingChanged, validProfile,
+  commandedAngles, defaultAngle, defaultHomeSequence, defaults, endpoint, homeSequence, mappingChanged, validProfile,
   type BoardStatus, type Profile,
 } from "../shared/hardware";
 import { rest } from "../shared/model";
@@ -132,10 +132,10 @@ test("applying a draft routes motion to the saved board and channel only after H
   await assert.rejects(f.manager.send(["F,1:15=129"], draft), /超出/);
   f.writes.length = 0;
   const calibration = structuredClone(draft);
-  calibration.servos[0].mid = calibration.servos[0].min;
-  await assert.rejects(rememberHardwareProfile(profiles, serial, calibration), /最小 < 默认位 < 最大/);
+  calibration.servos[0].home = calibration.servos[0].min - 1;
+  await assert.rejects(rememberHardwareProfile(profiles, serial, calibration), /最大 = 默认位/);
   assert.equal(profiles.requireConfirmed(), draft);
-  calibration.servos[0].mid = 109;
+  Object.assign(calibration.servos[0], { home: 109, max: 109, mid: 101 });
   await rememberHardwareProfile(profiles, serial, calibration);
   assert.equal(profiles.requireConfirmed(), calibration);
   assert.deepEqual(f.writes, []);
@@ -187,4 +187,42 @@ test("failed routing or persistence keeps the previous profile and closes the st
   const p = defaults(), reversed = defaults();
   reversed.servos[0].reverse = !reversed.servos[0].reverse;
   assert.ok(mappingChanged(p, reversed));
+});
+
+test("manual ping resolves each request from its own reply, even for unchanged boards", async () => {
+  const changes: BoardStatus[] = [];
+  const manager = new SerialManager(async () => {}, () => {}, () => {}, value => changes.push(value));
+  manager.receive(status([1, 1], true));
+  for (const [left, right] of [[1, 0], [1, 1], [1, 1]]) {
+    const current = manager.ping();
+    manager.receive(status([left, right], true));
+    assert.deepEqual(await current, [Boolean(left), Boolean(right)]);
+  }
+  assert.equal(changes.length, 3);
+  const pending = manager.ping();
+  manager.close();
+  await assert.rejects(pending, /断开/);
+  await assert.rejects(manager.ping(), /断开/);
+});
+
+test("a missing PONG cannot re-use an earlier success", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const manager = new SerialManager(async () => {}, () => {}, () => {});
+  manager.receive(status([1, 1], true));
+  const pending = manager.ping();
+  t.mock.timers.tick(1001);
+  await assert.rejects(pending, /超时/);
+  manager.close();
+});
+
+test("hardware home sends exactly each stored default, even when reversed or off-centre, with both boards required", () => {
+  const profile = defaults();
+  for (const servo of profile.servos) servo.mid = servo.reverse ? servo.max - 2 : servo.min + 3;
+  const lines = defaultHomeSequence(validProfile(profile), online);
+  assert.equal(lines[0], "HOME,3");
+  assert.equal(lines.at(-1), "RESUME");
+  assert.deepEqual(commandedAngles(lines), Object.fromEntries(profile.servos.map(s => [endpoint(s), defaultAngle(s)])));
+  assert.deepEqual(lines, homeSequence(profile, rest, online));
+  assert.throws(() => defaultHomeSequence(profile, { boards: [true, false], bench: false }), /驱动板未就绪/);
+  assert.throws(() => defaultHomeSequence(profile, { boards: [false, true], bench: false }), /驱动板未就绪/);
 });

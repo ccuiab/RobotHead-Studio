@@ -9,6 +9,8 @@
 #include <vector>
 
 #define F(text) text
+#define PSTR(text) text
+#define strcmp_P std::strcmp
 constexpr bool LOW = false;
 constexpr int INPUT_PULLUP = 2;
 static uint32_t now;
@@ -39,19 +41,72 @@ struct {
   bool online[2] = {true, true};
   int board, failChannel = -1, probes[2] = {}, setupWrites[2] = {};
   std::vector<int> packet, pwm;
+  uint8_t registers[2][256] = {};
+  int physical[2] = {0x40, 0x41}, pointer[2] = {}, failRead = -1;
+  void resetBoard(int b) {
+    std::memset(registers[b], 0, sizeof registers[b]);
+    registers[b][0] = 1;
+    registers[b][1] = 4;
+    registers[b][2] = 0xE2;
+    registers[b][3] = 0xE4;
+    registers[b][4] = 0xE8;
+    registers[b][5] = 0xE0;
+    registers[b][0xFE] = 30;
+    for (int i = 0; i < 16; ++i) registers[b][9 + 4*i] = 0x10;
+  }
+  bool responds(int b) const {
+    if (!online[b]) return false;
+    if (physical[b] == board) return true;
+    for (int reg = 2; reg <= 5; ++reg)
+      if ((registers[b][0] & (1 << (5-reg))) && registers[b][reg] >> 1 == board)
+        return true;
+    return false;
+  }
+  int requestFrom(uint8_t address, uint8_t count) {
+    assert(count == 1);
+    board = address;
+    for (int b = 0; b < 2; ++b)
+      if (responds(b) && pointer[b] == failRead) return 0;
+    return responds(0) || responds(1) ? 1 : 0;
+  }
+  int read() {
+    int value = 255;
+    for (int b = 0; b < 2; ++b)
+      if (responds(b)) {
+        value &= registers[b][pointer[b]];
+        if (registers[b][0] & 0x20) pointer[b] = (pointer[b]+1) & 255;
+      }
+    return value;
+  }
   void begin() {}
   void setClock(long) {}
   void setWireTimeout(long, bool) {}
-  void beginTransmission(int address) { board = address - 0x40; packet.clear(); }
+  void beginTransmission(int address) { board = address; packet.clear(); }
   void write(uint8_t n) { packet.push_back(n); }
-  int endTransmission() {
-    assert(board == 0 || board == 1);
-    if (packet.empty()) ++probes[board];
-    else if (packet.size() == 5) {
-      int channel = board * 16 + (packet[0] - 6) / 4;
-      pwm.push_back(channel);
-      if (failChannel == channel) return 3;
-    } else ++setupWrites[board];
-    return online[board] ? 0 : 2;
+  int endTransmission(bool stop = true) {
+    if (packet.empty()) {
+      for (int b = 0; b < 2; ++b)
+        if (physical[b] == board) ++probes[b];
+    } else if (packet.size() == 1) {
+      for (int b = 0; b < 2; ++b)
+        if (responds(b)) pointer[b] = packet[0];
+    } else {
+      bool acknowledged = false;
+      for (int b = 0; b < 2; ++b) {
+        if (!responds(b)) continue;
+        acknowledged = true;
+        if (packet.size() == 5) {
+          int channel = b * 16 + (packet[0] - 6) / 4;
+          pwm.push_back(channel);
+          if (failChannel == channel) return 3;
+          std::copy(packet.begin()+1, packet.end(), registers[b]+packet[0]);
+        } else {
+          ++setupWrites[b];
+          registers[b][packet[0]] = packet[0] == 0 ? packet[1] & 127 : packet[1];
+        }
+      }
+      return acknowledged ? 0 : 2;
+    }
+    return responds(0) || responds(1) ? 0 : 2;
   }
 } Wire;

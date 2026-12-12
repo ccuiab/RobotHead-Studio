@@ -358,7 +358,7 @@ test("calibration restores the whole posed rig and pointer updates use an immuta
   }
 });
 
-test("full-travel sensitivity is bounded at both zoom extremes and follows the applied profile at a limit", async () => {
+test("full-travel sensitivity is bounded at both zoom extremes and keeps the same visual direction when wiring is reversed", async () => {
   const root = await load(), camera = cameraAt(views.front), custom = defaults();
   const yaw = custom.servos.find(s => s.dof === "gaze_lr")!;
   yaw.reverse = !yaw.reverse;
@@ -376,7 +376,7 @@ test("full-travel sensitivity is bounded at both zoom extremes and follows the a
       for (const v of session.vectors)
         assert.ok(Math.abs(Math.hypot(v.x, v.y) - (group === "jaw" ? axisLength : gazeLength)) < 1e-8);
       if (group === "jaw") assert.ok(updatePartDrag(session, clientX, clientY - 15).patch.jaw_open! < 1);
-      else assert.ok(updatePartDrag(session, clientX + 15, clientY).patch.gaze_lr! < 1, "reversed yaw");
+      else assert.ok(updatePartDrag(session, clientX - 15, clientY).patch.gaze_lr! < 1, "drag left from the visual right stop");
     }
   }
 });

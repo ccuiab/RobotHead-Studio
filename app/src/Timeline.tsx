@@ -20,7 +20,7 @@ import {
   dragInstanceDivider,
   editInstanceStepDuration,
   editInstanceStepGap,
-  repairInstanceMinDurations,
+  checkDurationRepair,
   type MinDurationInfo,
   type StepDivider,
   snapInsertStart,
@@ -80,11 +80,13 @@ type Props = {
   diagnostics: ReturnType<typeof evaluateTimelineDiagnostics>;
   wave: Wave | null;
   time: number;
+  paintMarker?: { current: ((ms: number) => void) | null };
   showPlayhead: boolean;
   playing: boolean;
   switching?: boolean;
   shortcuts: boolean;
   sync: boolean;
+  syncLocked?: boolean;
   onSync: () => void;
   play: () => void;
   pause: () => void;
@@ -155,11 +157,13 @@ export default function Timeline({
   diagnostics,
   wave,
   time,
+  paintMarker,
   showPlayhead,
   playing,
   switching,
   shortcuts,
   sync,
+  syncLocked,
   onSync,
   play,
   pause,
@@ -194,6 +198,16 @@ export default function Timeline({
   const [scrollLeft, setScrollLeft] = useState(0);
   const [dropTracks, setDropTracks] = useState<Track[]>([]);
   const labelWidth = 112;
+  const clock = useRef<HTMLOutputElement>(null);
+  const marker = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!paintMarker) return;
+    paintMarker.current = ms => {
+      if (clock.current) clock.current.textContent = timecode(ms);
+      if (marker.current) marker.current.style.left = labelWidth + ms * zoom / 1000 + "px";
+    };
+    return () => { paintMarker.current = null; };
+  }, [paintMarker, zoom]);
   useLayoutEffect(() => {
     const el = scroll.current!;
     const measure = () =>
@@ -351,6 +365,8 @@ export default function Timeline({
     )
       return;
     if (e.code === "Space" || e.key === " ") {
+      if (e.target instanceof HTMLElement &&
+          e.target.closest("button, a[href], summary, [role=button]")) return;
       e.preventDefault();
       if (!e.repeat) (playing ? pause : play)();
     } else if ((e.key === "Delete" || e.key === "Backspace") && visible) {
@@ -493,14 +509,14 @@ export default function Timeline({
           <Square size={12} />
           归零
         </button>
-        <output className="timecode">{timecode(time)}</output>
+        <output ref={clock} className="timecode">{timecode(time)}</output>
         <i />
         <button onClick={music}>
           <Music2 size={14} />
           导入音乐
         </button>
         <label className="sync">
-          <input type="checkbox" checked={sync} onChange={onSync} />
+          <input type="checkbox" checked={sync} disabled={syncLocked} onChange={onSync} />
           <Link2 size={13} />
           同步到实体头
         </label>
@@ -703,7 +719,7 @@ export default function Timeline({
             </div>
           ))}
           {showPlayhead && (
-            <div className="playhead" style={{ left: labelWidth + (time * zoom) / 1000 }}>
+            <div ref={marker} className="playhead" style={{ left: labelWidth + (time * zoom) / 1000 }}>
               <i />
             </div>
           )}
@@ -720,23 +736,22 @@ export default function Timeline({
             <TimeInput label="开始 (ms)" value={visible.startMs} min={0}
               onCommit={ms => applyEdit(moveOrResizeInstance(p, visible.id, { startMs: Math.round(ms) }))} />
           </label>
-          <span className="prop-total">总时长 <output aria-label="总时长 (ms)">{Math.round(visible.durationMs)} ms</output></span>
           {timings ? timings.map((s, k) => {
             const info = stepMins[k];
             const label = `第${k + 1}段`;
             return <Fragment key={visible.id + k}>
-              {k > 0 && <label>段间
+              {k > 0 && <label className="prop-gap">段间
                 <TimeInput label={label + "前停顿"} min={0}
                   value={Math.max(0, s.offsetMs - (timings[k - 1].offsetMs + timings[k - 1].durationMs))}
                   onCommit={ms => applyEdit(editInstanceStepGap(p, visible.id, k, ms))} />
               </label>}
-              <label>{label}
+              <label className="prop-step">{label}
                 <TimeInput label={label + "时长"} min={info.minMs} value={s.durationMs} onCommit={ms =>
                   applyEdit(editInstanceStepDuration(p, visible.id, k, ms, info.minMs), durationWarning(ms, info, label))} />
               </label>
             </Fragment>;
           }) : (
-            <label>{singleStep ? "第1段" : "时长"}
+            <label className="prop-step">{singleStep ? "第1段" : "时长"}
               <TimeInput label={singleStep ? "第1段时长" : "时长 (ms)"}
                 value={visible.durationMs} min={minimum.minMs} onCommit={ms => {
                   const durationMs = Math.max(Math.round(ms), minimum.minMs);
@@ -745,6 +760,7 @@ export default function Timeline({
                 }} />
             </label>
           )}
+          <span className="prop-total">总时长 <output aria-label="总时长 (ms)">{Math.round(visible.durationMs)} ms</output></span>
           <button onClick={removeSelected}>
             <Trash2 size={13} />
             删除
@@ -753,7 +769,14 @@ export default function Timeline({
           {!clampedState && needsRepair && (
             <button
               className="repair-duration"
-              onClick={() => applyEdit(repairInstanceMinDurations(p, visible.id, stepMins, minimum.minMs))}
+              onClick={() => {
+                const result = checkDurationRepair(p, visible.id, stepMins, minimum.minMs, profile);
+                if (result.reason === "follow") {
+                  notify("单独修正后仍会超速，请同时调整眼球和眼皮时长或错开动作。");
+                  return;
+                }
+                applyEdit(result.project);
+              }}
             >
               {timings ? "修正为最短" : `修正为最短 (${minimum.minMs}ms)`}
             </button>

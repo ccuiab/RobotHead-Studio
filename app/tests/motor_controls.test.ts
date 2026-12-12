@@ -19,7 +19,7 @@ const state = {
 test("mapping lists the 21 physical rows, with conflict and selection, and mirrors read-only draft angles", () => {
   const profile = defaults(), applied = defaults();
   const [first, second] = profile.servos;
-  Object.assign(first, { ch: second.ch, board: second.board, mid: 101, max: NaN });
+  Object.assign(first, { ch: second.ch, board: second.board, min: 101, max: NaN });
   const html = renderToStaticMarkup(createElement(MotorTable, {
     profile, applied, selectedId: first.id, busy: false, ...tableHandlers,
   }));
@@ -36,7 +36,7 @@ test("mapping lists the 21 physical rows, with conflict and selection, and mirro
 test("step targets use applied bounds, and changing a connected route locks movement and capture", () => {
   const profile = defaults(), applied = profile.servos[0];
   const render = (patch = {}, degrees = applied.min) => renderToStaticMarkup(createElement(ServoInspector, {
-    profile, servo: { ...applied, ...patch }, applied, appliedAddress: profile.addresses[applied.board],
+    servo: { ...applied, ...patch }, applied, appliedAddress: profile.addresses[applied.board],
     busy: false, wide: false, linked: true,
     control: jogControl(applied, { ...state, angles: { [endpoint(applied)]: degrees } }),
     ...inspectorHandlers,
@@ -56,7 +56,7 @@ test("step targets use applied bounds, and changing a connected route locks move
 test("jaw link state stays visible while linked expansion retains the applied bounds", () => {
   const profile = defaults(), servo = profile.servos.find(s => s.id === "JL")!;
   const render = (linked: boolean) => renderToStaticMarkup(createElement(ServoInspector, {
-    profile, servo, applied: servo, busy: false, wide: true, linked,
+    servo, applied: servo, busy: false, wide: true, linked,
     control: jogControl(servo, { ...state, wide: true, jawLinked: linked, angles: { [endpoint(servo)]: servo.max } }),
     ...inspectorHandlers,
   }));
@@ -65,6 +65,6 @@ test("jaw link state stays visible while linked expansion retains the applied bo
   assert.match(linked, /下颌联动保持双侧安全行程/);
   assert.match(linked, /disabled="">\+1°<\/button>/);
   const single = render(false);
-  assert.match(single, /单侧调试前请解除下颌机械联接/);
-  assert.match(single, /串口每 80 ms 最多 1°/);
+  assert.match(single, /单侧扩程前请解除机械联接/);
+  assert.equal((single.match(/role="status"/g) ?? []).length, 1);
 });

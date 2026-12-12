@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { audioCandidates, savedAudioPath } from "../electron/audioPaths";
+import { encodeArduinoTimeline } from "../shared/arduinoExport";
+import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration } from "../shared/demonstration";
+import { defaults } from "../shared/hardware";
+import { parseProjectJSON } from "../shared/migration";
+import {
+  evaluateTimelineDiagnostics, newProject, rest, sequentialSteps,
+  setClipStepDuration, setClipStepGap,
+} from "../shared/model";
+import { compileStudioTimeline } from "../src/Editor";
+
+test("portable demo reopens with an adjacent Vorbis score of the same duration", () => {
+  const project = demonstration();
+  assert.equal(newProject().audioPath, null);
+  assert.equal(project.audioPath, DEMO_AUDIO);
+  const path = join(process.cwd(), "public", "entertainer.json");
+  const saved = { ...project, audioPath: savedAudioPath(path, project.audioPath) };
+  const opened = parseProjectJSON(JSON.stringify(saved));
+  assert.deepEqual(opened, project);
+  const bytes = readFileSync(audioCandidates(path, opened.audioPath!)[0]);
+  assert.equal(bytes.toString("ascii", 0, 4), "OggS");
+  assert.equal(bytes.toString("ascii", 29, 35), "vorbis");
+  const rate = bytes.readUInt32LE(40);
+  const lastPage = bytes.lastIndexOf("OggS");
+  assert.ok(bytes[lastPage + 5] & 4);
+  const frames = Number(bytes.readBigUInt64LE(lastPage + 6));
+  assert.equal(frames * 1000 / rate, DEMO_DURATION_MS);
+  assert.equal(Math.max(...opened.items.map(i => i.startMs + i.durationMs)), DEMO_DURATION_MS);
+});
+
+test("all eight four-step phrases are placed and support normal segment and gap edits", () => {
+  const project = demonstration();
+  const phrases = project.clips.filter(c => c.steps.length === 4);
+  assert.equal(phrases.length, 8);
+  for (const clip of phrases) {
+    assert.ok(project.items.some(i => i.clipId === clip.id), clip.name);
+    assert.ok(sequentialSteps(clip.steps), clip.name);
+    const edited = setClipStepDuration(clip, 2, clip.steps[2].durationMs + 50);
+    assert.equal(edited.durationMs, clip.durationMs + 50);
+    const gap = setClipStepGap(clip, 1, 123);
+    assert.equal(gap.steps[1].offsetMs, gap.steps[0].durationMs + 123);
+  }
+});
+
+test("repeatable Studio playback hits the pickup, laugh and wink, then rests within Nano limits", () => {
+  const profile = defaults();
+  const project = demonstration();
+  const diag = evaluateTimelineDiagnostics(project, profile);
+  assert.deepEqual(diag.violations, []);
+  assert.deepEqual(diag.speedWarnings, []);
+  const at = compileStudioTimeline(project, null, profile);
+  const again = compileStudioTimeline(demonstration(), null, profile);
+  assert.deepEqual(at(0), rest);
+  assert.equal(at(4800).jaw_open, .56);
+  assert.equal(at(5400).jaw_open, .72);
+  assert.equal(at(20400).jaw_open, .93);
+  assert.equal(at(30000).lid_tl, 0);
+  assert.equal(at(30000).lid_tr, 1);
+  assert.deepEqual(at(DEMO_DURATION_MS), rest);
+  for (let t = DEMO_DURATION_MS; t >= 0; t -= 40) assert.deepEqual(at(t), again(t));
+  for (const interval of [40, 50, 80, 100] as const)
+    assert.ok(encodeArduinoTimeline(project, profile, interval, DEMO_DURATION_MS).estimate.fitsNano);
+});

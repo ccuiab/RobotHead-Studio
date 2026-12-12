@@ -1,21 +1,52 @@
 // Runtime shared by all standalone sketches. Configuration and motion data live in flash.
 export const arduinoPlayer = String.raw`
-enum PlayerState { IDLE, AUTO_WAIT, PLAYING, PAUSED, STOPPED };
+enum PlayerState : uint8_t { IDLE, AUTO_WAIT, PLAYING, PAUSED, STOPPED };
 PlayerState state = IDLE;
-bool ready[2], faulted = false;
+bool ready[2];
 uint8_t requiredMask = 0;
-uint16_t cursor = 0;
+const uint8_t *cursor;
 uint32_t groupTime, pausedAt, buttonChanged, remainingDelay;
 bool rawButton, stableButton;
 char command[8];
 uint8_t used;
 bool overflow;
 
-bool writeReg(uint8_t board, uint8_t reg, uint8_t value) {
+void beginRegister(uint8_t board, uint8_t reg) {
   Wire.beginTransmission(address[board]);
   Wire.write(reg);
+}
+
+bool writeReg(uint8_t board, uint8_t reg, uint8_t value) {
+  beginRegister(board, reg);
   Wire.write(value);
   return Wire.endTransmission() == 0;
+}
+
+bool selectRegister(uint8_t b, uint8_t reg) {
+  beginRegister(b, reg);
+  return Wire.endTransmission() == 0;
+}
+
+// A shared responder would have its pointer moved from PRE_SCALE to MODE2.
+// Test both directions before configuring either board, outside the show clock.
+bool boardFault(uint8_t b);
+
+bool independentBoards() {
+  for (uint8_t b = 0; b < 2; ++b) {
+    if (!selectRegister(b, 1) || Wire.requestFrom(address[b], (uint8_t)1) != 1 ||
+        Wire.read() != 4) return boardFault(b);
+  }
+  for (uint8_t b = 0; b < 2; ++b) {
+    if (!selectRegister(b, 0xFE) || !selectRegister(1-b, 1) ||
+        Wire.requestFrom(address[b], (uint8_t)1) != 1) return boardFault(b);
+    // An AND with MODE2 (0x04) can only leave zero or bit 2.
+    if (!(Wire.read() & 0xFB)) {
+      ready[0] = ready[1] = false;
+      Serial.println(F("ERR:ALIAS"));
+      return false;
+    }
+  }
+  return true;
 }
 
 void initBoard(uint8_t b) {
@@ -26,19 +57,18 @@ void initBoard(uint8_t b) {
 
 bool boardFault(uint8_t b) {
   ready[b] = false;
-  faulted = true;
   state = STOPPED;
-  Serial.print(F("ERR:I2C,B")); Serial.println(b);
+  Serial.println(b ? F("ERR:I2C,B1") : F("ERR:I2C,B0"));
   return false;
 }
 
 bool writeAngle(uint8_t boardAndCh, uint8_t angle) {
   uint8_t b = boardAndCh >> 4;
   if (!ready[b]) return boardFault(b);
-  long us = map(angle, 0, 180, 500, 2500);
-  uint16_t ticks = us * 4096L * 50 / 1000000L;
-  Wire.beginTransmission(address[b]);
-  Wire.write(6 + 4 * (boardAndCh & 15));
+  // Preserve both truncations: 0..180 degrees -> 500..2500 us -> 50 Hz PWM.
+  uint16_t us = 500 + (uint16_t)angle * 100 / 9;
+  uint16_t ticks = us * 128UL / 625;  // 4096 * 50 / 1000000
+  beginRegister(b, 6 + 4 * (boardAndCh & 15));
   Wire.write((uint8_t)0); Wire.write((uint8_t)0);
   Wire.write((uint8_t)ticks); Wire.write((uint8_t)(ticks >> 8));
   if (Wire.endTransmission() != 0) return boardFault(b);
@@ -53,20 +83,20 @@ bool writeRest() {
 
 void goHome() {
   state = STOPPED;
+  if (requiredMask == 3 && !independentBoards()) return;
   for (uint8_t b = 0; b < 2; ++b)
     if (requiredMask & (1 << b)) initBoard(b);
   for (uint8_t b = 0; b < 2; ++b)
     if ((requiredMask & (1 << b)) && !ready[b]) { boardFault(b); return; }
   if (!writeRest()) return;
-  faulted = false;
   state = IDLE;
 }
 
 void startShow() {
-  if (state == STOPPED || faulted) return;
+  if (state == STOPPED) return;
   // Sparse events are relative to the calibrated baseline on every run.
   if (!writeRest()) return;
-  cursor = 0;
+  cursor = EVENTS + 1;  // The first byte is the default sample interval.
   groupTime = millis();
   state = PLAYING;
 }
@@ -83,16 +113,29 @@ void tickPlayer() {
     startShow();
   }
   if (state != PLAYING) return;
-  uint16_t dt = pgm_read_word(EVENTS + cursor);
+  const uint8_t *next = cursor;
+  uint8_t header = pgm_read_byte(next++);
+  uint16_t dt;
+  if (header & 0x40) {
+    dt = pgm_read_word(next);
+    next += 2;
+  } else if (header & 0x20) {
+    dt = pgm_read_byte(next++);
+  } else {
+    dt = pgm_read_byte(EVENTS);
+  }
   if (millis() - groupTime < dt) return;
   groupTime += dt;
-  cursor += 2;
-  uint8_t count = pgm_read_byte(EVENTS + cursor++);
-  while (count--) {
-    uint8_t ch = pgm_read_byte(EVENTS + cursor++);
-    if (!writeAngle(ch, pgm_read_byte(EVENTS + cursor++))) return;
+  uint8_t runs = header & 31;
+  while (runs--) {
+    uint8_t run = pgm_read_byte(next++);
+    uint8_t ch = run & 31;
+    uint8_t count = (run >> 5) + 1;
+    while (count--)
+      if (!writeAngle(ch++, pgm_read_byte(next++))) return;
   }
-  if (cursor == sizeof(EVENTS)) {
+  cursor = next;
+  if (cursor == EVENTS + sizeof(EVENTS)) {
     if (pgm_read_byte(&LOOP_SHOW)) startShow();
     else state = IDLE;
   }
@@ -107,18 +150,18 @@ void status() {
     case STOPPED: Serial.print(F("STOPPED")); break;
     default: Serial.print(F("IDLE"));
   }
-  Serial.print(F(",B0:")); Serial.print(ready[0]);
-  Serial.print(F(",B1:")); Serial.println(ready[1]);
+  Serial.print(F(",B0:")); Serial.print(ready[0] ? '1' : '0');
+  Serial.print(F(",B1:")); Serial.println(ready[1] ? '1' : '0');
 }
 
 void handleCommand() {
-  if (!strcmp(command, "GO")) startShow();
-  else if (!strcmp(command, "STOP")) state = STOPPED;
-  else if (!strcmp(command, "HOME")) goHome();
-  else if (!strcmp(command, "PAUSE")) {
+  if (!strcmp_P(command, PSTR("GO"))) startShow();
+  else if (!strcmp_P(command, PSTR("STOP"))) state = STOPPED;
+  else if (!strcmp_P(command, PSTR("HOME"))) goHome();
+  else if (!strcmp_P(command, PSTR("PAUSE"))) {
     if (state == PLAYING) { pausedAt = millis(); state = PAUSED; }
     else if (state == PAUSED) { groupTime += millis() - pausedAt; state = PLAYING; }
-  } else if (strcmp(command, "STATUS")) { Serial.println(F("ERR:COMMAND")); return; }
+  } else if (strcmp_P(command, PSTR("STATUS"))) { Serial.println(F("ERR:COMMAND")); return; }
   status();
 }
 
@@ -153,7 +196,7 @@ void setup() {
     requiredMask |= 1 << (pgm_read_byte(REST_POSE + i) >> 4);
   goHome();
   if (pgm_read_byte(&AUTO_START)) {
-    if (faulted) return;
+    if (state == STOPPED) return;
     state = AUTO_WAIT;
     remainingDelay = pgm_read_dword(&START_DELAY_MS);
     groupTime = millis();

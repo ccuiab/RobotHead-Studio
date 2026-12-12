@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { BufferAttribute, CatmullRomCurve3, CircleGeometry, Matrix4, Mesh, Object3D, Quaternion, Raycaster, Vector3, Vector4 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { angle, defaults } from "../shared/hardware";
+import { angle, defaults, endpoint } from "../shared/hardware";
 import { jointsFor, type Point, solveFiveBar } from "../shared/kinematics";
 import { dofs, newProject, rest, type Pose } from "../shared/model";
 import { servoSpecs } from "../shared/servoSpecs";
@@ -38,6 +38,45 @@ test("all 21 factory shaft rotations track their calibrated electrical degrees",
       assert.ok(Math.abs(mechanical - degrees) < 1e-7, servo.id);
     }
   }
+});
+
+test("every calibrated motor reaches the same CAD stops and resting geometry in both directions", async () => {
+  const scene = await load(), calibrated = defaults();
+  const shafts = profile.servos.map(s => scene.getObjectByName("servo_shaft_" + s.id)!);
+  for (const reverse of [false, true]) {
+    for (const [i, servo] of calibrated.servos.entries()) {
+      servo.reverse = reverse !== profile.servos[i].reverse;
+      servo.min = 74;
+      servo.mid = 93;
+      servo.max = 112;
+    }
+    for (const pose of [uniform(0), rest, uniform(1)]) {
+      applyPose(scene, pose, profile);
+      const expected = shafts.map(shaft => shaft.quaternion.clone());
+      const commands = Object.fromEntries(calibrated.servos.map(s => [endpoint(s), angle(s, pose[s.dof])]));
+      for (const angles of [undefined, commands]) {
+        applyPose(scene, angles ? uniform(0.5) : pose, calibrated, angles);
+        for (const [i, shaft] of shafts.entries())
+          assert.ok(shaft.quaternion.angleTo(expected[i]) < 1e-7, shaft.name + " reverse=" + reverse);
+      }
+    }
+  }
+});
+
+test("74° becomes the original 68° gaze limit as soon as the preview profile changes", async () => {
+  const scene = await load(), draft = defaults(), eye = scene.getObjectByName("eye_R")!;
+  const gaze = draft.servos.find(s => s.id === "gaze_ud")!;
+  const route = endpoint(gaze);
+  const orientation = (degrees: number, applied = profile) => {
+    applyPose(scene, rest, applied, { [route]: degrees });
+    return eye.getWorldQuaternion(new Quaternion());
+  };
+  const limit = orientation(68), level = orientation(90), opposite = orientation(112);
+  assert.ok(orientation(74).angleTo(limit) > 0.01);
+  Object.assign(gaze, { min: 74, mid: 93, max: 112 });
+  for (const [degrees, expected] of [[0, limit], [74, limit], [93, level], [112, opposite], [180, opposite]] as const)
+    assert.ok(orientation(degrees, draft).angleTo(expected) < 1e-7, String(degrees));
+  assert.ok(orientation(74).angleTo(limit) > 0.01);
 });
 
 // Fit the two physical circular rims in X/Z. Only the two populated height

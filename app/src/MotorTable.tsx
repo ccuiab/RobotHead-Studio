@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import { calibrationFields, conflicts, servoName, type Profile } from "../shared/hardware";
+import { calibrationFields, calibrationValue, conflicts, naturalAnchor, servoName, type Profile } from "../shared/hardware";
 import { groupIds, groupNames, trackOf } from "../shared/model";
 import { shortName, type ServoPatch, type ShaftInfo } from "./servoLayout";
 
@@ -63,7 +63,7 @@ export default function MotorTable({ profile, applied, selectedId, busy, shaftIn
                   const conflicted = conflictIds.has(id);
                   const saved = appliedById.get(id);
                   const spec = [shaftInfo?.[id]?.modelType, shaftInfo?.[id]?.cadAxis].filter(Boolean).join(" · ");
-                  const select = () => { if (!selected) onSelect(id); };
+                  const select = () => { if (!busy && !selected) onSelect(id); };
                   const changed = saved && (servo.board !== saved.board || servo.ch !== saved.ch || servo.reverse !== saved.reverse);
                   const patch = (fields: ServoPatch) => {
                     if (busy) return;
@@ -99,11 +99,16 @@ export default function MotorTable({ profile, applied, selectedId, busy, shaftIn
                         <input type="checkbox" aria-label={name + " 反向"} checked={servo.reverse}
                           disabled={busy} onChange={e => patch({ reverse: e.target.checked })} />
                       </td>
-                      {calibrationFields.map(([key]) => (
-                        <td key={key} className="rh-motors-angle" data-changed={saved ? saved[key] !== servo[key] : false}>
-                          {Number.isFinite(servo[key]) ? servo[key] : "—"}
-                        </td>
-                      ))}
+                      {calibrationFields.map(([key]) => {
+                        const value = calibrationValue(servo, key);
+                        const anchor = naturalAnchor(servo);
+                        const alias = key === "home" && anchor !== "home" ? anchor === "min" ? "同最小" : "同最大" : "";
+                        return <td key={key} className="rh-motors-angle"
+                          data-anchor={key} title={alias && Number.isFinite(value) ? alias + " · " + value + "°" : undefined}
+                          data-changed={saved ? calibrationValue(saved, key) !== value : false}>
+                          {Number.isFinite(value) ? alias ? <span className="same-stop">{alias}</span> : value : "—"}
+                        </td>;
+                      })}
                     </tr>
                   );
                 })}

@@ -36,9 +36,9 @@ test("v2 requires the exact PWM declaration and v1 migration preserves pulse wid
   assert.deepEqual([current.needsReview, current.migratedFromLegacy, current.warnings], [false, false, []]);
 });
 
-test("rounded ties, conflicting channels, duplicate addresses and both jaw interlocks require recalibration", () => {
+test("collapsed ranges, conflicting channels, duplicate addresses and both jaw interlocks require recalibration", () => {
   for (const [corrupt, why] of [
-    [(p: ReturnType<typeof legacy>) => Object.assign(p.servos[0], { min: 1, mid: 2, max: 3 }), /lid_tl.*最小/],
+    [(p: ReturnType<typeof legacy>) => Object.assign(p.servos[0], { min: 1, mid: 2, max: 2 }), /lid_tl.*最小/],
     [(p: ReturnType<typeof legacy>) => p.servos[0].ch = p.servos[1].ch, /重复/],
     [(p: ReturnType<typeof legacy>) => p.addresses[1] = p.addresses[0], /地址必须不同/],
     [(p: ReturnType<typeof legacy>) => p.servos.find(s => s.id === "JL")!.board = 0, /同一块/],

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { defaults } from "../shared/hardware";
-import { demonstration } from "../shared/demonstration";
+import { angle, defaults } from "../shared/hardware";
+import { legacyDemonstration } from "../shared/demonstration";
 import { migrateProject } from "../shared/migration";
 import {
   MAX_CLIP_STEPS,
@@ -18,6 +18,7 @@ import {
   editInstanceStepGap,
   dragInstanceDivider,
   repairInstanceMinDurations,
+  checkDurationRepair,
   bundleItemsAsClip,
   compileTimeline,
   clipMinDuration,
@@ -337,6 +338,33 @@ test("repair grows only the short segments, preserves gaps and siblings, and fit
   assert.equal(fixed.items[0].durationMs, 144);
   assert.equal(fixed.items[0].stepTimings, undefined);
   validateProject(repaired);
+});
+
+test("editing a reopened action preserves the hold after its last segment", () => {
+  const clip = { ...blinkClip(), durationMs: 300 };
+  const p = validateProject(JSON.parse(JSON.stringify(arrange([clip, 100]))));
+  const reopened = p.clips.find(c => c.id === clip.id)!;
+  assert.equal(setClipStepDuration(reopened, 0, 100).durationMs, 320);
+  assert.equal(setClipStepGap(reopened, 1, 70).durationMs, 310);
+  assert.equal(removeClipStep(reopened, 1).clip.durationMs, 160);
+  const added = addClipStep(reopened).clip;
+  assert.equal(added.steps[2].offsetMs, 340);
+
+  const id = p.items[0].id;
+  assert.equal(editInstanceStepDuration(p, id, 0, 100, 75)!.items[0].durationMs, 320);
+  assert.equal(editInstanceStepGap(p, id, 1, 70)!.items[0].durationMs, 310);
+  const short = moveOrResizeInstance(p, id, {
+    durationMs: 260,
+    stepTimings: [{ offsetMs: 0, durationMs: 40 }, { offsetMs: 100, durationMs: 80 }],
+  })!;
+  const diag = evaluateTimelineDiagnostics(short, profile);
+  const repaired = repairInstanceMinDurations(short, id, diag.stepMinDurations.get(id)!,
+    diag.resizeMinDurations.get(id)!.minMs)!;
+  assert.deepEqual(repaired.items[0].stepTimings, [
+    { offsetMs: 0, durationMs: 75 }, { offsetMs: 135, durationMs: 80 },
+  ]);
+  assert.equal(repaired.items[0].durationMs, 295);
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(repaired))), repaired);
 });
 
 test("random access holds sparse state across gaps, stacks deltas and explicitly returns to rest", () => {
@@ -679,7 +707,7 @@ test("all factory clips and jawBeat fit at their authored durations after any ot
 });
 
 test("demonstration keeps the authored durations, has no limit violations and ends at the natural pose", () => {
-  const p = validateProject(demonstration());
+  const p = validateProject(legacyDemonstration());
   for (const [name, tracks] of [
     ["大笑", ["jaw", "lips", "cheeks"]],
     ["全部归自然位", ["gaze", "lids", "brows", "jaw", "lips", "cheeks", "tongue"]],
@@ -1315,7 +1343,7 @@ test("unequally stretched legacy rows expose the correct resize floor for either
   }
 });
 
-test("asymmetric and reversed calibration use the actual endpoint travel for the linear duration floor", () => {
+test("asymmetric and reversed calibration retain endpoint travel but use the steepest traversed slope", () => {
   const custom = defaults();
   const motor = custom.servos.find(s => s.id === "gaze_lr")!;
   Object.assign(motor, {min:60, mid:80, max:120});
@@ -1323,12 +1351,188 @@ test("asymmetric and reversed calibration use the actual endpoint travel for the
   const p = arrange([c, 0]);
   for (const reverse of [false, true]) {
     motor.reverse = reverse;
-    for (const [from, travel, minMs] of [[0, 60, 150], [.5, reverse ? 20 : 40, reverse ? 50 : 100]]) {
+    for (const [from, travel, minMs] of [[0, 60, 200], [.5, reverse ? 20 : 40, reverse ? 50 : 100]]) {
       const diag = evaluateTimelineDiagnostics(p, custom, { ...rest, gaze_lr: from });
       const id = p.items[0].id;
       const floor = diag.minDurations.get(id)!;
       assert.deepEqual([floor.travelDeg, floor.minMs], [travel, minMs]);
-      near(diag.speeds.get(id)!.peakDegPerSec, travel / .12);
+      near(diag.speeds.get(id)!.peakDegPerSec, (from === 0 ? 80 : travel) / .12);
     }
   }
+});
+
+test("followed lids use the composed peak, including calibrated reversal and cancellation", () => {
+  const prepare = preset("准备", { gaze_ud: 0, lid_tl: 0 }, 200);
+  const open = preset("睁眼抬头", { gaze_ud: .5, lid_tl: 1 }, 80);
+  const p = { ...arrange([prepare, 0], [open, 200]), follow: true };
+  const rows = p.items.filter(i => i.clipId === open.id);
+  const at = compileTimeline(p);
+  const servo = profile.servos.find(s => s.id === "lid_tl")!;
+  assert.deepEqual([200, 220, 240, 260, 280].map(t => angle(servo, at(t).lid_tl)), [90, 95, 102, 110, 120]);
+  const diag = evaluateTimelineDiagnostics(p, profile);
+  for (const row of rows) {
+    // 30° * t * (.6 + .4t) over 80 ms has terminal slope 525°/s.
+    near(diag.speeds.get(row.id)!.peakDegPerSec, 525);
+    const floor = diag.stepMinDurations.get(row.id)![0];
+    assert.deepEqual([floor.minMs, floor.travelDeg, floor.bottleneckServoId, floor.tooFast],
+      [105, 30, "lid_tl", true]);
+    const fixed = repairInstanceMinDurations(p, row.id, [floor], floor.minMs)!;
+    assert.equal(evaluateTimelineDiagnostics(fixed, profile).speedWarnings.length, 0);
+  }
+  assert.equal(diag.speedWarnings.length, 2);
+  assert.equal(evaluateTimelineDiagnostics({ ...p, follow: false }, profile).speedWarnings.length, 0);
+  const custom = defaults();
+  Object.assign(custom.servos.find(s => s.id === "lid_tl")!, { min: 40, mid: 80, max: 90, reverse: true });
+  near(evaluateTimelineDiagnostics(p, custom).speeds.get(rows[0].id)!.peakDegPerSec, 1400);
+
+  const close = preset("闭眼抬头", { gaze_ud: .5, lid_tl: 0 }, 80);
+  const opposed = { ...arrange([preset("向下", { gaze_ud: 0 }, 200), 0], [close, 200]), follow: true };
+  const lid = opposed.items.find(i => i.clipId === close.id && i.track === "lids")!;
+  near(itemSpeedInfo(opposed, lid, profile).peakDegPerSec, 375);
+  assert.equal(itemSpeedInfo(opposed, lid, profile).overSpeed, false);
+});
+
+test("follow diagnostics respect independent offsets, holds, takeovers and clamped values", () => {
+  const gaze = preset("抬头", { gaze_ud: .5 }, 80);
+  const lid = preset("睁眼", { lid_tl: 1 }, 160);
+  const start = preset("准备", { gaze_ud: 0, lid_tl: 0 }, 200);
+  const p = { ...arrange([start, 0], [lid, 200], [gaze, 280]), follow: true };
+  const id = p.items.find(i => i.clipId === lid.id)!.id;
+  near(evaluateTimelineDiagnostics(p, profile).speeds.get(id)!.peakDegPerSec, 337.5);
+  const interrupted = structuredClone(p);
+  const change = interrupted.clips.find(c => c.id === lid.id)!;
+  change.steps.push({ ...change.steps[0], offsetMs: 80, durationMs: 80, values: { lid_tl: .5 } });
+  const diag = evaluateTimelineDiagnostics(interrupted, profile);
+  near(diag.speeds.get(id)!.peakDegPerSec, 112.5);
+  const gazeOnly = { ...arrange([preset("下看", { gaze_ud: 0 }, 60), 100]), follow: true };
+  const wide = defaults();
+  Object.assign(wide.servos.find(s => s.id === "lid_tl")!, { min: 0, mid: 90, max: 180 });
+  const warning = evaluateTimelineDiagnostics(gazeOnly, wide).speedWarnings.find(w => w.dof === "lid_tl")!;
+  near(warning.degPerSec, 1200);
+  assert.equal(warning.itemId, gazeOnly.items[0].id);
+  const clipped = preset("限幅", { lid_tl: 1 }, 20);
+  clipped.steps[0].mode = "delta";
+  const held = { ...arrange([clipped, 0]), follow: true };
+  assert.equal(evaluateTimelineDiagnostics(held, profile).violations.length, 1);
+  assert.equal(itemSpeedInfo(held, held.items[0], profile).peakDegPerSec, 0);
+});
+
+test("crossing gaze center uses each lid half and skips long idle periods", () => {
+  const down = preset("向下", { gaze_ud: 0 }, 200);
+  const sweep = preset("向上", { gaze_ud: 1 }, 120);
+  const p = { ...arrange([down, 0], [sweep, projectLimitMs - 120]), follow: true };
+  const custom = defaults();
+  for (const servo of custom.servos.filter(s => s.id === "lid_tl" || s.id === "lid_bl"))
+    Object.assign(servo, { min: 0, mid: 90, max: 180 });
+  const diag = evaluateTimelineDiagnostics(p, custom);
+  const warnings = diag.speedWarnings.filter(w => w.itemId === p.items[1].id);
+  near(warnings.find(w => w.dof === "lid_tl")!.degPerSec, 1200);
+  near(warnings.find(w => w.dof === "lid_bl")!.degPerSec, 600);
+});
+
+test("validation rejects collapsed timing without rejecting fractional milliseconds", () => {
+  const clip = preset("短暂", { jaw_open: 1 }, 100);
+  const p = arrange([clip, 0]);
+  clip.steps[0].durationMs = 1e-300;
+  p.items[0].durationMs = 1e-100;
+  assert.throws(() => validateProject(p));
+  clip.steps[0].durationMs = .001;
+  p.items[0].durationMs = .0001;
+  validateProject(p);
+  p.items[0].startMs = projectLimitMs - 100;
+  assert.throws(() => validateProject(p));
+  p.items[0].durationMs = 50;
+  assert.equal(moveOrResizeInstance(p, p.items[0].id, { durationMs: .0001 }), null);
+  assert.throws(() => insertClip(p, clip, projectLimitMs - 1, .0001));
+  const diag = evaluateTimelineDiagnostics(validateProject(p), profile);
+  assert.ok(Number.isFinite(diag.resizeMinDurations.get(p.items[0].id)!.minMs));
+});
+
+test("v1 hard cuts remain representable when a 1000 ms gaze clip is compressed to 100 ms", () => {
+  const p = validateProject({
+    version: 1, name: "旧版硬切", follow: false, audioPath: null,
+    clips: [{ id: "c", name: "视线", durationMs: 1000,
+      keys: [{ at: 0, values: { gaze_lr: .2 } }, { at: 1, values: { gaze_lr: .8 } }] }],
+    items: [{ id: "g", clipId: "c", track: "gaze", startMs: 50, durationMs: 100 }],
+  });
+  const reopened = validateProject(JSON.parse(JSON.stringify(p)));
+  const timings = itemStepTimings(reopened.clips[0], reopened.items[0]);
+  near(timings[0].durationMs, 1e-8, 1e-15);
+  near(evaluateTimeline(reopened, 75).gaze_lr, .35);
+  near(evaluateTimeline(reopened, 150).gaze_lr, rest.gaze_lr);
+  assert.ok(Number.isFinite(evaluateTimelineDiagnostics(reopened, profile).resizeMinDurations.get("g")!.minMs));
+  assert.equal(moveOrResizeInstance(p, "g", { startMs: 100, durationMs: 50 })!.items[0].durationMs, 50);
+});
+
+test("asymmetric lid calibration has the same peak with neutral gaze for either follow setting", () => {
+  const p = arrange([preset("闭眼", { lid_tl: 0 }, 150), 0]);
+  const custom = defaults();
+  const servo = custom.servos.find(s => s.id === "lid_tl")!;
+  for (const reverse of [false, true]) {
+    Object.assign(servo, { min: 40, mid: 50, max: 90, reverse });
+    for (const follow of [false, true]) {
+      const diag = evaluateTimelineDiagnostics({ ...p, follow }, custom);
+      near(diag.speeds.get(p.items[0].id)!.peakDegPerSec, 80 / .15);
+      assert.equal(diag.resizeMinDurations.get(p.items[0].id)!.minMs, 200);
+      assert.equal(diag.speedWarnings[0].servoId, "lid_tl");
+    }
+  }
+});
+
+test("one-track follow repair never returns a still-overloaded candidate", () => {
+  const prep = preset("准备", { gaze_ud: 0, lid_tl: 0 }, 200);
+  const gaze = preset("抬眼", { gaze_ud: .5 }, 80);
+  const lid = preset("睁眼", { lid_tl: 1 }, 80);
+  const p = { ...arrange([prep, 0], [gaze, 200], [lid, 200]), follow: true };
+  const id = p.items.find(i => i.clipId === gaze.id)!.id;
+  const diag = evaluateTimelineDiagnostics(p, profile);
+  const floor = diag.resizeMinDurations.get(id)!.minMs;
+  assert.equal(floor, 105);
+  const candidate = moveOrResizeInstance(p, id, { durationMs: floor })!;
+  assert.ok(evaluateTimelineDiagnostics(candidate, profile).speeds.get(id)!.peakDegPerSec > 450);
+  assert.equal(repairInstanceMinDurations(p, id, diag.stepMinDurations.get(id)!, floor), null);
+  assert.equal(checkDurationRepair(p, id, diag.stepMinDurations.get(id)!, floor, profile).reason, "follow");
+  const narrow = defaults();
+  Object.assign(narrow.servos.find(s => s.id === "lid_tl")!, { min: 80, mid: 90, max: 100 });
+  assert.deepEqual(checkDurationRepair(p, id, diag.stepMinDurations.get(id)!, floor, narrow).project, candidate);
+  const blocked = insertClip(p, gaze, 280);
+  assert.equal(checkDurationRepair(blocked, id, diag.stepMinDurations.get(id)!, floor, profile).reason, "collision");
+});
+
+test("identical legacy and recorded gaze curves warn and repair the same 150 ms sweep", () => {
+  const p = arrange([preset("左", { gaze_lr: 0 }, 300), 0], [preset("右", { gaze_lr: 1 }, 150), 300]);
+  const id = p.items[1].id;
+  for (const reverse of [false, true]) {
+    const legacy = defaults();
+    const gaze = legacy.servos.find(s => s.id === "gaze_lr")!;
+    Object.assign(gaze, { min: 40, mid: 50, max: 90, reverse });
+    const recorded = structuredClone(legacy);
+    recorded.servos.find(s => s.id === gaze.id)!.home = 50;
+    const diag = evaluateTimelineDiagnostics(p, legacy);
+    assert.deepEqual(diag, evaluateTimelineDiagnostics(p, recorded));
+    near(diag.speeds.get(id)!.peakDegPerSec, 80 / .15);
+    assert.deepEqual(diag.speedWarnings.map(w => w.servoId), ["gaze_lr"]);
+    const floor = diag.minDurations.get(id)!;
+    assert.deepEqual([floor.travelDeg, floor.minMs, floor.tooFast], [50, 200, true]);
+    const fixed = repairInstanceMinDurations(p, id, diag.stepMinDurations.get(id)!, floor.minMs, legacy)!;
+    const repaired = evaluateTimelineDiagnostics(fixed, legacy);
+    assert.equal(repaired.speeds.get(id)!.peakDegPerSec, 400);
+    assert.deepEqual(repaired.speedWarnings, []);
+  }
+});
+
+test("a legacy jaw knot affects the peak until endpoint calibration makes the motion linear", () => {
+  const p = arrange([jaw(1, 200, "target"), 0]);
+  const custom = defaults();
+  const motor = custom.servos.find(s => s.id === "JL")!;
+  Object.assign(motor, { min: 40, mid: 50, max: 90 });
+  const id = p.items[0].id;
+  const old = evaluateTimelineDiagnostics(p, custom);
+  assert.equal(old.speeds.get(id)!.peakDegPerSec, 400);
+  assert.equal(old.minDurations.get(id)!.minMs, 320);
+  motor.home = motor.max;
+  const linear = evaluateTimelineDiagnostics(p, custom);
+  assert.equal(linear.speeds.get(id)!.peakDegPerSec, 250);
+  assert.equal(linear.minDurations.get(id)!.minMs, 200);
+  assert.deepEqual(linear.speedWarnings, []);
 });

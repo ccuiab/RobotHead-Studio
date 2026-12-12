@@ -40,6 +40,9 @@ import {
   type Track,
 } from "../shared/model";
 import type { Profile } from "../shared/hardware";
+import { GazePad } from "./GazePad";
+import { drawGazePath, manualStep } from "./gazeStroke";
+
 export const icons = {
   gaze: Eye,
   lids: ScanEye,
@@ -130,6 +133,8 @@ export function Editor({
   setActive,
   selectSignal,
   onExpandedGroupChange,
+  onBeginGazeDraw,
+  onPreviewGazePath,
   onSave,
   follow,
   onFollow,
@@ -142,6 +147,8 @@ export function Editor({
   active: Group;
   setActive: (g: Group) => void;
   selectSignal: number;
+  onBeginGazeDraw?: () => void;
+  onPreviewGazePath?: (clip: Clip, stepIndex: number) => void;
   onExpandedGroupChange?: (group: Group | null) => void;
   onSave: (c: Clip) => void;
   follow: boolean;
@@ -187,14 +194,15 @@ export function Editor({
       <small>ms</small>
     </label>
   );
-  function setValues(values: Sparse, field = "") {
+  function setValues(values: Sparse, field = "", replaceGaze = false) {
     const steps = draft.steps.map((s, i) =>
-      i === selectedStep ? { ...s, values } : s,
+      i === selectedStep ? manualStep(s, values, replaceGaze) : s,
     );
     edit({ draft: { ...draft, steps } }, field + "@" + selectedStep);
   }
   function change(patch: Sparse) {
-    setValues({ ...step.values, ...patch }, Object.keys(patch).join());
+    setValues({ ...step.values, ...patch }, Object.keys(patch).join(),
+      patch.gaze_lr !== undefined || patch.gaze_ud !== undefined);
   }
   function toggle(g: Group) {
     const values = { ...step.values };
@@ -203,13 +211,13 @@ export function Editor({
       if (remove) delete values[d];
       else values[d] ??= baseline[d];
     }
-    setValues(values);
+    setValues(values, "", g === "gaze");
   }
   function resetSelected() {
     const values: Sparse = {};
     for (const g of selectedGroups)
       for (const d of groups[g]) values[d] = rest[d];
-    setValues(values);
+    setValues(values, "", true);
   }
   const masked = () => ({ ...draft, name: draft.name.trim() || "新动作" });
   const inputValue = (d: Dof) => step.values[d] ?? baseline[d];
@@ -256,13 +264,6 @@ export function Editor({
       </div>
     );
   };
-  function joy(e: React.PointerEvent<HTMLDivElement>) {
-    const b = e.currentTarget.getBoundingClientRect();
-    change({
-      gaze_lr: clamp((e.clientX - b.left) / b.width),
-      gaze_ud: clamp(1 - (e.clientY - b.top) / b.height),
-    });
-  }
   return (
     <>
       <section className="action-summary">
@@ -327,36 +328,15 @@ export function Editor({
               {open && (
                 <div className="mechanism-body">
                   {g === "gaze" && (
-                    <div className="gaze-box">
-                      <div
-                        className="joystick"
-                        role="group"
-                        aria-label="视线摇杆"
-                        onPointerDown={(e) => {
-                          e.currentTarget.setPointerCapture(e.pointerId);
-                          joy(e);
-                        }}
-                        onPointerMove={(e) => {
-                          if (e.buttons === 1) joy(e);
-                        }}
-                      >
-                        <i
-                          style={{
-                            left: inputValue("gaze_lr") * 100 + "%",
-                            top: (1 - inputValue("gaze_ud")) * 100 + "%",
-                          }}
-                        />
-                      </div>
-                      <div>
-                        <b>视线方向</b>
-                        <small>拖动控制点</small>
-                        <button
-                          onClick={() => change({ gaze_lr: 0.5, gaze_ud: 0.5 })}
-                        >
-                          居中
-                        </button>
-                      </div>
-                    </div>
+                    <GazePad key={draft.id + ":" + selectedStep}
+                      step={step} target={{ x: inputValue("gaze_lr"), y: inputValue("gaze_ud") }}
+                      onPoint={({ x, y }) => change({ gaze_lr: x, gaze_ud: y })}
+                      onBegin={onBeginGazeDraw}
+                      onStroke={path => {
+                        const next = drawGazePath(draft, selectedStep, path);
+                        edit({ draft: next }, "");
+                        onPreviewGazePath?.(next, selectedStep);
+                      }} />
                   )}
                   {g === "lids" && (
                     <label className="check">

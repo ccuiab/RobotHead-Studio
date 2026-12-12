@@ -1,16 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Cable, Check, CircuitBoard, Download, Home, PlugZap, Radio, RefreshCw,
-  RotateCcw, SlidersHorizontal, Terminal, Upload, X,
+  RotateCcw, SlidersHorizontal, Terminal, Upload,
 } from "lucide-react";
-import { groupIds, rest, trackOf, type Pose } from "../shared/model";
+import type { Pose } from "../shared/model";
+import type { CalibrationStatus } from "../shared/bridge";
 import {
-  boardWarning, conflicts, defaults, endpoint, homeSequence, mappingChanged,
+  boardWarning, conflicts, defaults, endpoint, mappingChanged,
   onlineMask, profileConfirmed, profileWarning, validProfile,
   type BoardStatus, type Profile, type ProfileData, type ProfileStatus,
 } from "../shared/hardware";
-import { parseAddress, swapRoute } from "./hardwareDraft";
-import { shortName, type ServoPatch, type ShaftInfo } from "./servoLayout";
+import { parseAddress, swapRoute, validateDraft } from "./hardwareDraft";
+import { patchServo, shortName, type ServoPatch, type ShaftInfo } from "./servoLayout";
 import { calibrationJogger, jogControl } from "./servoCalibration";
 import MotorTable from "./MotorTable";
 import ServoInspector from "./ServoInspector";
@@ -19,6 +20,8 @@ export interface HardwareEditState {
   dirty: boolean;
   busy: boolean;
   draft: Profile | null;
+  preview?: Profile;
+  expandedId?: string;
 }
 
 interface Props {
@@ -33,32 +36,22 @@ interface Props {
   review: ProfileData | null;
   onReview: (review: ProfileData) => void;
   boardStatus: BoardStatus;
+  calibration: CalibrationStatus;
   angles: Record<string, number>;
   emergency: boolean;
   port: string;
   logs: string[];
-  close: () => void;
   save: (p: Profile) => Promise<void>;
   notify: (s: string) => void;
   onPreview: (angles: Record<string, number>) => void;
 }
 
-const midpoint = Object.fromEntries(Object.keys(rest).map(k => [k, 0.5])) as Pose;
 const hex = (address: number) => address.toString(16).toUpperCase().padStart(2, "0");
-
-function validationError(draft: Profile) {
-  try {
-    validProfile(draft);
-    return "";
-  } catch (error) {
-    return (error as Error).message;
-  }
-}
 
 export default function Hardware({
   open, focusServoId, onSelectServo, onEditState, shaftInfo, profile, pose,
-  profileStatus, review, onReview, boardStatus, angles, emergency,
-  port, logs, close, save, notify, onPreview,
+  profileStatus, review, onReview, boardStatus, angles, emergency, calibration,
+  port, logs, save, notify, onPreview,
 }: Props) {
   const base = review?.profile ?? profile;
   const [edits, setEdits] = useState<Profile | null>(null);
@@ -66,6 +59,8 @@ export default function Hardware({
   const [ports, setPorts] = useState<string[]>([]);
   const [device, setDevice] = useState(port);
   const [busy, setBusy] = useState(false);
+  const [pingOK, setPingOK] = useState(false);
+  const pingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [linked, setLinked] = useState(true);
   const [wide, setWide] = useState(false);
   const [source, setSource] = useState("");
@@ -78,12 +73,10 @@ export default function Hardware({
   const confirmed = profileConfirmed(profileStatus, !!review?.needsReview);
   const loading = profileStatus === "loading";
   const dirty = useMemo(() => draft !== base && JSON.stringify(draft) !== JSON.stringify(base), [draft, base]);
-  const orderedDraft = useMemo(() => ({
-    ...draft, servos: groupIds.flatMap(group => draft.servos.filter(s => trackOf(s.dof) === group)),
-  }), [draft]);
   const selected = draft.servos.find(s => s.id === focusServoId)!;
   const applied = profile.servos.find(s => s.id === focusServoId)!;
-  const bad = conflicts(draft);
+  const bad = useMemo(() => conflicts(draft), [draft]);
+  const { preview, invalid, blocked } = useMemo(() => validateDraft(draft, profile, !!port), [draft, profile, port]);
   const collision = bad.includes(selected.id)
     ? draft.servos.find(s => s.id !== selected.id && endpoint(s) === endpoint(selected))
     : undefined;
@@ -94,29 +87,47 @@ export default function Hardware({
       ? "B0 与 B1 的 I²C 地址不能相同" : "";
   const error = addressError || (collision
     ? "B" + selected.board + " CH" + selected.ch + " 同时分配给" + shortName(selected) + "和" + shortName(collision)
-    : bad.length ? bad.length + " 路电机重复占用通道" : validationError(draft));
+    : bad.length ? bad.length + " 路电机重复占用通道" : invalid);
   const wiringChanged = mappingChanged(profile, draft);
   const online = onlineMask(boardStatus.boards);
-  const missingBoard = !!port && !boardStatus.bench && online !== 3;
-  const canHome = !!port && !busy && confirmed && !missingBoard && !dirty && !error;
-  const offlineBoard = !!port && boardStatus.bench && !boardStatus.boards[applied.board];
+  const missingBoard = !!port && online !== 3;
+  const pendingAddress = draft.addresses.some((address, i) => address !== profile.addresses[i]);
+  useLayoutEffect(() => {
+    setPingOK(false);
+    return () => clearTimeout(pingTimer.current);
+  }, [open, port, pendingAddress]);
+  async function ping() {
+    clearTimeout(pingTimer.current);
+    setPingOK(false);
+    const boards = await window.studio.ping();
+    if (!pendingAddress && onlineMask(boards) === 3) {
+      setPingOK(true);
+      pingTimer.current = setTimeout(() => setPingOK(false), 640);
+    }
+  }
+  const canHome = !!port && !busy && confirmed && !missingBoard && !dirty && !error &&
+    !["fault", "reconnect", "stopping"].includes(calibration.mode);
   const mismatch = endpoint(selected) !== endpoint(applied) ||
-    profile.addresses[applied.board] !== draft.addresses[selected.board];
+    selected.reverse !== applied.reverse || profile.addresses[applied.board] !== draft.addresses[selected.board];
   // The profile and its acknowledged endpoints stay together until application succeeds.
   // Draft limits must never move a stop while the operator is recording the other two points.
-  const control = jogControl(applied, {
-    port, confirmed, emergency, boardStatus, angles, pose, wide, jawLinked: linked,
-    busy: busy || loading || !open || !!bad.length || !!addressError, wiringChanged,
+  const jogProfile = port ? profile : preview;
+  const motor = jogProfile.servos.find(s => s.id === focusServoId)!;
+  const control = jogControl(motor, {
+    profile: jogProfile, port, confirmed, emergency, boardStatus, angles, pose, wide, jawLinked: linked,
+    calibrationReady: calibration.mode === "ready",
+    busy: busy || loading || !open || missingBoard || blocked, wiringChanged,
   });
   if (port && mismatch) control.degrees = undefined;
   const outside = control.degrees !== undefined &&
-    (control.degrees < applied.min || control.degrees > applied.max);
+    (control.degrees < motor.min || control.degrees > motor.max);
   if (outside && !control.expanded && port) control.blocked = true;
   const jog = useMemo(() => calibrationJogger(lines => window.studio.send(lines), onPreview), [onPreview]);
 
   useLayoutEffect(() => {
-    onEditState({ dirty: open && dirty, busy, draft: open ? draft : null });
-  }, [open, dirty, draft, busy, onEditState]);
+    onEditState({ dirty: open && dirty, busy, draft: open ? draft : null, preview: open ? preview : undefined,
+      expandedId: open && control.expanded ? focusServoId : undefined });
+  }, [open, dirty, draft, preview, busy, focusServoId, control.expanded, onEditState]);
   useLayoutEffect(() => {
     setWide(false);
     setLinked(true);
@@ -161,14 +172,14 @@ export default function Hardware({
     }
     setEdits(previous => {
       const p = previous ?? base;
-      return { ...p, servos: p.servos.map(s => s.id === id ? { ...s, ...patch } : s) };
+      return { ...p, servos: p.servos.map(s => s.id === id ? patchServo(s, patch) : s) };
     });
   }
 
   async function apply() {
     await save(validProfile(draft));
     replaceDraft(null);
-    notify(port && wiringChanged ? "已保存接线配置，请重新归位" : "接线档案已应用并保存");
+    notify("接线档案已应用并保存");
   }
 
   async function importProfile() {
@@ -184,26 +195,41 @@ export default function Hardware({
   }
 
   const replaceable = () => !dirty || window.confirm("替换尚未应用的硬件配置草稿？");
+  function calibrate(degrees: number, start: boolean) {
+    if (!port || !open || !confirmed || blocked || wiringChanged || !control.calibrationOnly ||
+        (start ? !control.canPosition : control.blocked)) return;
+    const { id, board, ch, reverse } = applied;
+    void run(() => window.studio.calibrate({
+      id, board, ch, reverse, degrees, start, address: profile.addresses[board],
+      revision: calibration.revision, singleJaw: !linked, expanded: control.expanded,
+    }));
+  }
   function testAngle(target: number) {
     if (control.blocked) return;
-    const output = () => jog(profile, applied, target, control);
+    if (control.calibrationOnly) return calibrate(target, false);
+    const output = () => jog(jogProfile, motor, target, control);
     if (port) void run(output);
     else void output().catch(e => notify(String(e)));
   }
-  const home = (target: Pose) => {
+  const home = () => {
     if (canHome) void run(() => {
       setWide(false);
       setLinked(true);
-      return window.studio.send(homeSequence(profile, target, boardStatus));
+      return window.studio.home(calibration.revision);
     });
   };
 
   if (!open) return null;
   const lockReason = !confirmed ? "请先核对档案" : wiringChanged ? "请先应用接线改动" :
-    missingBoard ? "驱动板未就绪" : offlineBoard ? "所选板已离线" :
-    emergency || control.degrees === undefined ? "请先归位" :
-    outside && !control.expanded ? "已超出原行程，请开启扩程或归位" : "";
-  const mode = !port ? "离线预览" : lockReason || "实体点动已就绪";
+    missingBoard ? "驱动板未就绪" :
+    calibration.mode === "stopping" ? "急停确认中" :
+    calibration.mode === "fault" || calibration.mode === "reconnect" ? "请重新连接" :
+    emergency && calibration.mode === "unsupported" ? "请更新联机固件" :
+    emergency && calibration.mode === "stopped" ? "已急停 · 请 PING" :
+    emergency && calibration.mode === "check" ? "请 PING 检查" :
+    emergency && !control.calibrationOnly ? "已锁定" :
+    control.jawWarning ? "联动已锁定" : outside && !control.expanded ? "行程超限" : "";
+  const mode = !port ? "离线预览" : lockReason || (control.calibrationOnly ? "单路校准" : "实体点动已就绪");
   const available = port ? [port] : ports;
   return (
     <>
@@ -213,7 +239,6 @@ export default function Hardware({
             <header>
               <Cable size={15} /><h2>USB 串口</h2>
               <span>Arduino Nano · 115200</span>
-              <b data-online={!!port}><i className="dot" />{port ? "已连接" : "未连接"}</b>
             </header>
             <div className="hw-controls">
               <select aria-label="串口" value={port || device} title={port || device}
@@ -239,7 +264,8 @@ export default function Hardware({
               {addr.map((value, i) => {
                 const changed = draft.addresses[i] !== profile.addresses[i];
                 const status = changed ? "待应用" : !port ? "未检测" : boardStatus.boards[i] ? "在线" : "离线";
-                return <label key={i} className="hw-address" data-board={i}>
+                return <label key={i} className="hw-address" data-board={i}
+                  data-ping-ok={!!port && !missingBoard && !pendingAddress && pingOK}>
                   <b>B{i}</b>
                   <span>0x</span>
                   <input aria-label={"板 " + i + " 地址"} title={"已应用地址 0x" + hex(profile.addresses[i])}
@@ -262,33 +288,24 @@ export default function Hardware({
               <details className="logs" onBlur={e => {
                 if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
               }} onKeyDown={e => {
-                if (e.key === "Escape") { e.preventDefault(); e.currentTarget.open = false; }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.currentTarget.open = false;
+                  e.currentTarget.querySelector("summary")?.focus();
+                }
               }}>
                 <summary><Terminal size={14} />串口日志</summary>
-                <pre className="scroll" tabIndex={0}>{logs.slice(-80).reverse().join("\n") || "暂无收发记录"}</pre>
+                <pre className="scroll" aria-label="串口收发记录" tabIndex={0}>{logs.slice(-80).reverse().join("\n") || "暂无收发记录"}</pre>
               </details>
             </header>
             <div className="hw-controls">
               <button disabled={!port || busy} title="检查已应用地址的板卡状态"
-                onClick={() => void run(() => window.studio.send(["PING"]))}>
+                onClick={() => void run(ping)}>
                 <Radio size={14} />PING
               </button>
-              <button disabled={!canHome} onClick={() => home(rest)} title="按已应用配置睁眼、闭嘴并解锁点动">
-                <Home size={14} />回自然姿态
+              <button disabled={!canHome} onClick={home} title="移动所有舵机至已应用的逐路默认位">
+                <Home size={14} />回默认位
               </button>
-              <button disabled={!canHome} onClick={() => home(midpoint)} title="将所有已接入的舵机移到标定的默认位">
-                50% 中位<span>（装舵臂）</span>
-              </button>
-              <label className="hw-bench" title="仅在另一块驱动板已断电或断开时启用">
-                <input type="checkbox" checked={boardStatus.bench}
-                  disabled={!port || busy || wiringChanged || (online !== 1 && online !== 2)}
-                  onChange={e => {
-                    const enabled = e.target.checked;
-                    if (enabled && !window.confirm("请确认另一块驱动板已断电或断开。启用单板调试后需要重新归位。")) return;
-                    void run(() => window.studio.setBench(enabled));
-                  }} />
-                单板调试
-              </label>
             </div>
           </div>
         </div>
@@ -299,10 +316,10 @@ export default function Hardware({
       </section>
 
       <div className="servo-dock">
-        <ServoInspector profile={orderedDraft} servo={selected} applied={applied} appliedAddress={profile.addresses[applied.board]}
+        <ServoInspector servo={selected} applied={applied} limits={motor} appliedAddress={profile.addresses[applied.board]}
           busy={busy || loading} control={control} wide={wide} linked={linked}
           onWide={setWide} onLinked={value => { setLinked(value); setWide(false); }}
-          onSelect={onSelectServo} onChange={change} onJog={testAngle} />
+          onChange={change} onJog={testAngle} onPosition={degrees => calibrate(degrees, true)} />
       </div>
 
       <div className="hardware-panel">
@@ -337,10 +354,9 @@ export default function Hardware({
         </div>
         <span className="hw-draft-status" role="status" data-dirty={dirty}>
           {dirty ? (source ? source + " · " : "") + (wiringChanged ? "接线更改待应用" : "校准更改待应用")
-            : !confirmed ? "档案待核对" : "角度为指令值，无位置反馈"}
+            : !confirmed ? "档案待核对" : null}
         </span>
         {dirty && <button disabled={busy} onClick={() => replaceDraft(null)}>放弃更改</button>}
-        <button className="hw-close" disabled={busy} onClick={close}><X size={14} />关闭</button>
         <button className="accent" title="应用并保存接线档案" disabled={busy || loading || !!error || (!dirty && confirmed)}
           onClick={() => void run(apply)}><Check size={15} />应用配置</button>
       </footer>

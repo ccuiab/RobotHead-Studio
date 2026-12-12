@@ -9,21 +9,30 @@ import {
 } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
 import { SerialConnection } from "./serialManager";
-import { audioCandidates } from "./audioPaths";
+import { absoluteAudioPath, audioCandidates, savedAudioPath } from "./audioPaths";
+import { saveArduinoSketch, sketchName } from "./arduinoSketch";
 import * as fs from "node:fs/promises";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { fixture, exercise } from "./smoke";
 import { randomUUID } from "node:crypto";
-import { linkLegacyInstances, validateProject } from "../shared/model";
+import { validateProject } from "../shared/model";
+import { DEMO_AUDIO } from "../shared/demonstration";
+import { parseProjectJSON } from "../shared/migration";
 import { addressCommand, loadProfileData, profileWarning, validProfile } from "../shared/hardware";
 import { ProfileStore, rememberHardwareProfile } from "./profileStore";
-import type { Action, AudioFile } from "../shared/bridge";
+import type { Action, AudioFile, CalibrationRequest } from "../shared/bridge";
 
 const smoke = process.argv.includes("--studio-smoke");
+const preview = process.argv.includes("--studio-preview");
 let smokeFiles: Awaited<ReturnType<typeof fixture>> | null = null;
-if (process.env.ROBOTHEAD_DEV_DATA && (!app.isPackaged || smoke)) {
-  app.setPath("userData", process.env.ROBOTHEAD_DEV_DATA);
+if (smoke || preview || (process.env.ROBOTHEAD_DEV_DATA && !app.isPackaged)) {
+  const data = preview && !smoke
+    ? path.join(app.getPath("appData"), "RobotHead Studio Preview", app.getVersion())
+    : process.env.ROBOTHEAD_DEV_DATA || mkdtempSync(path.join(tmpdir(), "robothead-smoke-"));
+  app.setPath("userData", data);
   app.setPath("sessionData", path.join(app.getPath("userData"), "session"));
   app.setAppLogsPath(path.join(app.getPath("userData"), "logs"));
 }
@@ -111,6 +120,10 @@ async function audioFile(p: string): Promise<AudioFile> {
     throw Error("音频格式不受支持");
   return { path: p, bytes: new Uint8Array(await fs.readFile(p)) };
 }
+async function demoAudio(): Promise<AudioFile> {
+  const file = await audioFile(path.join(app.getAppPath(), "dist", DEMO_AUDIO));
+  return { ...file, path: DEMO_AUDIO };
+}
 async function writeAtomic(p: string, content: string) {
   const tmp = p + "." + randomUUID() + ".tmp";
   try {
@@ -134,7 +147,7 @@ function confirmDiscard() {
   );
 }
 function handlers() {
-  const profiles = new ProfileStore(path.join(app.getPath("userData"), "hardware_profile.json"), saveJSON);
+  const profiles = new ProfileStore(smokeFiles?.appliedProfile ?? path.join(app.getPath("userData"), "hardware_profile.json"), saveJSON);
   let updatingProfile = false;
   async function updateProfile<T>(operation: () => Promise<T>) {
     if (updatingProfile) throw Error("请等待当前档案操作完成");
@@ -149,7 +162,11 @@ function handlers() {
     if (updatingProfile) throw Error(profileWarning);
     return profiles.requireConfirmed();
   }
-  ipcMain.handle("discard", confirmDiscard);
+  ipcMain.handle("discard", () => {
+    if (!smokeFiles) return confirmDiscard();
+    smokeFiles.discardRequests++;
+    return smokeFiles.allowDiscard;
+  });
   ipcMain.on("dirty", (_, v) => {
     dirty = Boolean(v);
   });
@@ -158,9 +175,7 @@ function handlers() {
   ipcMain.handle("project-open", async () => {
     const p = await pick("机器人动作工程", ["json"]);
     if (!p) return null;
-    const project = linkLegacyInstances(
-      validateProject(JSON.parse(await fs.readFile(p, "utf8"))),
-    );
+    const project = parseProjectJSON(await fs.readFile(p, "utf8"));
     let audio: AudioFile | null = null;
     if (project.audioPath) {
       for (const hint of audioCandidates(p, project.audioPath)) {
@@ -172,9 +187,18 @@ function handlers() {
         }
       }
     }
+    // A portable project's own soundtrack wins, even if it has the same name.
+    if (!audio && project.audioPath === DEMO_AUDIO) audio = await demoAudio().catch(() => null);
     projectPaths.add(p);
     if (audio) audioPaths.add(audio.path);
-    return { path: p, project, audio };
+    return {
+      path: p,
+      project: project.audioPath
+        ? { ...project, audioPath: audio?.path ??
+            (project.audioPath === DEMO_AUDIO ? DEMO_AUDIO : absoluteAudioPath(p, project.audioPath)) }
+        : project,
+      audio,
+    };
   });
   ipcMain.handle(
     "project-save",
@@ -193,7 +217,7 @@ function handlers() {
             ).filePath
           : targetPath);
       if (!p) return null;
-      await saveJSON(p, project);
+      await saveJSON(p, { ...project, audioPath: savedAudioPath(p, project.audioPath) });
       projectPaths.add(p);
       return p;
     },
@@ -208,25 +232,14 @@ function handlers() {
         Buffer.byteLength(content, "utf8") > 2 * 1024 * 1024
       )
         throw Error("程序内容为空或超过 2 MB");
-      // Arduino sketch names must start with a letter or digit and fit in 63 characters.
-      const stem =
-        String(suggestedName)
-          .replace(/\.ino$/i, "")
-          .replace(/[^a-z0-9_-]+/gi, "_")
-          .replace(/^[^a-z0-9]+|[_-]+$/gi, "")
-          .slice(0, 63) || "robot_head";
-      const reserved = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem);
       const { canceled, filePath } = await dialog.showSaveDialog(win, {
         title: "导出 Arduino 程序",
-        defaultPath: (reserved ? "robot_" : "") + stem + ".ino",
+        defaultPath: sketchName(String(suggestedName)),
         filters: [{ name: "Arduino 草图", extensions: ["ino"] }],
       });
       if (canceled || !filePath) return null;
       if (confirmed() !== profile) throw Error("接线档案已更改，请重新导出。");
-      if (!filePath.toLowerCase().endsWith(".ino"))
-        throw Error("请使用 .ino 文件扩展名");
-      await writeAtomic(filePath, content);
-      return filePath;
+      return saveArduinoSketch(filePath, content, writeAtomic);
     },
   );
   ipcMain.handle("audio", async () => {
@@ -237,6 +250,7 @@ function handlers() {
     return file;
   });
   ipcMain.handle("reload-audio", (_, p: string) => {
+    if (p === DEMO_AUDIO) return demoAudio();
     if (!audioPaths.has(p)) throw Error("请重新选择工程音乐");
     return audioFile(p);
   });
@@ -265,26 +279,31 @@ function handlers() {
     return p ? loadProfileData(profile) : null;
   });
   ipcMain.handle("ports", () => serial.ports());
+  ipcMain.handle("ping", () => serial.ping());
   ipcMain.handle("connect", (_, device) => updateProfile(async () => {
     const data = await profiles.load();
     await serial.connect(device, addressCommand(profiles.applied ?? data.profile));
   }));
   ipcMain.handle("disconnect", () => serial.disconnect());
-  ipcMain.handle("bench", (_, enabled) => updateProfile(() => serial.setBench(enabled === true)));
+  ipcMain.handle("calibrate", (_, request: CalibrationRequest) => serial.calibrate(request, confirmed()));
+  ipcMain.handle("home", (_, revision: number) => serial.home(revision, confirmed()));
   ipcMain.handle("send", (_, lines: string[]) => {
-    if (lines.length === 1 && ["STOP", "PING"].includes(lines[0])) return serial.send(lines);
-    if (/^ADDR,/i.test(lines[0])) throw Error("请通过应用配置更改地址");
+    if (!Array.isArray(lines) || !lines.length) throw Error("串口指令格式错误");
+    if (lines.length === 1 && lines[0] === "STOP") return serial.stop();
+    if (lines.length === 1 && lines[0] === "PING") return serial.send(lines);
+    if (!lines.every(line => typeof line === "string" && /^[FJ],/.test(line))) throw Error("串口指令格式错误");
     return serial.send(lines, confirmed());
   });
 }
 async function createWindow() {
   win = new BrowserWindow({
+    show: !smoke,
     width: 1500,
     height: 960,
     minWidth: 1030,
     minHeight: 720,
     backgroundColor: "#171b21",
-    title: app.name,
+    title: preview ? app.name + " · 预览" : app.name,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -299,6 +318,7 @@ async function createWindow() {
     if (dirty && !smoke && !confirmDiscard()) e.preventDefault();
   });
   const errors: string[] = [];
+  if (smoke) win.webContents.setAudioMuted(true);
   if (smoke)
     win.webContents.on("console-message", (_e, level, message) => {
       if (level === 3) errors.push(message);
@@ -323,7 +343,7 @@ async function createWindow() {
       path.join(app.getPath("userData"), "smoke.png"),
       png.toPNG(),
     );
-    const interactions = smokeFiles ? await exercise(win, smokeFiles) : [];
+    const interactions = smokeFiles ? await exercise(win, smokeFiles, () => dirty) : [];
     console.log(
       JSON.stringify({
         interactions,

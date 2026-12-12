@@ -32,11 +32,11 @@ test("all 21 factory channels have the specified closed/low, midpoint and open/h
   assert.equal(angle(servos.find(s => s.id === "lid_tl")!, .8), 114);
 });
 
-test("calibration requires two nonzero half-ranges and both jaw servos on one board", () => {
+test("legacy curve knots must be internal and both jaw servos must share a board", () => {
   for (const key of ["min", "max"] as const) {
     const p = defaults();
     p.servos[0][key] = p.servos[0].mid;
-    assert.throws(() => validProfile(p), /最小 < 默认位 < 最大/);
+    assert.throws(() => validProfile(p), /旧中点/);
   }
   const p = defaults();
   p.servos.find((s) => s.id === "JR")!.board = 0;

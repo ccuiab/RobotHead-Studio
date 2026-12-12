@@ -1,4 +1,4 @@
-import { angle, type Profile } from "./hardware";
+import { angle, curveMid, defaults, type Profile, type Servo } from "./hardware";
 import { servoSpecs } from "./servoSpecs";
 import { splitMouthTracks, type SavedProject } from "./migration";
 export { migrateProject as validateProject } from "./migration";
@@ -76,7 +76,13 @@ export interface StepTiming {
   offsetMs: number;
   durationMs: number;
 }
+export interface GazePoint {
+  x: number;
+  y: number;
+}
+export const MAX_GAZE_POINTS = 64;
 export interface ActionStep extends StepTiming {
+  gazePath?: GazePoint[];
   mode: ActionMode;
   easing: Easing;
   values: Sparse;
@@ -120,6 +126,10 @@ function cleanMs(ms: number) {
   return Math.abs(ms - nearest) <= 4 * Number.EPSILON * Math.abs(ms) ? nearest : ms;
 }
 const stepEnd = (step: StepTiming) => step.offsetMs + step.durationMs;
+const stepsEnd = (steps: readonly StepTiming[]) =>
+  steps.reduce((end, step) => Math.max(end, stepEnd(step)), 0);
+const trailingHold = (steps: readonly StepTiming[], total: number) =>
+  Math.max(0, total - stepsEnd(steps));
 const gapBefore = (steps: readonly StepTiming[], i: number) =>
   i === 0 ? 0 : Math.max(0, steps[i].offsetMs - stepEnd(steps[i - 1]));
 export const sequentialSteps = (steps: readonly StepTiming[]) => steps[0]?.offsetMs === 0 &&
@@ -144,7 +154,7 @@ function packTimings<T extends StepTiming>(steps: readonly T[], gaps: readonly n
 }
 function packSteps(clip: Clip, steps: ActionStep[], gaps: number[]): Clip {
   const packed = packTimings(steps, gaps);
-  const durationMs = stepEnd(packed.at(-1)!);
+  const durationMs = stepEnd(packed.at(-1)!) + trailingHold(clip.steps, clip.durationMs);
   return durationMs <= projectLimitMs ? { ...clip, steps: packed, durationMs } : clip;
 }
 
@@ -155,7 +165,7 @@ export function addClipStep(clip: Clip): { clip: Clip; selectedStep: number } {
   const awayFromRest = (Object.keys(prev.values) as Dof[]).some(d =>
     Math.abs(prev.values[d]! - rest[d]) > 1e-6);
   const step: ActionStep = {
-    offsetMs: Math.max(...steps.map(stepEnd)) + Math.round(prev.durationMs * 0.5),
+    offsetMs: Math.max(clip.durationMs, stepsEnd(steps)) + Math.round(prev.durationMs * 0.5),
     durationMs: Math.max(20, Math.round(prev.durationMs)),
     mode: "target",
     easing: "linear",
@@ -180,9 +190,9 @@ export function setClipStepDuration(clip: Clip, index: number, durationMs: numbe
   if (!clip.steps[index] || Number.isNaN(durationMs)) return clip;
   const d = clamp(Math.round(durationMs), 20, maxTimingMs);
   const steps = clip.steps.map((s, i) => i === index ? { ...s, durationMs: d } : s);
-  if (steps.length === 1 || sequentialSteps(clip.steps))
+  if (sequentialSteps(clip.steps))
     return packSteps(clip, steps, steps.map((_, i) => gapBefore(clip.steps, i)));
-  const end = steps.reduce((max, step) => Math.max(max, stepEnd(step)), d);
+  const end = stepsEnd(steps) + trailingHold(clip.steps, clip.durationMs);
   return end <= projectLimitMs ? { ...clip, steps, durationMs: end } : clip;
 }
 
@@ -198,7 +208,8 @@ export function setClipTotalDuration(clip: Clip, totalDurationMs: number): Clip 
   if (Number.isNaN(totalDurationMs) || steps.length > maxTimingMs) return clip;
   const minTotal = clamp(steps.length * 20, 20, maxTimingMs);
   const total = clamp(Math.round(totalDurationMs), minTotal, maxTimingMs);
-  if (steps.length === 1) return setClipStepDuration(clip, 0, total);
+  if (steps.length === 1)
+    return { ...clip, durationMs: total, steps: [{ ...steps[0], offsetMs: 0, durationMs: total }] };
   const minimum = total >= steps.length * 20 ? 20 : 1;
   if (!sequentialSteps(steps)) {
     // Imported parallel steps keep their overlap when the total changes.
@@ -246,18 +257,14 @@ export function clipTracks(c: Clip) {
 export function ease(_curve: Easing, phase: number) {
   return clamp(phase);
 }
+function followFactor(d: Dof, gaze: number) {
+  const delta = gaze - 0.5;
+  return 1 + (d.startsWith("lid_t") ? Math.min(delta, 0) * 0.8 : -Math.max(delta, 0) * 0.4);
+}
 export function followLids(p: Pose, enabled: boolean): Pose {
   if (!enabled) return p;
-  const delta = p.gaze_ud - 0.5,
-    result = { ...p };
-  for (const d of groups.lids)
-    result[d] = clamp(
-      p[d] *
-        (1 +
-          (d.startsWith("lid_t")
-            ? Math.min(delta, 0) * 0.8
-            : -Math.max(delta, 0) * 0.4)),
-    );
+  const result = { ...p };
+  for (const d of groups.lids) result[d] = clamp(p[d] * followFactor(d, p.gaze_ud));
   return result;
 }
 function scaleTimings(steps: readonly StepTiming[], from: number, to: number): StepTiming[] {
@@ -285,6 +292,7 @@ export function placedSteps(clip: Clip, item: Item) {
       ),
     );
     const timing = timings[stepIndex];
+    const { gazePath, ...basic } = s;
     return Object.keys(values).length
       ? [
           {
@@ -292,7 +300,8 @@ export function placedSteps(clip: Clip, item: Item) {
             stepIndex,
             end: item.startMs + stepEnd(timing),
             step: {
-              ...s,
+              ...basic,
+              ...(item.track === "gaze" && gazePath ? { gazePath } : {}),
               values,
               offsetMs: item.startMs + timing.offsetMs,
               durationMs: timing.durationMs,
@@ -320,6 +329,34 @@ function valueAt(s: Transition, ms: number) {
   const phase = (ms - s.start) / s.duration;
   return s.from + (s.to - s.from) * ease("linear", phase);
 }
+// The connector from the current pose is part of the same arc-length
+// clock. Both axes expose identical turning times to playback and export.
+function gazeLegs(from: GazePoint, path: GazePoint[], start: number, end: number, duration: number) {
+  let total = 0;
+  const points = path.map((point, index) => {
+    const previous = index ? path[index - 1] : from;
+    const length = Math.hypot(point.x - previous.x, point.y - previous.y);
+    total += length;
+    return { point, distance: total, length };
+  });
+  let cursor = start;
+  const legs: Array<{ point: GazePoint; start: number; end: number; duration: number }> = [];
+  for (const { point, distance, length } of points) {
+    if (!length) continue;
+    const next = distance === total ? end : Math.min(end, start + duration * (distance / total));
+    // Two vertices may land on the same representable timestamp far into
+    // a show. Keep the final point at that instant without a zero-time ramp.
+    if (next === cursor) {
+      const last = legs.at(-1);
+      if (last) last.point = point;
+      continue;
+    }
+    legs.push({ point, start: cursor, end: next, duration: duration * (length / total) || next - cursor });
+    cursor = next;
+  }
+  return legs;
+}
+
 function transitions(p: Project, startPose = rest) {
   const lanes = new Map<Dof, Transition[]>();
   const clips = new Map(p.clips.map((c) => [c.id, c]));
@@ -328,28 +365,38 @@ function transitions(p: Project, startPose = rest) {
       placedSteps(clips.get(item.clipId)!, item).map(placed => ({ ...placed, item })),
     )
     .sort((a, b) => a.step.offsetMs - b.step.offsetMs);
+  function begin(d: Dof, start: number) {
+    const lane = lanes.get(d) ?? [];
+    // An overlapping action supersedes future turns on this axis only.
+    while (lane.length && lane.at(-1)!.start > start) lane.pop();
+    const previous = lane.at(-1);
+    lanes.set(d, lane);
+    return { lane, from: previous ? valueAt(previous, start) : startPose[d] };
+  }
   for (const { item, step, source, stepIndex, end } of ordered) {
+    if (step.gazePath) {
+      const horizontal = begin("gaze_lr", step.offsetMs);
+      const vertical = begin("gaze_ud", step.offsetMs);
+      const origin = { x: horizontal.from, y: vertical.from };
+      const legs = gazeLegs(origin, step.gazePath, step.offsetMs, end, step.durationMs);
+      for (const { point, start, end, duration } of legs) {
+        const segment = { source, stepIndex, item, start, end, duration };
+        horizontal.lane.push({ ...segment, from: horizontal.from, raw: point.x, to: point.x });
+        vertical.lane.push({ ...segment, from: vertical.from, raw: point.y, to: point.y });
+        horizontal.from = point.x;
+        vertical.from = point.y;
+      }
+      continue;
+    }
     for (const [key, v] of Object.entries(step.values)) {
       const d = key as Dof;
-      const lane = lanes.get(d) ?? [];
-      const previous = lane.at(-1);
-      // A later change takes over this channel at its instantaneous position.
-      const from = previous ? valueAt(previous, step.offsetMs) : startPose[d];
+      const { lane, from } = begin(d, step.offsetMs);
       const raw =
         step.mode === "rest" ? rest[d] : step.mode === "target" ? v : from + v;
-      const to = clamp(raw);
       lane.push({
-        source,
-        stepIndex,
-        item,
-        start: step.offsetMs,
-        end,
-        duration: step.durationMs,
-        from,
-        raw,
-        to,
+        source, stepIndex, item, start: step.offsetMs, end, duration: step.durationMs,
+        from, raw, to: clamp(raw),
       });
-      lanes.set(d, lane);
     }
   }
   return lanes;
@@ -426,7 +473,7 @@ export function targetDraft(c: Clip, _profile?: Profile): Clip {
       ...s,
       mode: "target",
       easing: "linear",
-      values: targets.get(s) ?? s.values,
+      values: s.gazePath ? s.values : targets.get(s) ?? s.values,
     })),
   };
 }
@@ -491,6 +538,81 @@ function limitingMinimum(a: RelativeMinimum | undefined, b: RelativeMinimum): Re
 function scaledMinimum({ info, basisMs }: RelativeMinimum, durationMs: number): MinDurationInfo {
   return basisMs === durationMs ? info : { ...info, minMs: ceilMs(info.minMs * durationMs / basisMs) };
 }
+// Between takeovers and gaze midpoint crossings, lid position is a product
+// of two linear ramps. Its slope is linear on either side of the servo midpoint.
+function mappedPeak(servo: Servo, a: number, b: number, f: number, g: number) {
+  const linear = (b - a) * f + (g - f) * a;
+  const quadratic = (b - a) * (g - f);
+  const slope = (t: number) => linear + 2 * quadratic * t;
+  const cuts = [0, 1];
+  const constant = a * f - 0.5;
+  if (quadratic === 0) {
+    if (linear) cuts.push(-constant / linear);
+  } else {
+    const discriminant = linear * linear - 4 * quadratic * constant;
+    if (discriminant > 0) {
+      // Obtain the second root from the product to avoid cancellation.
+      const q = -0.5 * (linear + Math.sign(linear || 1) * Math.sqrt(discriminant));
+      cuts.push(q / quadratic, constant / q);
+    }
+  }
+  const edges = cuts.filter(t => t >= 0 && t <= 1).sort((x, y) => x - y);
+  let peak = 0;
+  for (let i = 1; i < edges.length; i++) {
+    const left = edges[i - 1], right = edges[i];
+    if (right <= left) continue;
+    const mid = (left + right) / 2;
+    const upper = constant + mid * (linear + mid * quadratic) > 0;
+    const span = Math.abs(angle(servo, upper ? 1 : 0) - curveMid(servo));
+    peak = Math.max(peak, 2 * span * Math.max(Math.abs(slope(left)), Math.abs(slope(right))));
+  }
+  const position = (t: number) => angle(servo, a * f + t * (linear + t * quadratic));
+  const turn = quadratic ? -linear / (2 * quadratic) : 0;
+  const middle = position(clamp(turn));
+  const travel = Math.abs(position(0) - middle) + Math.abs(position(1) - middle);
+  return { peak, travel };
+}
+
+function lidSpeeds(
+  lanes: Map<Dof, Transition[]>, base: Pose, servo: Servo, follow: boolean,
+  record: (source: Transition, peak: number, travel: number) => void,
+) {
+  const gaze = follow ? lanes.get("gaze_ud") ?? [] : [];
+  const lids = lanes.get(servo.dof) ?? [];
+  const cuts = new Set<number>();
+  for (const lane of [gaze, lids]) {
+    for (const [i, s] of lane.entries()) {
+      const end = Math.min(s.end, lane[i + 1]?.start ?? s.end);
+      cuts.add(s.start);
+      cuts.add(end);
+      if (lane === gaze && s.from !== s.to) {
+        const cross = s.start + s.duration * (0.5 - s.from) / (s.to - s.from);
+        if (cross > s.start && cross < end) cuts.add(cross);
+      }
+    }
+  }
+  const times = [...cuts].sort((x, y) => x - y);
+  let gi = -1, li = -1;
+  for (let i = 1; i < times.length; i++) {
+    const start = times[i - 1], end = times[i];
+    while (gi + 1 < gaze.length && gaze[gi + 1].start <= start) gi++;
+    while (li + 1 < lids.length && lids[li + 1].start <= start) li++;
+    const eye = gaze[gi], lid = lids[li];
+    const at = (t: number) => lid ? valueAt(lid, t) : base[servo.dof];
+    const factor = (t: number) => follow ? followFactor(servo.dof, eye ? valueAt(eye, t) : base.gaze_ud) : 1;
+    const a = at(start), b = at(end), f = factor(start), g = factor(end);
+    if (a === b && f === g) continue;
+    const { peak, travel } = mappedPeak(servo, a, b, f, g);
+    // Keep the original duration for whole ramps. Subtracting absolute times
+    // can round an exact servo floor up by one millisecond.
+    const duration = lid?.start === start && lid.end === end ? lid.duration :
+      eye?.start === start && eye.end === end ? eye.duration : end - start;
+    const speed = cleanMs(peak * 1000 / duration);
+    if (a !== b) record(lid, speed, travel);
+    if (f !== g && (a || b)) record(eye, speed, travel);
+  }
+}
+
 export function evaluateTimelineDiagnostics(
   p: Project,
   profile: Profile,
@@ -504,9 +626,42 @@ export function evaluateTimelineDiagnostics(
     const timings = itemStepTimings(clips.get(item.clipId)!, item);
     return [item.id, { timings, minima: timings.map(t => stationaryMinimum(t.durationMs)) }];
   }));
-  for (const [dof, lane] of transitions(p, startPose)) {
+  const lanes = transitions(p, startPose);
+  function measure(s: Transition, m: Servo, travelDeg: number, degPerSec: number) {
+    const itemId = s.item.id;
+    const info = speeds.get(itemId) ?? { peakDegPerSec: 0, maxLimitDegPerSec: 0, overSpeed: false };
+    const limitDegPerSec = servoSpecs[m.id].maxDegPerSec;
+    const { timings, minima } = rows.get(itemId)!;
+    const duration = timings[s.stepIndex].durationMs;
+    const minMs = Math.max(20, ceilMs(degPerSec * duration / limitDegPerSec));
+    if (degPerSec && minMs > minima[s.stepIndex].minMs) {
+      minima[s.stepIndex] = {
+        minMs, bottleneckServoId: m.id, bottleneckDof: m.dof, travelDeg,
+        maxDegPerSec: limitDegPerSec, tooFast: cleanMs(duration) < minMs,
+      };
+    }
+    info.peakDegPerSec = Math.max(info.peakDegPerSec, degPerSec);
+    info.maxLimitDegPerSec = Math.max(info.maxLimitDegPerSec, limitDegPerSec);
+    if (degPerSec > limitDegPerSec) {
+      info.overSpeed = true;
+      speedWarnings.push({ itemId, dof: m.dof, servoId: m.id, degPerSec, limitDegPerSec });
+    }
+    speeds.set(itemId, info);
+  }
+  // A path owns one logical duration and one warning per motor, regardless
+  // of how many vertices were retained by the drawing tool.
+  const pathMotion = new Map<string, { source: Transition; servo: Servo; peak: number; travel: number }>();
+  function recordMotion(s: Transition, m: Servo, travel: number, speed: number) {
+    if (s.item.track !== "gaze" || !s.source.gazePath) return measure(s, m, travel, speed);
+    const key = JSON.stringify([s.item.id, s.stepIndex, m.id]);
+    const motion = pathMotion.get(key) ?? { source: s, servo: m, peak: 0, travel: 0 };
+    motion.peak = Math.max(motion.peak, speed);
+    motion.travel += travel;
+    pathMotion.set(key, motion);
+  }
+  for (const [dof, lane] of lanes) {
     const servos = profile.servos.filter((s) => s.dof === dof);
-    for (const s of lane) {
+    for (const [index, s] of lane.entries()) {
       const itemId = s.item.id;
       if (Math.abs(s.raw - s.to) > 1e-4) {
         violations.push({
@@ -527,46 +682,37 @@ export function evaluateTimelineDiagnostics(
           ),
         });
       }
-      const info = speeds.get(itemId) ?? {
-        peakDegPerSec: 0,
-        maxLimitDegPerSec: 0,
-        overSpeed: false,
-      };
+      if (s.item.track === "lids") continue;
+      const end = Math.min(s.end, lane[index + 1]?.start ?? s.end);
+      if (end <= s.start) continue;
+      const duration = end === s.end ? s.duration : end - s.start;
+      const to = valueAt(s, end);
       for (const m of servos) {
-        const limitDegPerSec = servoSpecs[m.id].maxDegPerSec;
-        const travelDeg = Math.abs(angle(m, s.to) - angle(m, s.from));
-        const degPerSec = travelDeg * 1000 / s.duration;
-        const minMs = Math.max(20, Math.ceil(travelDeg * 1000 / limitDegPerSec));
-        const { minima } = rows.get(itemId)!;
-        if (travelDeg && minMs > minima[s.stepIndex].minMs) {
-          minima[s.stepIndex] = {
-            minMs,
-            bottleneckServoId: m.id,
-            bottleneckDof: dof,
-            travelDeg,
-            maxDegPerSec: limitDegPerSec,
-            tooFast: cleanMs(s.duration) < minMs,
-          };
-        }
-        info.peakDegPerSec = Math.max(info.peakDegPerSec, degPerSec);
-        info.maxLimitDegPerSec = Math.max(
-          info.maxLimitDegPerSec,
-          limitDegPerSec,
-        );
-        if (degPerSec > limitDegPerSec) {
-          info.overSpeed = true;
-          speedWarnings.push({
-            itemId,
-            dof,
-            servoId: m.id,
-            degPerSec,
-            limitDegPerSec,
-          });
+        // A straight, single-ramp command uses its rounded endpoint travel.
+        // Unequal slopes need the actual peak. Keep sub-degree path edges
+        // continuous so adding vertices cannot change the path speed.
+        if (curveMid(m) * 2 === m.min + m.max && !(s.item.track === "gaze" && s.source.gazePath)) {
+          const travel = Math.abs(angle(m, to) - angle(m, s.from));
+          measure(s, m, travel, travel * 1000 / duration);
+        } else {
+          const { travel, peak } = mappedPeak(m, s.from, to, 1, 1);
+          recordMotion(s, m, travel, cleanMs(peak * 1000 / duration));
         }
       }
-      speeds.set(itemId, info);
     }
   }
+  for (const m of profile.servos.filter(m => trackOf(m.dof) === "lids")) {
+    const motion = new Map<Transition, { peak: number; travel: number }>();
+    for (const s of lanes.get(m.dof) ?? []) motion.set(s, { peak: 0, travel: 0 });
+    lidSpeeds(lanes, startPose, m, p.follow, (source, peak, travel) => {
+      const total = motion.get(source) ?? { peak: 0, travel: 0 };
+      total.peak = Math.max(total.peak, peak);
+      total.travel += travel;
+      motion.set(source, total);
+    });
+    for (const [s, { travel, peak }] of motion) recordMotion(s, m, travel, peak);
+  }
+  for (const { source, servo, travel, peak } of pathMotion.values()) measure(source, servo, travel, peak);
   const minDurations = new Map<string, MinDurationInfo>();
   const instanceMinDurations = new Map<string, MinDurationInfo>();
   const resizeLimits = new Map<string, RelativeMinimum>();
@@ -728,14 +874,30 @@ export function instanceKey(item: Item) {
     : JSON.stringify([item.clipId, item.startMs]);
 }
 
+// Legacy cuts scale with the placement and may be much shorter than a
+// clock tick at 24 hours. Check precision where each edge actually lands.
+function representableStep(step: StepTiming, startMs = 0) {
+  // A calibrated half-range can span 180°. Keep the speed and resize
+  // ratios finite even when scaled over the longest allowed placement.
+  const maxSlope = 2 * 180 * 1000;
+  return step.durationMs > 0 && Number.isFinite(maxSlope * projectLimitMs / step.durationMs) &&
+    startMs + stepEnd(step) > startMs + step.offsetMs;
+}
 function validStepTimings(timings: unknown, count: number, total: number): timings is StepTiming[] {
   if (!Array.isArray(timings) || timings.length !== count) return false;
   for (const s of timings) {
     if (!s || !Number.isFinite(s.offsetMs) || s.offsetMs < 0 ||
-        !Number.isFinite(s.durationMs) || s.durationMs <= 0 || stepEnd(s) > total + 1e-7)
+        !Number.isFinite(s.durationMs) || !representableStep(s) || stepEnd(s) > total + 1e-7)
       return false;
   }
   return true;
+}
+
+function validPlacementTiming(clip: Clip, item: Item) {
+  if (!representableStep({ offsetMs: item.startMs, durationMs: item.durationMs })) return false;
+  if (item.stepTimings !== undefined &&
+      !validStepTimings(item.stepTimings, clip.steps.length, item.durationMs)) return false;
+  return itemStepTimings(clip, item).every(t => representableStep(t, item.startMs));
 }
 
 export function moveOrResizeInstance(
@@ -788,42 +950,48 @@ export function moveOrResizeInstance(
     } else if (!patch.stepTimings && item.stepTimings && scale !== 1) {
       next.stepTimings = scaleTimings(item.stepTimings, item.durationMs, next.durationMs);
     }
-    if (next.stepTimings !== undefined && !validStepTimings(next.stepTimings,
-      p.clips.find(c => c.id === item.clipId)!.steps.length, next.durationMs)) return null;
+    const clip = p.clips.find(c => c.id === item.clipId)!;
+    if (!validPlacementTiming(clip, next)) return null;
     items.push(next);
   }
   return { ...p, items };
 }
 
-function instanceSequence(p: Project, itemId: string): StepTiming[] | null {
+function instanceSequence(p: Project, itemId: string) {
   const item = p.items.find(i => i.id === itemId);
   const clip = item && p.clips.find(c => c.id === item.clipId);
   if (!item || !clip) return null;
   const timings = itemStepTimings(clip, item);
-  return sequentialSteps(timings) ? timings : null;
+  return sequentialSteps(timings) ? { item, timings } : null;
 }
 
-function repackInstance(p: Project, itemId: string, timings: StepTiming[], gaps: number[]) {
+function repackInstance(
+  p: Project, sequence: NonNullable<ReturnType<typeof instanceSequence>>,
+  timings: StepTiming[], gaps: number[],
+) {
   const stepTimings = packTimings(timings, gaps);
-  return moveOrResizeInstance(p, itemId, { durationMs: stepEnd(stepTimings.at(-1)!), stepTimings });
+  const durationMs = stepEnd(stepTimings.at(-1)!) + trailingHold(sequence.timings, sequence.item.durationMs);
+  return moveOrResizeInstance(p, sequence.item.id, { durationMs, stepTimings });
 }
 
 export function editInstanceStepDuration(
   p: Project, itemId: string, stepIndex: number, durationMs: number, stepMinMs: number,
 ): Project | null {
-  const timings = instanceSequence(p, itemId);
-  if (!timings?.[stepIndex] || !Number.isFinite(durationMs + stepMinMs)) return null;
+  const sequence = instanceSequence(p, itemId);
+  if (!sequence || !sequence.timings[stepIndex] || !Number.isFinite(durationMs + stepMinMs)) return null;
+  const { timings } = sequence;
   const duration = Math.max(20, stepMinMs, Math.round(durationMs));
   const steps = timings.map((s, i) => i === stepIndex ? { ...s, durationMs: duration } : s);
-  return repackInstance(p, itemId, steps, timings.map((_, i) => gapBefore(timings, i)));
+  return repackInstance(p, sequence, steps, timings.map((_, i) => gapBefore(timings, i)));
 }
 
 export function editInstanceStepGap(p: Project, itemId: string, stepIndex: number, gapMs: number): Project | null {
-  const timings = instanceSequence(p, itemId);
-  if (stepIndex < 1 || !timings?.[stepIndex] || !Number.isFinite(gapMs)) return null;
+  const sequence = instanceSequence(p, itemId);
+  if (stepIndex < 1 || !sequence || !sequence.timings[stepIndex] || !Number.isFinite(gapMs)) return null;
+  const { timings } = sequence;
   const gap = Math.max(0, Math.round(gapMs));
   const gaps = timings.map((_, i) => i === stepIndex ? gap : gapBefore(timings, i));
-  return repackInstance(p, itemId, timings, gaps);
+  return repackInstance(p, sequence, timings, gaps);
 }
 
 export type StepDivider = { kind: "joint" | "end" | "start"; stepIndex: number };
@@ -831,7 +999,7 @@ export function dragInstanceDivider(
   p: Project, itemId: string, divider: StepDivider, targetRelMs: number, stepMins: readonly number[],
 ): { project: Project | null; clampedMs: number | null; clampedStepIndex: number | null } {
   const unchanged = { project: null, clampedMs: null, clampedStepIndex: null };
-  const timings = instanceSequence(p, itemId);
+  const timings = instanceSequence(p, itemId)?.timings;
   if (!timings || !Number.isFinite(targetRelMs)) return unchanged;
   const { kind, stepIndex } = divider;
   const leftIndex = kind === "end" ? stepIndex : stepIndex - 1;
@@ -858,18 +1026,44 @@ export function dragInstanceDivider(
   return { project: moveOrResizeInstance(p, itemId, { stepTimings }), clampedMs, clampedStepIndex };
 }
 
-export function repairInstanceMinDurations(
+function repairCandidate(
   p: Project, itemId: string, stepMins: readonly MinDurationInfo[], totalMinMs: number,
 ): Project | null {
-  const timings = instanceSequence(p, itemId);
-  if (timings && timings.length > 1 && stepMins.length === timings.length) {
+  const sequence = instanceSequence(p, itemId);
+  if (sequence && sequence.timings.length > 1 && stepMins.length === sequence.timings.length) {
+    const { timings } = sequence;
     if (timings.some((s, i) => s.durationMs < stepMins[i].minMs)) {
       const steps = timings.map((s, i) => ({ ...s, durationMs: Math.max(s.durationMs, stepMins[i].minMs) }));
-      const repaired = repackInstance(p, itemId, steps, timings.map((_, i) => gapBefore(timings, i)));
+      const repaired = repackInstance(p, sequence, steps, timings.map((_, i) => gapBefore(timings, i)));
       if (repaired) return repaired;
     }
   }
   return moveOrResizeInstance(p, itemId, { durationMs: totalMinMs });
+}
+
+// Stretching a single instance changes its overlap with independent gaze
+// and eyelid tracks. Verify the candidate once, only on an explicit repair.
+export function checkDurationRepair(
+  p: Project, itemId: string, stepMins: readonly MinDurationInfo[], totalMinMs: number, profile: Profile,
+) {
+  const project = repairCandidate(p, itemId, stepMins, totalMinMs);
+  if (!project) return { project: null, reason: "collision" } as const;
+  if (p.follow) {
+    const row = project.items.find(i => i.id === itemId)!;
+    const key = instanceKey(row);
+    if (project.items.some(i => instanceKey(i) === key && (i.track === "gaze" || i.track === "lids"))) {
+      const diagnostics = evaluateTimelineDiagnostics(project, profile);
+      if (diagnostics.instanceMinDurations.get(key)?.tooFast)
+        return { project: null, reason: "follow" } as const;
+    }
+  }
+  return { project, reason: null } as const;
+}
+
+export function repairInstanceMinDurations(
+  p: Project, itemId: string, stepMins: readonly MinDurationInfo[], totalMinMs: number, profile = defaults(),
+): Project | null {
+  return checkDurationRepair(p, itemId, stepMins, totalMinMs, profile).project;
 }
 
 export function resizeInstanceEdge(
@@ -1160,9 +1354,11 @@ export function insertClip(
     )
   )
     throw Error("插入后动作结束时间超过工程的 24 小时上限。");
+  if (add.length && !validPlacementTiming(c, add[0])) throw Error("分段时长过短，请增加动作时长。");
   return { ...p, items: [...p.items, ...add] };
 }
 export function storeClip(p: Project, clip: Clip): Project {
+  if (!clip.steps.every(validGazePath)) throw Error("视线轨迹无效，请重新绘制。");
   const previous = p.clips.find((c) => c.id === clip.id);
   if (!previous) return { ...p, clips: [...p.clips, clip] };
   const before = clipTracks(previous),
@@ -1182,6 +1378,8 @@ export function storeClip(p: Project, clip: Clip): Project {
     const { legacyPlaceholder, ...row } = i;
     return [row];
   });
+  if (instances.some(i => i.clipId === clip.id && !validPlacementTiming(clip, i)))
+    throw Error("更新后分段时长过短，请增加动作时长。");
   const seen = new Set<string>();
   for (const anchor of instances) {
     if (anchor.clipId !== clip.id || !added.length) continue;
@@ -1207,6 +1405,18 @@ export function storeClip(p: Project, clip: Clip): Project {
 }
 const finite = (x: unknown, min: number, max: number) =>
   typeof x === "number" && Number.isFinite(x) && x >= min && x <= max;
+function validGazePath(step: ActionStep) {
+  const path = step.gazePath;
+  if (path === undefined) return true;
+  if (step.mode !== "target" || !Array.isArray(path) || path.length < 2 || path.length > MAX_GAZE_POINTS)
+    return false;
+  for (const point of path) {
+    if (!point || Array.isArray(point) || !finite(point.x, 0, 1) || !finite(point.y, 0, 1)) return false;
+  }
+  const last = path.at(-1)!;
+  return step.values.gaze_lr === last.x && step.values.gaze_ud === last.y &&
+    path.some(point => point.x !== last.x || point.y !== last.y);
+}
 export function validateV2Project(raw: unknown): Project {
   const saved = raw as SavedProject;
   const fail = (): never => {
@@ -1240,15 +1450,18 @@ export function validateV2Project(raw: unknown): Project {
     for (const step of c.steps) {
       if (
         !step ||
+        typeof step.mode !== "string" ||
         !Object.hasOwn(modeNames, step.mode) ||
         !savedEasings.includes(step.easing) ||
         !finite(step.offsetMs, 0, c.durationMs) ||
         !finite(step.durationMs, Number.MIN_VALUE, c.durationMs) ||
+        !representableStep(step) ||
         step.offsetMs + step.durationMs > c.durationMs + 1e-7 ||
         !step.values ||
         typeof step.values !== "object" ||
         Array.isArray(step.values) ||
-        !Object.keys(step.values).length
+        !Object.keys(step.values).length ||
+        !validGazePath(step)
       )
         fail();
       for (const [d, v] of Object.entries(step.values))
@@ -1275,7 +1488,7 @@ export function validateV2Project(raw: unknown): Project {
       ids.has(i.id) ||
       !finite(i.startMs, 0, 86400000) ||
       !finite(i.durationMs, Number.MIN_VALUE, projectLimitMs) ||
-      (i.stepTimings !== undefined && !validStepTimings(i.stepTimings, c!.steps.length, i.durationMs)) ||
+      !validPlacementTiming(c!, i) ||
       i.startMs + i.durationMs > projectLimitMs ||
       (i.instanceId !== undefined && typeof i.instanceId !== "string") ||
       (i.easingOverride !== undefined &&

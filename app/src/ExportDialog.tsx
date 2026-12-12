@@ -273,7 +273,7 @@ export default function ExportDialog({
           )}
         </details>
         <p className="export-note">
-          文件保存在所选路径。Arduino IDE 打开时可按提示创建同名草图目录。
+          程序会保存到同名草图目录，可直接在 Arduino IDE 打开。
           {standalone && "脱机程序仅包含舵机动作。"}
         </p>
       </div>

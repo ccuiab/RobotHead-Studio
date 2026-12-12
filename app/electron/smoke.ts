@@ -2,7 +2,8 @@ import type { BrowserWindow } from "electron";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { compileTimeline, groupIds, groupNames, newProject, validateProject } from "../shared/model";
-import { angle, commandedAngles, frames, type ProfileData } from "../shared/hardware";
+import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration, legacyDemonstration } from "../shared/demonstration";
+import { angle, commandedAngles, defaultAngle, defaults, frames, naturalAnchor, type ProfileData } from "../shared/hardware";
 
 export async function fixture(dir: string) {
   await fs.mkdir(dir, { recursive: true });
@@ -28,7 +29,13 @@ export async function fixture(dir: string) {
       44 + i * 2,
     );
   await fs.writeFile(file, b);
-  return { audio: file, project: path.join(dir, "编排检查.json"), profile: path.join(dir, "接线检查.json") };
+  const appliedProfile = path.join(dir, "模拟配置.json");
+  await fs.writeFile(appliedProfile, JSON.stringify(defaults()));
+  return {
+    audio: file, project: path.join(dir, "编排检查.json"),
+    profile: path.join(dir, "接线检查.json"), appliedProfile,
+    allowDiscard: true, discardRequests: 0,
+  };
 }
 export function dropPosition(left: number, width: number, lastItemEnd: number, zoom: number) {
   return left + Math.min(width - 1, lastItemEnd + zoom / 2);
@@ -37,8 +44,12 @@ export function dropPosition(left: number, width: number, lastItemEnd: number, z
 export async function exercise(
   win: BrowserWindow,
   files: Awaited<ReturnType<typeof fixture>>,
+  isDirty: () => boolean,
 ) {
   const js = (code: string) => win.webContents.executeJavaScript(code, true);
+  if (process.argv.includes("--force-prefers-reduced-motion") &&
+      !await js("matchMedia('(prefers-reduced-motion: reduce)').matches"))
+    throw Error("测试实例未启用减少动态效果");
   // Pointer capture checks the held buttons, which Electron reads from modifiers.
   const press = ({ x, y }: { x: number; y: number }) =>
     win.webContents.sendInputEvent({
@@ -94,11 +105,95 @@ export async function exercise(
     document.querySelector('[data-group="${group}"] .mechanism-toggle')?.getAttribute('aria-expanded') === 'true' &&
     !!document.querySelector('.transport button[aria-label=播放]')`;
   const afterPaint = () => js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
+  async function screenshot(name: string) {
+    await afterPaint();
+    const image = await win.webContents.capturePage();
+    await fs.writeFile(path.join(path.dirname(files.project), "..", name + ".png"), image.toPNG());
+  }
   await wait(`${hasPlayhead} && document.documentElement.dataset.modelReady === 'yes' &&
     JSON.stringify(Array.from(document.querySelectorAll('.view-actions button'), b => b.textContent.trim())) ===
       JSON.stringify(['重置视角', '外壳透视 (X)']) &&
     !document.querySelector('.model-state, .statusbar') && !document.body.innerText.includes('模型就绪') &&
     !Array.from(document.querySelectorAll('.editor button')).some(b => b.textContent.includes('播'))`);
+  async function checkDemo() {
+    const demo = demonstration();
+    const loaded = `document.title.startsWith(${JSON.stringify(demo.name)}) &&
+      document.querySelectorAll('.timeline-item').length === ${demo.items.length} &&
+      document.querySelector('.wave-file polygon')?.getAttribute('points')?.length > 4000 &&
+      ${timecode} === '00:00.000' && !!document.querySelector('button[aria-label=播放]')`;
+    await wait(loaded);
+    await screenshot("entertainer");
+    // Observe the real audio buffer while keeping the test window muted.
+    async function playSample() {
+      await js(`{
+        const proto = AudioBufferSourceNode.prototype, start = proto.start;
+        window.smokeScore = null;
+        proto.start = function (...args) {
+          proto.start = start;
+          start.apply(this, args);
+          const music = this.buffer;
+          if (music.getChannelData(0).some(v => Math.abs(v) > .01))
+            window.smokeScore = music.duration * 1000;
+        };
+        void 0;
+      }`);
+      await click('button[aria-label="播放"]');
+      await wait(`${timecode} > '00:00.100' && Math.abs(window.smokeScore - ${DEMO_DURATION_MS}) < 30`);
+      await click('button[aria-label="暂停"]');
+      await click('button[title="停止并归零"]');
+      await wait(loaded);
+    }
+    await playSample();
+    menu("save");
+    await wait("document.querySelector('.toast')?.textContent.includes('工程已保存')");
+    const project = validateProject(JSON.parse(await fs.readFile(files.project, "utf8")));
+    if (project.audioPath !== DEMO_AUDIO || project.items.length !== demo.items.length)
+      throw Error("示例保存时音乐或动作缺失");
+    menu("new");
+    await wait("!document.querySelector('.timeline-item, .wave-file')");
+    menu("open");
+    await wait(loaded);
+    await playSample();
+    await click(".toast button");
+    await click('.timeline-item[aria-label="循声张望 · 眼球"]');
+    const [demoWidth, demoHeight] = win.getSize();
+    for (const [width, height] of [[1500, 960], win.getMinimumSize()]) {
+      win.setSize(width, height);
+      await afterPaint();
+      await wait(`(() => {
+        const row = document.querySelector('.properties');
+        const steps = row.querySelectorAll('.prop-step input');
+        const gaps = row.querySelectorAll('.prop-gap input');
+        return steps.length === 4 && gaps.length === 3 &&
+          getComputedStyle(steps[0]).backgroundColor !== getComputedStyle(gaps[0]).backgroundColor &&
+          row.querySelector('.prop-total + button')?.textContent.includes('删除') &&
+          row.scrollWidth <= row.clientWidth && row.getBoundingClientRect().bottom <= innerHeight;
+      })()`);
+      await screenshot(`four-steps-${width}x${height}`);
+    }
+    win.setSize(demoWidth, demoHeight);
+    await afterPaint();
+    const sibling = path.join(path.dirname(files.project), DEMO_AUDIO);
+    await fs.copyFile(files.audio, sibling, fs.constants.COPYFILE_EXCL);
+    try {
+      const local = await js("window.studio.openProject().then(file => file.audio?.path)");
+      if (local !== sibling) throw Error("未优先读取工程目录中的音频");
+    } finally {
+      await fs.unlink(sibling);
+    }
+    const missing = path.join(path.dirname(files.project), "missing", DEMO_AUDIO);
+    await fs.writeFile(files.project, JSON.stringify({ ...project, audioPath: missing }));
+    if (await js("window.studio.openProject().then(file => !!file.audio)"))
+      throw Error("用内置音频替换了用户缺失的外部文件");
+
+    // Keep the fixed-time drag and frame tests on their original six clips.
+    const legacy = legacyDemonstration();
+    await fs.writeFile(files.project, JSON.stringify(legacy));
+    menu("open");
+    await wait(`document.title.startsWith(${JSON.stringify(legacy.name)}) && !document.querySelector('.wave-file')`);
+    await click(".toast button");
+  }
+  await checkDemo();
   const libraryTimings = Object.fromEntries(newProject().clips.map(c => [c.name, [c.steps.length, c.durationMs]]));
   await wait(`(() => {
     const expected = ${JSON.stringify(libraryTimings)};
@@ -147,11 +242,6 @@ export async function exercise(
     select.value = '${value}';
     select.dispatchEvent(new Event('change', { bubbles: true }));
   }`);
-  const screenshot = async (name: string) => {
-    await afterPaint();
-    const image = await win.webContents.capturePage();
-    await fs.writeFile(path.join(path.dirname(files.project), "..", name + ".png"), image.toPNG());
-  };
   const hardwareLayout = `(() => {
     const el = s => document.querySelector(s), rect = s => el(s).getBoundingClientRect();
     const v = rect('.viewport'), dock = rect('.servo-inspector'), panel = rect('.hardware-panel');
@@ -163,8 +253,8 @@ export async function exercise(
       bar.bottom === v.top && footer.top === dock.bottom && footer.bottom === innerHeight &&
       ['.connection', '.hardware-footer', '.rh-motors-scroll', '.servo-inspector'].every(s =>
         el(s).scrollWidth <= el(s).clientWidth + 1) &&
-      !el('.drawer-tabs') && document.querySelectorAll('.motor').length === 21 &&
-      document.querySelectorAll('.rh-calibration-field button').length === 3 &&
+      !el('.drawer-tabs, .hw-bench, .hw-close, .rh-calibration-heading nav') && document.querySelectorAll('.motor').length === 21 &&
+      [2, 3].includes(document.querySelectorAll('.rh-calibration-field button').length) &&
       v.left === dock.left && v.right === dock.right && v.bottom === dock.top &&
       panel.left === v.right && panel.top === v.top && panel.bottom === dock.bottom && panel.right === innerWidth &&
       el('.servo-inspector').scrollHeight <= el('.servo-inspector').clientHeight &&
@@ -183,7 +273,7 @@ export async function exercise(
     ['.studio-panes', '.timeline'].every(s => { const el = document.querySelector(s);
       return !el.inert && getComputedStyle(el).opacity === '1'; }) &&
     document.querySelector('.viewport canvas') === window.smokeCanvas && window.smokeLayoutStable()`;
-  type CloseMethod = "toolbar" | "panel" | "Escape";
+  type CloseMethod = "toolbar" | "Escape";
   async function openServoInspector() {
     await click(hardwareToggle);
     await wait(hardwareLayout);
@@ -193,11 +283,70 @@ export async function exercise(
       await js("document.querySelector('.hardware-btn').focus()");
       win.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
       win.webContents.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
-    } else await click(how === "toolbar" ? hardwareToggle : ".hw-close");
+    } else await click(hardwareToggle);
     await wait(studioLayout);
   }
   const [originalWidth, originalHeight] = win.getSize();
-  const sizes = [[1030, 900], [1440, 900], [1500, 960], [1030, 720]];
+  const sizes = [[1030, 900], [1440, 900], [1500, 960], win.getMinimumSize()];
+  const measurements: { label: string; before: object; after: object }[] = [];
+  const layoutRects = (selectors: string[]) => js(`Object.fromEntries(${JSON.stringify(selectors)}.map(s => {
+    const r = document.querySelector(s).getBoundingClientRect();
+    return [s, [r.x, r.y, r.width, r.height]];
+  }))`);
+  const anchors = [".port-pill", hardwareToggle];
+  async function checkLogs(name: string, empty = false) {
+    const controls = [...anchors, ".hw-output .hw-controls", ".viewport canvas", ".servo-inspector"];
+    const before = await layoutRects(controls);
+    await click(".logs summary");
+    await wait(`(() => {
+      const panel = document.querySelector('.logs pre'), r = panel.getBoundingClientRect();
+      const toolbar = document.querySelector('.hw-output .hw-controls').getBoundingClientRect();
+      return getComputedStyle(panel).backgroundColor === 'rgb(21, 29, 37)' &&
+        getComputedStyle(panel).userSelect === 'text' && panel.scrollWidth <= panel.clientWidth &&
+        r.top >= toolbar.bottom && r.right <= innerWidth && r.bottom <= innerHeight &&
+        [r.top + 6, r.top + r.height / 2, r.bottom - 6].every(y =>
+          document.elementFromPoint(r.left + 28, y) === panel);
+    })()`);
+    if (JSON.stringify(before) !== JSON.stringify(await layoutRects(controls))) throw Error("串口日志挤动了工作区");
+    if (empty) await wait("document.querySelector('.logs pre').textContent === '暂无收发记录'");
+    else {
+      await js(`{
+        const panel = document.querySelector('.logs pre');
+        panel.scrollTop = 48;
+        const selection = window.getSelection();
+        selection.selectAllChildren(panel);
+      }`);
+      await wait("window.getSelection().toString().length > 200 && document.querySelector('.logs pre').scrollTop > 0");
+      await js("window.getSelection().removeAllRanges(); document.querySelector('.logs pre').scrollTop = 0");
+    }
+    await screenshot(name);
+    await click(".logs summary");
+    await wait("!document.querySelector('details.logs').open");
+  }
+  async function checkExpansion(label: string, jaw: boolean) {
+    const toggle = ".rh-calibration-modes input";
+    const selectors = [...anchors, ".viewport canvas", ".servo-inspector", toggle,
+      ".rh-calibration-step button:first-child", ".rh-calibration-step button:last-child"];
+    if (jaw) selectors.push(".rh-calibration-modes select");
+    const before = await layoutRects(selectors);
+    await click(toggle);
+    await wait(`document.querySelector('${toggle}').checked && (() => {
+      const row = document.querySelector('.rh-calibration-modes');
+      const [label, message, jaw] = Array.from(row.children);
+      const a = label.getBoundingClientRect(), b = message.getBoundingClientRect();
+      return !!message.textContent && a.right < b.left && b.top < a.bottom && b.bottom > a.top &&
+        (!jaw || b.right < jaw.getBoundingClientRect().left) &&
+        message.scrollWidth <= message.clientWidth && row.scrollWidth <= row.clientWidth;
+    })()`);
+    await afterPaint();
+    const after = await layoutRects(selectors);
+    if (JSON.stringify(before) !== JSON.stringify(after))
+      throw Error("切换扩程时模型或校准区移动 " + JSON.stringify({ label, before, after }));
+    measurements.push({ label, before, after });
+    await screenshot(label);
+    await click(toggle);
+    await wait(`!document.querySelector('${toggle}').checked && ${hardwareLayout}`);
+  }
   for (const [width, height] of sizes) {
     win.setSize(width, height);
     await afterPaint();
@@ -236,10 +385,27 @@ export async function exercise(
     await click('button[title="新建动作"]');
     await click('button[title="停止并归零"]');
     await wait("document.querySelector('.properties.empty')?.textContent === '' && window.smokeLayoutStable()");
+    const toolbar = await layoutRects(anchors);
     await openServoInspector();
+    if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(anchors))) throw Error("进入硬件后串口状态移位");
     await screenshot(`hardware-${width}x${height}`);
+    if (height === 720) await checkLogs("logs-empty-minimum", true);
+    if (height === 960 || height === 720) {
+      await checkExpansion(`expanded-${width}x${height}`, false);
+      await click('.motor[data-servo-id="JL"] button');
+      await wait("!!document.querySelector('.rh-calibration-modes select')");
+      await checkExpansion(`jaw-expanded-${width}x${height}`, true);
+    }
     await closeServoInspector();
+    if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(anchors))) throw Error("离开硬件后串口状态移位");
   }
+  await fs.writeFile(path.join(path.dirname(files.project), "..", "layout.json"), JSON.stringify(measurements, null, 2));
+  for (let n = 0; n < 4; n++) {
+    await click(hardwareToggle);
+    await afterPaint();
+  }
+  await wait(`${studioLayout} && !document.querySelector('.viewport-stage').getAnimations().length &&
+    document.activeElement === document.querySelector('.hardware-btn')`);
   win.setSize(originalWidth, originalHeight);
   await afterPaint();
   await wait("!!document.querySelector('.properties.empty')");
@@ -301,14 +467,49 @@ export async function exercise(
     const servo = displayProfile.servos.find(s => s.id === "gaze_lr")!;
     const idx = displayProfile.servos.indexOf(servo);
     const order: string[] = await js("Array.from(document.querySelectorAll('.motor'), row => row.dataset.servoId)");
-    const start = order.indexOf(servo.id);
-    for (let n = 1; n <= order.length; n++) {
-      await clickDock("下一路");
-      await wait(selection(order[(start + n) % order.length]));
+    for (const id of order) {
+      await click(row(id) + " .rh-motors-select");
+      const motor = displayProfile.servos.find(s => s.id === id)!;
+      const key = naturalAnchor(motor);
+      const same = key === "min" ? "同最小" : "同最大";
+      await wait(`${selection(id)} &&
+        document.querySelectorAll('${capture}').length === ${key === "home" ? 3 : 2} &&
+        document.querySelector('${row(id)} [data-anchor=home]').textContent === '${key === "home" ? defaultAngle(motor) : same}'`);
     }
-    await clickDock("上一路");
-    await wait(selection(order[(start + order.length - 1) % order.length]));
+    await click(row("gaze_ud") + " button");
+    await wait(selection("gaze_ud"));
+    const face = await js(`(() => {
+      const r = document.querySelector('.viewport canvas').getBoundingClientRect();
+      return {x: Math.round(r.left + r.width / 2 - 140), y: Math.round(r.top + r.height / 2 - 95), width: 280, height: 190};
+    })()`);
+    const geometry = async () => {
+      await afterPaint();
+      return (await win.webContents.capturePage(face)).toBitmap();
+    };
+    await enterValue(jogSelector, "68");
+    await wait(`${servoOutput("gaze_ud")} === '68°'`);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const low = await geometry();
+    await enterValue(jogSelector, "74");
+    await wait(`${servoOutput("gaze_ud")} === '74°'`);
+    if (low.equals(await geometry())) throw Error("眼球标定前未随 68° 到 74° 变化");
+    await clickDock("设为最小");
+    await wait(`document.querySelector('${jogSelector}').min === '74'`);
+    if (!low.equals(await geometry())) throw Error("新最小位未在应用前复现原三维极限");
+    await click(".hardware-footer > button:not([class])");
     await selectGazeServo();
+    await enterValue(jogSelector, "119");
+    for (const [i, value] of [122, 140, 160].entries())
+      await enterValue(`.rh-calibration-field:nth-child(${i + 1}) input`, String(value));
+    const slider = `document.querySelector('${jogSelector}')`;
+    await wait(`${slider}.min === '122' && ${slider}.max === '160' && ${slider}.valueAsNumber >= 122 &&
+      ${servoOutput("gaze_lr")} === ${slider}.value + '°' &&
+      document.querySelector('.rh-calibration-target output').textContent === ${slider}.value + '°'`);
+    await enterValue(jogSelector, "140");
+    await clickDock("+1°");
+    await wait(`${slider}.value === '141' && ${servoOutput("gaze_lr")} === '141°'`);
+    await click(".hardware-footer > button:not([class])");
+    await wait(`${slider}.min === '60' && ${slider}.max === '120' && ${slider}.valueAsNumber <= 120`);
     const xray = "document.querySelector('.view-actions button[aria-pressed]').ariaPressed";
     const initial = await js(xray);
     await keyAt(hardwareToggle, "x");
@@ -327,10 +528,10 @@ export async function exercise(
     await enterValue(jogSelector, "180");
     await wait(`${servoOutput(servo.id)} === '180°'`);
     await clickDock("设为最大");
-    await clickDock("下一路");
+    await click(row("lid_tl") + " button");
     await selectGazeServo();
     await wait(`document.querySelectorAll('${profileInputs}')[2].valueAsNumber === 180 &&
-      !document.querySelector('${wide}').checked && document.querySelector('${jogSelector}').max === '${servo.max}'`);
+      !document.querySelector('${wide}').checked && document.querySelector('${jogSelector}').max === '180'`);
     await enterValue(jogSelector, String(servo.min + 2));
     await clickDock("−1°");
     await wait(`${servoOutput(servo.id)} === '${servo.min + 1}°'`);
@@ -342,11 +543,11 @@ export async function exercise(
     await clickDock("设为最大");
     const fields = `Array.from(document.querySelectorAll('${row(servo.id)} .rh-motors-angle'), el => Number(el.textContent))`;
     const captured = [servo.min + 1, servo.mid + 1, servo.max - 1];
-    await wait(`String(${fields}) === '${captured}' && document.querySelector('${jogSelector}').min === '${servo.min}'`);
+    await wait(`String(${fields}) === '${captured}' && document.querySelector('${jogSelector}').min === '${servo.min + 1}'`);
     await click(".hw-files button[title^=导出]");
     await wait("document.querySelector('.toast')?.textContent.includes('已导出接线档案')");
     const exported = JSON.parse(await fs.readFile(files.profile, "utf8"));
-    if (exported.servos[idx].mid !== captured[1]) throw Error("导出遗漏校准草稿");
+    if (defaultAngle(exported.servos[idx]) !== captured[1]) throw Error("导出遗漏校准草稿");
     await click(".hardware-footer > button:not([class])");
     await wait(`String(${fields}) === '${[servo.min, servo.mid, servo.max]}'`);
     await click(".hw-files button[title^=导入]");
@@ -506,6 +707,37 @@ export async function exercise(
       await wait(`${field}.value === '0' && !${included}`);
     }
   }
+  // Check the actual IPC flag, including a cancelled project change while a
+  // displaced draft is recoverable. Undoing the edit must clear it again.
+  await click('button[title="新建动作"]');
+  await enterValue('input[aria-label=动作名称]', "切换前的动作草稿");
+  await selectCard("闭眼");
+  await wait(`${editorName} === '闭眼' && document.title.includes(' *')`);
+  await afterPaint();
+  if (!isDirty()) throw Error("切换动作后主进程丢失未保存草稿标志");
+  files.allowDiscard = false;
+  menu("new");
+  await afterPaint();
+  if (files.discardRequests !== 1 || !await js(`${editorName} === '闭眼'`))
+    throw Error("未确认即丢弃了未保存动作草稿");
+  files.allowDiscard = true;
+  menu("undo");
+  await wait(`${editorName} === '切换前的动作草稿'`);
+  menu("undo");
+  await wait(`${editorName} === '' && !document.title.includes(' *')`);
+  await afterPaint();
+  if (isDirty()) throw Error("撤销未保存编辑后仍报告草稿");
+  menu("redo");
+  await wait(`${editorName} === '切换前的动作草稿'`);
+  menu("redo");
+  await wait(`${editorName} === '闭眼' && document.title.includes(' *')`);
+  menu("undo");
+  await wait(`${editorName} === '切换前的动作草稿'`);
+  menu("undo");
+  await wait(`${editorName} === '' && !document.title.includes(' *')`);
+  await click('button[title="新建动作"]');
+  await click('button[title="停止并归零"]');
+  await wait(hasPlayhead);
   await checkJawEdits();
   await click('button[title="新建动作"]');
   const editorField = (name: string) => `.editor input[aria-label="${name}"]`;
@@ -838,7 +1070,7 @@ export async function exercise(
   menu("calibrate");
   await wait(`!${hasPlayhead} && ${hardwareLayout} &&
     Array.from(document.querySelectorAll('.rh-motors thead th')).some(el => el.textContent === '默认位°') &&
-    Array.from(document.querySelectorAll('${capture}')).some(el => el.textContent === '设为默认位')`);
+    !!document.querySelector('.rh-calibration-field')`);
   const ch = row("lid_bl") + " select[aria-label$=通道]";
   await setChoice(ch, 0);
   const conflicts = "document.querySelectorAll('.motor[data-conflict=true]').length";
@@ -853,7 +1085,7 @@ export async function exercise(
   await click(hardwareToggle);
   await wait(`window.smokeDiscardPrompt.includes('硬件配置') && ${conflicts} === 2`);
   await js("window.confirm = () => true; void 0");
-  await closeServoInspector("panel");
+  await closeServoInspector();
   await js("window.confirm = window.smokeConfirm; delete window.smokeConfirm; void 0");
   menu("music");
   await wait(
@@ -1050,7 +1282,7 @@ export async function exercise(
   await wait(
     `!document.querySelector('.servo-inspector .shaft-spec, .servo-inspector .shaft-note') &&
       Array.from(document.querySelectorAll('.servo-inspector .rh-calibration-field input[type=number]'), el =>
-        el.closest('label').textContent.trim()).join(',') === '最小°,默认位°,最大°' &&
+        el.ariaLabel).join(',') === '最小角度,默认位角度,最大角度' &&
       !document.querySelector('.servo-inspector').textContent.includes('mid°')`,
   );
   await wait(
@@ -1065,7 +1297,7 @@ export async function exercise(
   );
   await checkCalibrationDock();
   await closeServoInspector();
-  await checkJogViews(hasPlayhead, "panel");
+  await checkJogViews(hasPlayhead, "toolbar");
   // Capture the linked expression at its timeline endpoint, with and without the shell.
   await click('.timeline-item[aria-label="大笑 · 下颌"]');
   await wait(`${hasPlayhead} && ${laughTime} && ${activeCard("大笑")}`);
@@ -1115,6 +1347,83 @@ export async function exercise(
     path.join(path.dirname(files.project), "..", "smoke-surprised.png"),
     surprisedPng.toPNG(),
   );
+  const drawing = "document.querySelector('.joystick')?.dataset.drawing";
+  const previewing = "document.querySelector('.workspace').dataset.gazePreview === 'true'";
+  const trace = "document.querySelector('.joystick .gaze-trace polyline')";
+  async function drawStroke() {
+    if (!await js("!!document.querySelector('.joystick')"))
+      await click('[data-group="gaze"] .mechanism-toggle');
+    await click(".gaze-actions button[aria-pressed]");
+    await wait(`${drawing} === 'true' && !document.querySelector('.sync input').checked`);
+    await js("document.querySelector('.joystick').scrollIntoView({block:'center', behavior:'instant'})");
+    await afterPaint();
+    const [x, y, width, height] = (await layoutRects([".joystick"]))[".joystick"];
+    const point = (i: number) => ({
+      x: Math.round(x + width * (.5 + .33 * Math.cos(i * Math.PI / 8))),
+      y: Math.round(y + height * (.5 + .35 * Math.sin(i * Math.PI / 8))),
+    });
+    press(point(0));
+    for (let i = 1; i <= 16; i++) {
+      const p = point(i);
+      dragTo(p.x, p.y);
+      await js("new Promise(requestAnimationFrame)");
+    }
+    release(point(0).x, point(0).y);
+    await wait(`${drawing} === 'false' && ${trace}?.points.length > 5 && !document.querySelector('.sync input').checked`);
+  }
+  async function checkGaze() {
+    files.project = path.join(path.dirname(files.project), "视线闭环.json");
+    menu("new");
+    await wait("!document.querySelector('.timeline-item, .wave-file')");
+    await click('button[title="新建动作"]');
+    await enterValue(editorField("动作名称"), "视线闭环");
+    await commitNumber(editorField("本段时长"), 1600);
+    await wait(`${editorMs("本段时长")} === 1600`);
+    await drawStroke();
+    await wait(`${previewing} && document.querySelector('.sync input').disabled`);
+    const face = await js(`(() => {
+      const r = document.querySelector('.viewport canvas').getBoundingClientRect();
+      return {x:Math.round(r.left+r.width/2)-135,y:Math.round(r.top+r.height/2)-70,width:270,height:140};
+    })()`);
+    const first = await win.webContents.capturePage(face);
+    await new Promise(r => setTimeout(r, 450));
+    const midway = await win.webContents.capturePage(face);
+    if (first.toBitmap().equals(midway.toBitmap())) throw Error("手绘预览期间三维视线未变化");
+    await screenshot("gaze-preview");
+    await wait(`!(${previewing}) && !document.querySelector('.sync input').checked`);
+    menu("undo");
+    await wait(`!${trace} && ${editorName} === "视线闭环" && ${editorMs("本段时长")} === 1600`);
+    menu("redo");
+    await wait(`!!${trace}`);
+    await click(".gaze-actions button:first-child");
+    await wait(`!${trace}`);
+    menu("undo");
+    await wait(`!!${trace}`);
+    await click(".clip-save .accent");
+    await wait(`!!${libraryCard("视线闭环")}`);
+    await js(`${libraryCard("视线闭环")}.querySelector('button[title="加入时间轴"]').click()`);
+    await wait("document.querySelectorAll('.timeline-item').length === 1");
+    await click(".toast button");
+    menu("save");
+    await wait("document.querySelector('.toast')?.textContent.includes('工程已保存')");
+    const doc = validateProject(JSON.parse(await fs.readFile(files.project, "utf8")));
+    const clip = doc.clips.find(c => c.name === "视线闭环");
+    const pathPoints = clip?.steps[0].gazePath;
+    if (!pathPoints || pathPoints.length <= 5 || pathPoints.length > 64 || clip?.steps.length !== 1 ||
+      pathPoints[0].x !== pathPoints.at(-1)!.x || pathPoints[0].y !== pathPoints.at(-1)!.y)
+      throw Error("闭环未作为一段保存在工程中");
+    menu("new");
+    await wait("!document.querySelector('.timeline-item')");
+    menu("open");
+    await wait("document.querySelectorAll('.timeline-item').length === 1");
+    await click(".timeline-item");
+    await wait(`!!${trace} && ${totalMs} === 1600`);
+    menu("exportArduino");
+    await wait("document.querySelector('dialog.arduino-export')?.open");
+    await click("dialog.arduino-export summary");
+    await wait("document.querySelector('dialog.arduino-export pre')?.textContent.includes('PROGMEM')");
+    await click('button[aria-label="关闭导出窗口"]');
+  }
   const virtual = process.env.ROBOTHEAD_TEST_PTY;
   if (virtual) {
     if (!/^\/dev\/(ttys\d+|pts\/\d+)$/.test(virtual))
@@ -1129,11 +1438,76 @@ export async function exercise(
       port.dispatchEvent(new Event('change', { bubbles:true }));
     }`);
     await click(".connection .accent");
-    await wait("!!document.querySelector('.toolbar .emergency-stop')");
+    await wait("document.querySelector('.port-pill')?.textContent === '串口已连接' && !!document.querySelector('.toolbar .emergency-stop')");
+    const [minWidth, minHeight] = win.getMinimumSize();
+    win.setSize(minWidth, minHeight);
+    await afterPaint();
+    await wait(`document.querySelector('.toolbar .hardware-btn').getBoundingClientRect().right <= innerWidth &&
+      document.querySelector('.toolbar .emergency-stop').getBoundingClientRect().right <
+      document.querySelector('.port-pill').getBoundingClientRect().left`);
+    win.setSize(originalWidth, originalHeight);
+    await afterPaint();
+
+    const pingButton = "Array.from(document.querySelectorAll('.connection button')).find(b => b.textContent.trim() === 'PING')";
+    const firstTarget = '.rh-first-position input';
+    const stepReady = "!document.querySelector('.rh-calibration-step button:first-child')?.disabled && !!document.querySelector('.rh-calibration-step')";
+    const position = (confirm: boolean) => js(`{
+      const old = window.confirm;
+      window.confirm = message => { window.smokePosition = message; return ${confirm}; };
+      try { document.querySelector('.rh-first-position button').click(); }
+      finally { window.confirm = old; }
+    }`);
+    await click(row("JL") + " button");
+    await wait(`${selection("JL")} && !document.querySelector('${firstTarget}') &&
+      document.querySelector('.rh-calibration-notice').textContent.includes('解除机械联接')`);
+    await click(row("gaze_ud") + " button");
+    await wait(`${selection("gaze_ud")} && document.querySelector('${firstTarget}')?.value === '' &&
+      document.querySelector('.rh-first-position button').disabled &&
+      ${servoOutput("gaze_ud")} === '未知' && !document.querySelector('.rh-calibration-step')`);
+    await enterValue(firstTarget, "75");
+    await position(false);
+    await wait(`window.smokePosition.includes('B0 CH4') && window.smokePosition.includes('75°') &&
+      document.querySelector('${firstTarget}').value === '75'`);
+    await screenshot("hardware-first-target");
+    await position(true);
+    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '75°'`);
+    await clickDock("−1°");
+    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '74°'`);
+    await clickDock("设为最小");
+    await wait(`document.querySelector('${row("gaze_ud")} [data-anchor=min]').textContent === '74' &&
+      !document.querySelector('${applyButton}').disabled`);
+    await afterPaint();
+    await screenshot("hardware-calibration-74");
+    await click(".hardware-footer > button:not([class])");
+    await js(`${pingButton}.click()`);
+    await wait(`!${pingButton}.disabled && ${stepReady} && ${servoOutput("gaze_ud")} === '74°'`);
+    await clickDock("+1°");
+    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '75°'`);
+    await click(row("gaze_lr") + " button");
+    await wait(`document.querySelector('${firstTarget}')?.value === '' && ${servoOutput("gaze_lr")} === '未知'`);
+    await enterValue(firstTarget, "100");
+    await position(true);
+    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '100°'`);
+    await clickDock("设为最小");
+    await wait(`${stepReady} && document.querySelector('.hw-error') &&
+      document.querySelector('${applyButton}').disabled && document.querySelector('.hw-files button[title^=导出]').disabled`);
+    await clickDock("+1°");
+    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '101°'`);
+    await clickDock("设为默认位");
+    await wait(`!document.querySelector('.hw-error') && !document.querySelector('${applyButton}').disabled`);
+    await clickDock("+1°");
+    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '102°'`);
+    await clickDock("设为最大");
+    await wait(`Array.from(document.querySelectorAll('${row("gaze_lr")} .rh-motors-angle'),
+      cell => cell.textContent).join(',') === '100,101,102' &&
+      document.querySelector('.rh-calibration-endpoint').textContent.includes('60°–120°')`);
+    await click(".hardware-footer > button:not([class])");
+    await click(row("gaze_ud") + " button");
+    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '75°'`);
     await click(".toolbar .emergency-stop");
     await js(`${servoTag("lid_tl")}.click()`);
     await wait(`!document.querySelector('${jogSelector}') &&
-      document.querySelector('.rh-calibration-target output').textContent === '未知' &&
+      document.querySelector('.rh-calibration-target output')?.textContent === '未知' &&
       Array.from(document.querySelectorAll('${capture}, .rh-calibration-step button')).every(b => b.disabled)`);
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('OK:STOP')",
@@ -1141,14 +1515,27 @@ export async function exercise(
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('PONG,B0:1,B1:1,STOP:1,PWM:500-2500')",
     );
-    const homeButton = "Array.from(document.querySelectorAll('.connection button')).find(b => b.textContent.includes('回自然姿态'))";
+    const homeButton = "Array.from(document.querySelectorAll('.connection button')).find(b => b.textContent.includes('回默认位'))";
     const home = () => js(`${homeButton}.click()`);
     await home();
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('ERR:I2C,B1')",
     );
-    await wait(`${homeButton}?.disabled === true`);
-    await js("Array.from(document.querySelectorAll('.connection button')).find(b => b.textContent.trim() === 'PING').click()");
+    await wait(`${homeButton}?.disabled === true &&
+      Array.from(document.querySelectorAll('.rh-calibration-step button')).every(b => b.disabled) &&
+      !document.querySelector('.connection input[type=checkbox]')`);
+    await home();
+    await clickDock("−1°");
+    const litBoards = "document.querySelectorAll('.hw-address[data-ping-ok=true]').length";
+    await wait(`${litBoards} === 0 && !${pingButton}.disabled`);
+    await js(`${pingButton}.click()`);
+    await wait(`!${pingButton}.disabled && ${litBoards} === 0 && ${homeButton}.disabled`);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await js(`${pingButton}.click()`);
+      await wait(`${litBoards} === 2`);
+      if (!attempt) await screenshot("hardware-virtual-ping");
+      await wait(`${litBoards} === 0`);
+    }
     await wait(`${homeButton}?.disabled === false`);
     await home();
     await wait(
@@ -1160,7 +1547,83 @@ export async function exercise(
     await clickDock("+1°");
     await wait(`${servoOutput("lid_tl")} === '120°' &&
       document.querySelector('.logs pre').textContent.includes('J,0,0,120')`);
-    await closeServoInspector("panel");
+    const canStep = "!document.querySelector('.rh-calibration-step button').disabled";
+    const motionLocked = `Array.from(document.querySelectorAll('${capture}, .rh-calibration-step button')).every(b => b.disabled)`;
+    const unknown = "(!document.querySelector('.rh-calibration-target output') || document.querySelector('.rh-calibration-target output').textContent === '未知')";
+    const target = "document.querySelector('.rh-calibration-endpoint').textContent";
+    await wait(canStep);
+    await click(row("JL") + " button");
+    await wait(`${selection("JL")} && ${canStep}`);
+    const jawMode = (mode: "single" | "linked") => js(`{
+      const select = document.querySelector('.rh-calibration-modes select');
+      const confirm = window.confirm;
+      window.confirm = () => true;
+      try {
+        select.value = '${mode}';
+        select.dispatchEvent(new Event("change", {bubbles: true}));
+      } finally { window.confirm = confirm; }
+    }`);
+    await jawMode("single");
+    for (const degrees of [89, 88]) {
+      await clickDock("−1°");
+      await wait(`${servoOutput("JL")} === '${degrees}°' && ${canStep}`);
+    }
+    await jawMode("linked");
+    await wait(`${motionLocked} && document.querySelector('.rh-calibration-notice').textContent.includes('未对齐')`);
+    await clickDock("−1°");
+    await click(row("gaze_lr") + " button");
+    await click(row("lid_tl") + " button");
+    await wait(`${selection("lid_tl")} && ${canStep}`);
+    const reverse = row("lid_tl") + " input[type=checkbox]";
+    await click(reverse);
+    await wait(`${motionLocked} && ${homeButton}.disabled &&
+      document.querySelector('${row("lid_tl")} [data-anchor=home]').textContent === '同最小' &&
+      document.querySelector('.rh-calibration-field[data-anchor=min]').textContent.includes('默认')`);
+    await click(reverse);
+    const b1 = '.hw-address[data-board="1"] input';
+    await enterValue(b1, "40");
+    await wait(`${motionLocked} && document.querySelector('${applyButton}').disabled`);
+    await enterValue(b1, "0x42");
+    await js(`${pingButton}.click()`);
+    await wait(`!${pingButton}.disabled && ${litBoards} === 0`);
+    await setChoice(row("lid_tl") + " select[aria-label$=驱动板]", 1);
+    await wait(`${conflicts} === 2 && ${motionLocked} && document.querySelector('${applyButton}').disabled`);
+    await setChoice(row("lid_tl") + " select[aria-label$=通道]", 15);
+    await wait(`${conflicts} === 0 && ${motionLocked} && ${unknown} &&
+      ${target}.includes('B0 0x40 CH0') && ${servoTag("lid_tl")}.querySelector('code').textContent === 'B1·CH15'`);
+    await enterValue(".rh-calibration-field[data-anchor=max] input", "101");
+    await click(applyButton);
+    await wait(`${target}.includes('B1 0x42 CH15') && ${unknown} && ${motionLocked} &&
+      !${homeButton}.disabled && document.querySelector('.logs pre').textContent.includes('ADDR,40,42')`);
+    await home();
+    await wait(`${servoOutput("lid_tl")} === '101°' && ${canStep}`);
+    await clickDock("−1°");
+    await wait(`${servoOutput("lid_tl")} === '100°' && ${canStep} &&
+      document.querySelector('.logs pre').textContent.includes('J,1,15,100')`);
+    await clickDock("设为最大");
+    await wait(`!document.querySelector('${applyButton}').disabled`);
+    await click(applyButton);
+    await wait(`${target}.includes('90°–100°') && ${canStep} &&
+      document.querySelector('.rh-calibration-step button:last-child').disabled`);
+    await click(".toast button");
+    await screenshot("hardware-virtual-calibration");
+    await checkLogs("logs-virtual-connected");
+    await click(".rh-calibration-modes input");
+    await clickDock("+1°");
+    await wait(`${servoOutput("lid_tl")} === '101°' && ${canStep} &&
+      document.querySelector('.logs pre').textContent.includes('J,1,15,101')`);
+    await click(".rh-calibration-modes input");
+    await wait(`${motionLocked} && document.querySelector('.rh-calibration-notice').textContent.includes('超限')`);
+    await click(".hw-files button[title^=恢复]");
+    await wait(`!document.querySelector('${applyButton}').disabled && ${motionLocked}`);
+    await click(applyButton);
+    await wait(`${target}.includes('B0 0x40 CH0') && ${unknown} && ${motionLocked} && !${homeButton}.disabled`);
+    await home();
+    await wait(`${servoOutput("lid_tl")} === '120°' && ${canStep}`);
+    const connectedAnchors = [...anchors, ".toolbar .emergency-stop"];
+    const toolbar = await layoutRects(connectedAnchors);
+    await closeServoInspector();
+    if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(connectedAnchors))) throw Error("已连接时顶栏移位");
     await click('button[title="停止并归零"]');
     const { profile }: ProfileData = await js("window.studio.profile('load')");
     const poseAt = compileTimeline(saved);
@@ -1178,13 +1641,29 @@ export async function exercise(
     await wait("!!document.querySelector('button[aria-label=播放]')", Math.ceil(duration / 50) + 80);
     await wait("window.smokeAtEnd === true");
     await js("window.smokeOffFrames()");
+    await js('window.studio.send(["PING"])');
+    await drawStroke();
+    await wait(`!(${previewing}) && !document.querySelector('.sync input').checked`);
     menu("exportArduino");
     await wait("document.querySelector('dialog.arduino-export')?.open && document.querySelector('.sync input')?.checked === false");
     await click("dialog.arduino-export .emergency-stop");
     await js('window.studio.send(["PING"])');
     await js("window.studio.disconnect()");
+    await wait("!document.querySelector('.toolbar .emergency-stop') && document.querySelector('.port-pill')?.textContent === '串口未连接'");
+    await click('button[aria-label="关闭导出窗口"]');
+    await openServoInspector();
+    win.setSize(minWidth, minHeight);
+    await afterPaint();
+    await checkLogs("logs-disconnected-minimum");
+    win.setSize(originalWidth, originalHeight);
+    await afterPaint();
+    await closeServoInspector();
   }
+  await checkGaze();
   return [
+    "手绘闭环、三维离线预览、一次撤销、手调清除、保存重开与导出",
+    "逗乐示例音乐解码、播放、保存重开、同目录优先与外部路径隔离",
+    "切换动作保留未保存标记、取消新建、撤销与重做",
     "三栏并排显示，动作库卡片立即打开独立静态姿态并隐藏播放头",
     "四段动作的默认节奏、动作库分段播放和草稿撤销",
     "七个编辑模块的 3D 高亮、下颌直接拖动与一次撤销",

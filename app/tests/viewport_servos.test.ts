@@ -29,20 +29,20 @@ const state = {
 };
 
 test("the selected motor has individual capture and stepping, and locks an unhomed serial endpoint", () => {
-  const profile = defaults(), servo = profile.servos[0];
+  const profile = defaults(), servo = profile.servos.find(s => s.id === "gaze_lr")!;
   const render = (port = "") => renderToStaticMarkup(createElement(ServoInspector, {
-    profile, servo, applied: servo, appliedAddress: profile.addresses[servo.board],
+    servo, applied: servo, appliedAddress: profile.addresses[servo.board],
     busy: false, wide: true, linked: true, control: jogControl(servo, { ...state, port, wide: true }),
-    onJog() {}, onWide() {}, onLinked() {}, onSelect() {}, onChange() {},
+    onJog() {}, onWide() {}, onLinked() {}, onChange() {},
   }));
   const html = render();
   assert.ok(html.includes(servo.id));
-  for (const name of ["上一路", "下一路", "最小°", "默认位°", "最大°", "扩程 0°–180°", "当前目标",
+  for (const name of ["最小°", "默认位°", "最大°", "扩程 0°–180°", "当前目标",
     "离线预览", "−1°", "+1°", "设为最小", "设为默认位", "设为最大", "已应用", "0x40"])
     assert.ok(html.includes(name), name);
   assert.doesNotMatch(html, /应用并保存|打开硬件校准页|shaft-spec|shaft-note|关闭电机配置/);
   const unhomed = render("PTY");
-  assert.match(unhomed, /请先归位确认当前位置后再逐度扩程/);
+  assert.match(unhomed, /单路定位已锁定/);
   assert.match(unhomed, /<output[^>]+>未知<\/output>/);
   for (const name of ["−1°", "+1°", "设为最小", "设为默认位", "设为最大"])
     assert.match(unhomed, new RegExp('<button [^>]*disabled[^>]*>' + name.replace("+", "\\+") + '</button>'), name);
@@ -249,12 +249,12 @@ test("both the edited and displaced jaw servo stay on the linked board", () => {
   assert.equal(validProfile(moved), moved);
 });
 
-test("calibration accepts integer limits with strict ordering including full travel", () => {
+test("calibration accepts integer limits with an inclusive default and nonzero travel", () => {
   const p = defaults(),
     id = "gaze_lr";
   for (const patch of [
     { min: -1 },
-    { min: 90 },
+    { min: 91 },
     { mid: 150 },
     { max: 181 },
     { min: 5.5 },
@@ -264,16 +264,14 @@ test("calibration accepts integer limits with strict ordering including full tra
   assert.ok(applyServoIdEdit(p, id, { min: 0, mid: 22, max: 180 }).profile);
 });
 
-test("mechanical travel starts at CAD zero and follows the mounted axis", () => {
+test("mechanical travel starts at CAD zero and is independent of wiring and command ranges", () => {
   const s = defaults().servos.find((s) => s.id === "lip_ul")!;
   const calibrated = { ...s, min: 13, mid: 61, max: 177 };
   assert.ok(servoShaftDeltaRad(calibrated, 0.5) === 0);
-  assert.ok(
-    Math.abs(servoShaftDeltaRad(calibrated, 1) + (48 * Math.PI) / 180) < 1e-12,
-  );
+  assert.equal(servoShaftDeltaRad(calibrated, 1), servoShaftDeltaRad(s, 1));
   assert.equal(
     servoShaftDeltaRad({ ...calibrated, reverse: !s.reverse }, 1),
-    (116 * Math.PI) / 180,
+    servoShaftDeltaRad(s, 1),
   );
   for (const servo of defaults().servos)
     assert.ok(
@@ -317,14 +315,14 @@ test("real GLB face animates with a profile, including legacy assets without sha
   );
 });
 
-test("expanded physical angles turn the real CAD drive beyond the stops and releasing the preview restores it", async () => {
+test("expanded commands stop at the original CAD boundary and releasing the preview restores it", async () => {
   const profile = defaults(), servo = profile.servos.find(s => s.id === "gaze_lr")!;
   const bytes = await readFile("public/models/robot_head.glb");
   const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, "");
   const eye = scene.getObjectByName("eye_R")!;
   for (const degrees of [servo.max, 121, 130, 180]) {
     applyPose(scene, rest, profile, { [endpoint(servo)]: degrees });
-    assert.ok(Math.abs(eye.rotation.y - (degrees - servo.mid) * Math.PI / 180) < 1e-9);
+    assert.ok(Math.abs(eye.rotation.y - (servo.max - servo.mid) * Math.PI / 180) < 1e-9);
   }
   applyPose(scene, rest, profile);
   assert.equal(Math.abs(eye.rotation.y), 0);
@@ -427,10 +425,10 @@ test("fan lies in the neutral physical shaft plane and spans the applied asymmet
   assert.ok(Math.abs(shape.thetaLength - Math.abs(ends[1] - ends[0])) < 1e-10);
 });
 
-test("a narrowed 80/90/100 calibration displays a 20 degree fan and matching shaft travel", () => {
+test("a narrowed 80/90/100 calibration retains the full 44 degree CAD fan and shaft travel", () => {
   const s = {...defaults().servos.find(s => s.id === "gaze_ud")!, min:80, mid:90, max:100};
   const { fan } = limitFan(s);
   const shape = (fan.children[0] as Mesh<CircleGeometry>).geometry.parameters;
-  assert.ok(Math.abs(shape.thetaLength * 180 / Math.PI - 20) < 1e-10);
-  assert.ok(Math.abs(Math.abs(servoShaftDeltaRad(s, .75)) * 180 / Math.PI - 5) < 1e-10);
+  assert.ok(Math.abs(shape.thetaLength * 180 / Math.PI - 44) < 1e-10);
+  assert.ok(Math.abs(Math.abs(servoShaftDeltaRad(s, .75)) * 180 / Math.PI - 11) < 1e-10);
 });

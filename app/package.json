@@ -12,15 +12,11 @@
     "build": "tsc -p tsconfig.electron.json && vite build",
     "test": "node scripts/run.cjs test",
     "smoke": "cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs smoke",
-    "build:mac": "npm run build && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs mac",
+    "build:mac": "npm run build && node scripts/pack-model.cjs && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs mac",
     "build:win": "npm run build && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs win"
   },
   "dependencies": {
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "three": "~0.180.0",
-    "serialport": "^13.0.0",
-    "lucide-react": "^0.468.0"
+    "serialport": "^13.0.0"
   },
   "devDependencies": {
     "electron": "^39.0.0",
@@ -32,15 +28,18 @@
     "@types/three": "~0.180.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
-    "tsx": "^4.20.0"
+    "tsx": "^4.20.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "~0.180.0",
+    "lucide-react": "^0.468.0"
   },
   "build": {
     "appId": "studio.robothead.desktop",
     "productName": "RobotHead Studio",
     "files": [
       "dist/**/*",
-      "dist-electron/**/*",
-      "package.json"
+      "dist-electron/**/*"
     ],
     "asarUnpack": [
       "**/*.node"
@@ -54,7 +53,15 @@
       ],
       "category": "public.app-category.graphics-design",
       "identity": "-",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "electronLanguages": [
+        "en",
+        "zh"
+      ],
+      "files": [
+        "package.json",
+        "!node_modules/@serialport/bindings-cpp/prebuilds/{android,linux,win32}-*/**/*"
+      ]
     },
     "win": {
       "target": [
@@ -74,6 +81,15 @@
     "npmRebuild": false,
     "electronDownload": {
       "cache": "../.cache/electron"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "node_modules",
+        "to": "licenses",
+        "filter": [
+          "{lucide-react,react,react-dom,scheduler,three}/LICENSE"
+        ]
+      }
+    ]
   }
 }

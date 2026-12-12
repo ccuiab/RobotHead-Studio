@@ -34,7 +34,7 @@ export function splitMouthTracks(project: SavedProject): Project {
     if (!combined.has(c.id)) return c;
     if (!Array.isArray(c.steps) || c.steps.some(s => !s?.values || typeof s.values !== "object" || Array.isArray(s.values)))
       return invalid();
-    return c.steps.every(s => Object.keys(s.values).length === 0) ? holdLips(c) : c;
+    return c.steps.every(s => s.gazePath === undefined && Object.keys(s.values).length === 0) ? holdLips(c) : c;
   });
   const byId = new Map(clips.map(c => [c.id, c]));
   const items = project.items.flatMap((item): Item[] => {
@@ -170,9 +170,11 @@ export function migrateProject(raw: unknown): Project {
   if (p?.version !== 1) return validateV2Project(raw);
   if (!Array.isArray(p.clips) || !Array.isArray(p.items)) invalid();
   const combined = new Set(p.items.filter(i => i?.track === "mouth").map(i => i.clipId));
-  const clips = p.clips.map((c) => convert(c, 0, combined.has(c.id)));
+  const clips = p.clips.map((c) => c ? convert(c, 0, combined.has(c.id)) : invalid());
   const variants = new Map<string, Clip>();
-  const items = p.items.map(({ fadeMs = 0, ...item }) => {
+  const items = p.items.map((entry) => {
+    if (!entry) return invalid();
+    const { fadeMs = 0, ...item } = entry;
     if (!Number.isFinite(fadeMs) || fadeMs < 0 || fadeMs > item.durationMs / 2)
       invalid();
     if (!fadeMs) return item;
@@ -193,4 +195,14 @@ export function migrateProject(raw: unknown): Project {
     return { ...item, clipId: clip.id };
   });
   return validateV2Project({ ...p, version: 2, clips, items });
+}
+
+export function parseProjectJSON(text: string): Project {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    throw Error("无法读取工程 JSON，请检查文件内容。");
+  }
+  return linkLegacyInstances(migrateProject(raw));
 }

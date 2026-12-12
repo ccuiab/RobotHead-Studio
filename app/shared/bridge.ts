@@ -15,6 +15,23 @@ export interface AudioFile {
   path: string;
   bytes: Uint8Array;
 }
+export interface CalibrationStatus {
+  mode: "locked" | "ready" | "unsupported" | "stopping" | "stopped" | "fault" | "reconnect" | "check";
+  revision: number;
+  angles: Record<string, number>;
+}
+export interface CalibrationRequest {
+  revision: number;
+  id: string;
+  board: number;
+  address: number;
+  ch: number;
+  reverse: boolean;
+  degrees: number;
+  start: boolean;
+  singleJaw: boolean;
+  expanded: boolean;
+}
 export interface StudioAPI {
   openProject(): Promise<{
     path: string;
@@ -37,10 +54,13 @@ export interface StudioAPI {
   dirty(value: boolean): void;
   ports(): Promise<string[]>;
   connect(path: string): Promise<void>;
+  ping(): Promise<BoardStatus["boards"]>;
   disconnect(): Promise<void>;
-  setBench(enabled: boolean): Promise<void>;
   boards(cb: (status: BoardStatus) => void): () => void;
   commanded(cb: (angles: Record<string, number>) => void): () => void;
+  calibration(cb: (status: CalibrationStatus) => void): () => void;
+  calibrate(request: CalibrationRequest): Promise<void>;
+  home(revision: number): Promise<void>;
   send(lines: string[]): Promise<void>;
   menu(cb: (a: Action) => void): () => void;
   log(cb: (s: string) => void): () => void;

@@ -1,6 +1,6 @@
 import { Object3D, Vector3 } from "three";
 import { bindElasticBrow } from "./elasticBrow";
-import { angle, defaults, endpoint, type Profile, type Servo } from "./hardware";
+import { angle, defaults, endpoint, normalized, type Profile, type Servo } from "./hardware";
 import type { Pose } from "./model";
 import { servoSpecs } from "./servoSpecs";
 
@@ -135,15 +135,19 @@ export function solveFiveBar(
   return out;
 }
 
-export function shaftRotationAtAngle(servo: Servo, degrees: number, spec = servoSpecs[servo.id]) {
-  const delta = degrees - angle(servo, spec.cadZeroValue);
+// The GLB's bind pose and mechanical travel are fixed. A wiring profile maps
+// PWM commands to that pose space, never directly to a CAD rotation.
+const factory = defaults();
+const geometry = Object.fromEntries(factory.servos.map(s => [s.id, s]));
+export function servoMechDeltaRad(servo: Servo, value: number, spec = servoSpecs[servo.id]) {
+  const reference = geometry[servo.id];
+  const delta = angle(reference, value) - angle(reference, spec.cadZeroValue);
   return delta * spec.mechSign * Math.PI / 180;
 }
-export function servoMechDeltaRad(servo: Servo, value: number, spec = servoSpecs[servo.id]) {
-  return shaftRotationAtAngle(servo, angle(servo, value), spec);
+export function shaftRotationAtAngle(servo: Servo, degrees: number, spec = servoSpecs[servo.id]) {
+  return servoMechDeltaRad(servo, normalized(servo, degrees), spec);
 }
 
-const factory = defaults();
 const bindings = new WeakMap<Object3D, ReturnType<typeof bind>>();
 function bind(root: Object3D) {
   const nodes = new Map<string, Object3D>();
@@ -199,8 +203,9 @@ export function applyRigKinematics(root: Object3D, pose: Pose, profile: Profile 
   if (!rig.joints) return false;
   for (let i = 0; i < profile.servos.length; i++) {
     const servo = profile.servos[i], drive = rig.drives[servo.id];
-    const degrees = angles?.[endpoint(servo)] ?? angle(servo, pose[servo.dof]);
-    const turn = shaftRotationAtAngle(servo, degrees, drive.spec);
+    const degrees = angles?.[endpoint(servo)];
+    const turn = degrees === undefined ? servoMechDeltaRad(servo, pose[servo.dof], drive.spec)
+      : shaftRotationAtAngle(servo, degrees, drive.spec);
     drive.shaft.quaternion.setFromAxisAngle(drive.axis, turn);
     if (servo.id === "gaze_lr") {
       rig.eyeL.rotation.y = rig.eyeR.rotation.y = turn;

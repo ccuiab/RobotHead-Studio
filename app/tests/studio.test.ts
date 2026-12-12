@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { frames, defaults } from "../shared/hardware";
-import { demonstration } from "../shared/demonstration";
+import { legacyDemonstration } from "../shared/demonstration";
 import {
   compileClip,
   evaluateTimeline,
@@ -115,9 +115,9 @@ test("the servo inspector opens directly on calibration with the named minimum, 
   const servo = profile.servos.find(s => s.id === "gaze_lr")!;
   servo.mid = 85;
   const html = renderToStaticMarkup(createElement(ServoInspector, {
-    profile, servo, applied: servo, linked: true, busy: false, wide: false,
+    servo, applied: servo, linked: true, busy: false, wide: false,
     control: { connected: false, degrees: 85, min: servo.min, max: servo.max, expanded: false, jawLinked: true, blocked: false },
-    onWide() {}, onSelect() {}, onJog() {}, onLinked() {}, onChange() {},
+    onWide() {}, onJog() {}, onLinked() {}, onChange() {},
   }));
   assert.match(html, /<h3>眼球左右<\/h3><code>gaze_lr<\/code>/);
   assert.doesNotMatch(html, /shaft-spec|shaft-note|mid°/);
@@ -402,11 +402,13 @@ function propertiesAfterDelete(html: string) {
 function assertReadOnlyTotal(html: string, ms: number) {
   const bar = html.slice(html.indexOf('<div class="properties">'));
   assert.ok(bar.includes(`<span class="prop-total">总时长 <output aria-label="总时长 (ms)">${ms} ms</output></span>`));
+  assert.ok(bar.lastIndexOf("<input") < bar.indexOf('class="prop-total"'));
+  assert.match(bar, /ms<\/output><\/span><button[^>]*>.*?删除<\/button>/s);
   assert.doesNotMatch(bar, /<input\b[^>]*aria-label="总时长 \(ms\)"/);
 }
 
 function segmentFields(html: string) {
-  return Array.from(html.matchAll(/<label>(第\d+段|段间)<input type="number" aria-label="([^"]+)" min="([^"]+)" value="([^"]+)"/g),
+  return Array.from(html.matchAll(/<label class="prop-(?:step|gap)">(第\d+段|段间)<input type="number" aria-label="([^"]+)" min="([^"]+)" value="([^"]+)"/g),
     ([, label, name, min, value]) => ({ label, name, min: Number(min), value: Number(value) }));
 }
 
@@ -455,7 +457,7 @@ test("placed blink dividers and properties use the instance rhythm and calibrate
   ] })) };
   const legacy = render(parallel);
   assertReadOnlyTotal(legacy, 220);
-  assert.match(legacy, /<label>时长<input type="number" aria-label="时长 \(ms\)"[^>]*value="220"/);
+  assert.match(legacy, /<label class="prop-step">时长<input type="number" aria-label="时长 \(ms\)"[^>]*value="220"/);
   assert.doesNotMatch(legacy, /class="step-divider"|aria-label="第\d+段(?:前停顿|时长)"/);
 });
 
@@ -474,6 +476,8 @@ test("four-step properties show live edge and divider previews in chronological 
   ] as const) {
     const html = renderTimeline(base, id, true, 0, profile, ghost);
     assertReadOnlyTotal(html, 920);
+    assert.deepEqual(Array.from(html.matchAll(/<label class="prop-(step|gap)">/g), m => m[1]),
+      ["step", "gap", "step", "gap", "step", "gap", "step"]);
     const fields = segmentFields(html);
     assert.deepEqual(fields.map(f => f.name), [
       "第1段时长", "第2段前停顿", "第2段时长", "第3段前停顿", "第3段时长", "第4段前停顿", "第4段时长",
@@ -495,6 +499,9 @@ test("jaw speed follows the placed duration and the properties row warns only at
     return html;
   }
   const short = renderAt(90, 400);
+  assertReadOnlyTotal(short, 90);
+  assert.match(short, /<label class="prop-step">第1段/);
+  assert.doesNotMatch(short, /class="prop-gap"/);
   assert.equal(propertiesAfterDelete(short),
     '<output class="min-duration" role="status">⚠ 最短 ≥ 144ms（左下颌 JL）</output>' +
     '<button class="repair-duration">修正为最短 (144ms)</button>');
@@ -542,7 +549,7 @@ test("doubling the travel via the upstream pose flags both linked rows until the
   const selected = clear.items[0].id;
   const initial = renderTimeline(clear, selected);
   assertReadOnlyTotal(initial, 100);
-  assert.match(initial, /<label>第1段<input type="number" aria-label="第1段时长" min="75" value="100"/);
+  assert.match(initial, /<label class="prop-step">第1段<input type="number" aria-label="第1段时长" min="75" value="100"/);
   assert.doesNotMatch(initial, /aria-label="第\d+段前停顿"/);
   assert.doesNotMatch(initial, /too-fast|⏱|min-duration|repair-duration/);
 
@@ -687,7 +694,7 @@ test("an unplaced draft shows the selected step from rest, independently of the 
 });
 
 test("a library action on the demo timeline shows only its own target from rest", () => {
-  const project = demonstration();
+  const project = legacyDemonstration();
   const laugh = project.clips.find(c => c.name === "大笑")!;
   const closed = project.clips.find(c => c.name === "闭眼")!;
   const jaw = project.items.find(i => i.clipId === laugh.id && i.track === "jaw")!;
