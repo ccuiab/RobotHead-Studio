@@ -58,6 +58,6 @@ test("one stroke replaces only the selected segment's eyes, leaving duration, pa
   const render = (selected: GazeStep) => renderToStaticMarkup(createElement(GazePad, {
     step: selected, target: end, onPoint() {}, onStroke() {},
   }));
-  assert.match(render(step), /gaze-trace.*polyline.*circle.*path.*居中.*画轨迹/);
+  assert.match(render(step), /gaze-trace.*polyline.*circle.*path.*Center.*Draw Path/);
   assert.doesNotMatch(render(next.steps[0]), /gaze-trace/);
 });

@@ -86,7 +86,7 @@ export function GazePad({ step, target, onPoint, onBegin, onStroke }: Props) {
 
   return (
     <div className="gaze-box" ref={root}>
-      <div className="joystick" role="group" aria-label="视线摇杆" data-drawing={drawing}
+      <div className="joystick" role="group" aria-label="Gaze pad" data-drawing={drawing}
         onPointerDown={e => {
           if (e.button !== 0 || pointer.current !== null) return;
           pointer.current = e.pointerId;
@@ -109,15 +109,15 @@ export function GazePad({ step, target, onPoint, onBegin, onStroke }: Props) {
         <i style={{ left: dot.x * 100 + "%", top: (1 - dot.y) * 100 + "%" }} />
       </div>
       <div>
-        <b>视线方向</b>
-        <small>{drawing ? "拖一笔，松手预览" : "拖动控制点"}</small>
+        <b>Gaze</b>
+        {drawing && <small>Release to preview</small>}
         <div className="gaze-actions">
-          <button onClick={() => { cancel(); onPoint({ x: 0.5, y: 0.5 }); }}>居中</button>
-          <button aria-pressed={drawing} title={drawing ? "按 Esc 取消绘制" : "在视线框内画一笔，松手预览本段"}
+          <button onClick={() => { cancel(); onPoint({ x: 0.5, y: 0.5 }); }}>Center</button>
+          <button aria-pressed={drawing} title={drawing ? "Cancel (Esc)" : "Draw a path and release to preview"}
             onClick={() => {
               if (drawing) cancel();
               else { onBegin?.(); setDrawing(true); }
-            }}>{drawing ? "取消" : "画轨迹"}</button>
+            }}>{drawing ? "Cancel" : "Draw Path"}</button>
         </div>
       </div>
     </div>

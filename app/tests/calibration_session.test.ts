@@ -37,21 +37,21 @@ test("locked calibration requires a fresh explicit target for each route and nev
   assert.equal(f.gate.mode, "ready");
   assert.deepEqual(f.writes, ["ADDR,40,41"]);
   for (const raw of ["CALBEGIN", "CAL,0,0,105", "CAM,0,0,105", "OK:CALBEGIN"])
-    await assert.rejects(manager.send([raw], profile), /格式/);
+    await assert.rejects(manager.send([raw], profile), /Invalid serial command/);
   for (const patch of [{ start: false }, { address: 65 }, { ch: 1 }, { reverse: true }, { expanded: 1 },
     { degrees: 0 }, { degrees: 180.1 }, { degrees: NaN }, { degrees: -1, expanded: true }])
     await assert.rejects(manager.calibrate({ ...request(105), ...patch } as CalibrationRequest, profile));
   const jaw = profile.servos.find(s => s.id === "JL")!;
-  await assert.rejects(manager.calibrate(request(80, true, jaw), profile), /解除/);
+  await assert.rejects(manager.calibrate(request(80, true, jaw), profile), /Disconnect the jaw linkage/);
   const first = request(103);
   await manager.calibrate(first, profile);
-  await assert.rejects(manager.calibrate(first, profile), /过期/);
+  await assert.rejects(manager.calibrate(first, profile), /expired/);
   assert.deepEqual(f.gate.angles, { "0:0": 103 });
   await manager.ping();
   assert.deepEqual(f.gate.angles, { "0:0": 103 });
-  await assert.rejects(manager.calibrate(request(106, false), profile), /逐度/);
-  await assert.rejects(manager.calibrate(request(103), profile), /逐度/);
-  await assert.rejects(manager.calibrate(request(profile.servos[1].mid, false, profile.servos[1]), profile), /逐度/);
+  await assert.rejects(manager.calibrate(request(106, false), profile), /1° steps/);
+  await assert.rejects(manager.calibrate(request(103), profile), /1° steps/);
+  await assert.rejects(manager.calibrate(request(profile.servos[1].mid, false, profile.servos[1]), profile), /1° steps/);
   await manager.calibrate(request(104, false), profile);
   await manager.calibrate(request(103, false), profile);
   await manager.calibrate({ ...request(80, true, jaw), singleJaw: true }, profile);
@@ -59,28 +59,28 @@ test("locked calibration requires a fresh explicit target for each route and nev
   assert.deepEqual(f.writes.map(stripNumber), ["ADDR,40,41", "CALBEGIN", "CAL,0,0,103", "PING", "CAL,0,0,104",
     "CAL,0,0,103", "CALBEGIN", "CAL,1,0,80"]);
   for (const command of ["F,0:0=103", "J,0,0,103"])
-    await assert.rejects(manager.send([command], profile), /锁定/);
+    await assert.rejects(manager.send([command], profile), /locked/);
   assert.equal(f.ready.includes(true), false);
   await manager.home(f.gate.revision, profile);
   assert.deepEqual(f.gate.angles, {});
   assert.equal(f.ready.at(-1), true);
   assert.equal(f.writes.at(-1), "RESUME");
-  await assert.rejects(manager.calibrate(request(104), profile), /锁定/);
+  await assert.rejects(manager.calibrate(request(104), profile), /locked/);
 });
 
 test("CAL rejects old firmware, incomplete boards, invalid profiles and stale mappings", async () => {
   for (const report of [pong.slice(0, -6), pong.replace("CAL:2", "CAL:1"), pong.replace("B1:1", "B1:0")]) {
     const f = await fixture(report);
-    await assert.rejects(f.manager.calibrate(f.request(104), f.profile), /固件|驱动板/);
+    await assert.rejects(f.manager.calibrate(f.request(104), f.profile), /firmware|Board offline/);
     assert.deepEqual(f.writes, ["ADDR,40,41"]);
   }
   const f = await fixture();
   const bad = defaults();
   bad.servos[1].ch = 0;
-  await assert.rejects(f.manager.calibrate(f.request(105), bad), /重复占用/);
+  await assert.rejects(f.manager.calibrate(f.request(105), bad), /Duplicate channel/);
   const changed = defaults();
   changed.addresses[1]++;
-  await assert.rejects(f.manager.calibrate(f.request(105), changed), /地址/);
+  await assert.rejects(f.manager.calibrate(f.request(105), changed), /address/);
   assert.deepEqual(f.writes, ["ADDR,40,41"]);
 });
 
@@ -89,9 +89,9 @@ test("STOP cancels both stages, rejects queued retries and requires fresh PING a
     const f = await fixture(), { manager, profile } = f;
     const old = f.request(105);
     f.intercept(line => stripNumber(line) === waiting);
-    const pending = assert.rejects(manager.calibrate(old, profile), /急停/);
+    const pending = assert.rejects(manager.calibrate(old, profile), /Emergency stop/);
     await new Promise(resolve => setImmediate(resolve));
-    await assert.rejects(manager.calibrate(old, profile), /等待/);
+    await assert.rejects(manager.calibrate(old, profile), /Wait/);
     const late = f.writes.at(-1)!;
     const stop = manager.stop();
     manager.receive("OK:" + late);
@@ -100,11 +100,11 @@ test("STOP cancels both stages, rejects queued retries and requires fresh PING a
     if (waiting === "CALBEGIN") assert.equal(f.writes.some(line => line.startsWith("CAL,")), false);
     assert.equal(f.gate.mode, "stopped");
     assert.deepEqual(f.gate.angles, {});
-    await assert.rejects(manager.calibrate(f.request(105), profile), /锁定/);
+    await assert.rejects(manager.calibrate(f.request(105), profile), /locked/);
     await manager.ping();
     assert.equal(f.gate.mode, "ready");
-    await assert.rejects(manager.calibrate(old, profile), /过期/);
-    await assert.rejects(manager.calibrate(f.request(106, false), profile), /逐度/);
+    await assert.rejects(manager.calibrate(old, profile), /expired/);
+    await assert.rejects(manager.calibrate(f.request(106, false), profile), /1° steps/);
   }
 });
 
@@ -125,7 +125,7 @@ test("bad channel, angle, board or BOOT during CAL cannot establish a target", a
       manager.receive(pong);
       await manager.ping();
       assert.equal(f.gate.mode, "reconnect");
-      await assert.rejects(manager.home(f.gate.revision, f.profile), /重新连接/);
+      await assert.rejects(manager.home(f.gate.revision, f.profile), /Reconnect/);
     }
   }
 });
@@ -137,13 +137,13 @@ test("a changed route or freshly restored board invalidates earlier calibration 
   manager.receive(pong.replace("B0:1", "B0:0"));
   await manager.ping();
   assert.deepEqual(f.gate.angles, {});
-  await assert.rejects(manager.calibrate(step, profile), /过期/);
+  await assert.rejects(manager.calibrate(step, profile), /expired/);
   await manager.calibrate(f.request(105), profile);
   await manager.send(["STOP"]);
   profile.addresses[1]++;
   await manager.send([addressCommand(profile)]);
   assert.deepEqual(f.gate.angles, {});
-  await assert.rejects(manager.calibrate(f.request(104, false), profile), /逐度/);
+  await assert.rejects(manager.calibrate(f.request(104, false), profile), /1° steps/);
 });
 
 test("a repeated angle needs a unique reply number across steps and reconnects", async () => {
@@ -156,7 +156,7 @@ test("a repeated angle needs a unique reply number across steps and reconnects",
     manager.receive("OK:" + original);
     return true;
   });
-  await assert.rejects(manager.calibrate(f.request(105, false), profile), /回执/);
+  await assert.rejects(manager.calibrate(f.request(105, false), profile), /reply/);
   assert.deepEqual(f.gate.angles, {});
   manager.close();
   const g = await fixture();
@@ -178,7 +178,7 @@ test("STOP overtakes a stalled write or drain, even after CALBEGIN acknowledgeme
       if (earlyAck) manager.receive("OK:" + line);
       return new Promise<boolean>(() => {});
     });
-    const waiting = assert.rejects(manager.calibrate(f.request(105), f.profile), /急停/);
+    const waiting = assert.rejects(manager.calibrate(f.request(105), f.profile), /Emergency stop/);
     await new Promise(resolve => setImmediate(resolve));
     const stop = manager.stop();
     assert.equal(f.gate.mode, "stopping");
@@ -201,7 +201,7 @@ test("a stalled transport or missing STOP acknowledgement never reports a confir
       return new Promise<boolean>(() => {});
     });
     const failure = assert.rejects(command === "STOP" ? manager.stop() :
-      manager.calibrate(f.request(105), f.profile), /超时/);
+      manager.calibrate(f.request(105), f.profile), /timed out/);
     await new Promise(resolve => setImmediate(resolve));
     t.mock.timers.tick(1001);
     await failure;
@@ -209,7 +209,7 @@ test("a stalled transport or missing STOP acknowledgement never reports a confir
     manager.receive("OK:STOP");
     await manager.ping();
     assert.equal(f.gate.mode, "fault");
-    await assert.rejects(manager.home(f.gate.revision, f.profile), /重新连接/);
+    await assert.rejects(manager.home(f.gate.revision, f.profile), /Reconnect/);
     assert.equal(f.writes.some(line => line.startsWith("CAL,")), false);
   }
 });
@@ -219,12 +219,12 @@ test("a late STOP receipt cannot confirm a retry on CAL:2 or a legacy connection
   for (const report of [pong, pong.slice(0, -6)]) {
     const f = await fixture(report), { manager } = f;
     f.intercept(line => stripNumber(line) === "STOP");
-    const timedOut = assert.rejects(manager.stop(), /超时/);
+    const timedOut = assert.rejects(manager.stop(), /timed out/);
     await new Promise(resolve => setImmediate(resolve));
     const first = f.writes.at(-1)!;
     t.mock.timers.tick(1001);
     await timedOut;
-    const retry = assert.rejects(manager.stop(), /超时|无法确认/);
+    const retry = assert.rejects(manager.stop(), /timed out|unconfirmed/);
     const second = f.writes.at(-1)!;
     assert.equal(first === second, report !== pong);
     manager.receive("OK:" + first);
@@ -240,4 +240,14 @@ test("a late STOP receipt cannot confirm a retry on CAL:2 or a legacy connection
   const old = await fixture(pong.slice(0, -6));
   await old.manager.stop();
   assert.equal(old.writes.at(-1), "STOP");
+});
+
+test("STOP during the acknowledgement guard invalidates the dial edit before it returns", async () => {
+  const f = await fixture();
+  const result = assert.rejects(f.manager.calibrate({ ...f.request(90), expanded: true }, f.profile), /expired/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.gate.angles["0:0"], 90);
+  await f.manager.stop();
+  await result;
+  assert.deepEqual(f.gate.angles, {});
 });

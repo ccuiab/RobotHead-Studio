@@ -16,10 +16,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { fixture, exercise } from "./smoke";
 import { randomUUID } from "node:crypto";
 import { validateProject } from "../shared/model";
-import { DEMO_AUDIO } from "../shared/demonstration";
 import { parseProjectJSON } from "../shared/migration";
 import { addressCommand, loadProfileData, profileWarning, validProfile } from "../shared/hardware";
 import { ProfileStore, rememberHardwareProfile } from "./profileStore";
@@ -27,7 +25,8 @@ import type { Action, AudioFile, CalibrationRequest } from "../shared/bridge";
 
 const smoke = process.argv.includes("--studio-smoke");
 const preview = process.argv.includes("--studio-preview");
-let smokeFiles: Awaited<ReturnType<typeof fixture>> | null = null;
+const smokeTools = smoke ? import("./smoke") : null;
+let smokeFiles: Awaited<ReturnType<typeof import("./smoke").fixture>> | null = null;
 if (smoke || preview || (process.env.ROBOTHEAD_DEV_DATA && !app.isPackaged)) {
   const data = preview && !smoke
     ? path.join(app.getPath("appData"), "RobotHead Studio Preview", app.getVersion())
@@ -58,40 +57,40 @@ function menu() {
   });
   const items: MenuItemConstructorOptions[] = [
     {
-      label: "文件",
+      label: "File",
       submenu: [
-        entry("新建工程", "new", "CmdOrCtrl+N"),
-        entry("打开工程…", "open", "CmdOrCtrl+O"),
-        entry("保存", "save", "CmdOrCtrl+S"),
-        entry("另存为…", "saveAs", "CmdOrCtrl+Shift+S"),
-        entry("导出 Arduino 程序…", "exportArduino", "CmdOrCtrl+E"),
-        entry("导入音乐…", "music", "CmdOrCtrl+I"),
+        entry("New Project", "new", "CmdOrCtrl+N"),
+        entry("Open Project…", "open", "CmdOrCtrl+O"),
+        entry("Save", "save", "CmdOrCtrl+S"),
+        entry("Save As…", "saveAs", "CmdOrCtrl+Shift+S"),
+        entry("Export Arduino Sketch…", "exportArduino", "CmdOrCtrl+E"),
+        entry("Import Audio…", "music", "CmdOrCtrl+I"),
       ],
     },
     {
-      label: "编辑",
+      label: "Edit",
       submenu: [
-        entry("撤销", "undo", "CmdOrCtrl+Z"),
-        entry("重做", "redo", "CmdOrCtrl+Shift+Z"),
+        entry("Undo", "undo", "CmdOrCtrl+Z"),
+        entry("Redo", "redo", "CmdOrCtrl+Shift+Z"),
         { type: "separator" },
-        { role: "cut", label: "剪切" },
-        { role: "copy", label: "复制" },
-        { role: "paste", label: "粘贴" },
+        { role: "cut", label: "Cut" },
+        { role: "copy", label: "Copy" },
+        { role: "paste", label: "Paste" },
       ],
     },
     {
-      label: "硬件",
+      label: "Hardware",
       submenu: [
-        entry("硬件配置", "hardware"),
+        entry("Hardware Settings", "hardware"),
       ],
     },
     {
-      label: "视图",
+      label: "View",
       submenu: [
-        { role: "resetZoom", label: "实际大小" },
-        { role: "zoomIn", label: "放大" },
-        { role: "zoomOut", label: "缩小" },
-        { role: "togglefullscreen", label: "全屏" },
+        { role: "resetZoom", label: "Actual Size" },
+        { role: "zoomIn", label: "Zoom In" },
+        { role: "zoomOut", label: "Zoom Out" },
+        { role: "togglefullscreen", label: "Toggle Full Screen" },
       ],
     },
   ];
@@ -99,17 +98,18 @@ function menu() {
     items.unshift({
       label: app.name,
       submenu: [
-        { role: "about", label: "关于 RobotHead Studio" },
-        { role: "hide", label: "隐藏" },
-        { role: "quit", label: "退出" },
+        { role: "about", label: "About RobotHead Studio" },
+        { role: "hide", label: "Hide RobotHead Studio" },
+        { role: "quit", label: "Quit RobotHead Studio" },
       ],
     });
   Menu.setApplicationMenu(Menu.buildFromTemplate(items));
 }
-async function pick(name: string, extensions: string[]) {
+async function pick(title: string, name: string, extensions: string[]) {
   if (smokeFiles)
     return extensions.includes("wav") ? smokeFiles.audio : smokeFiles.project;
   const r = await dialog.showOpenDialog(win, {
+    title,
     properties: ["openFile"],
     filters: [{ name, extensions }],
   });
@@ -117,12 +117,8 @@ async function pick(name: string, extensions: string[]) {
 }
 async function audioFile(p: string): Promise<AudioFile> {
   if (!audioExt.includes(path.extname(p).slice(1).toLowerCase()))
-    throw Error("音频格式不受支持");
+    throw Error("Unsupported audio format.");
   return { path: p, bytes: new Uint8Array(await fs.readFile(p)) };
-}
-async function demoAudio(): Promise<AudioFile> {
-  const file = await audioFile(path.join(app.getAppPath(), "dist", DEMO_AUDIO));
-  return { ...file, path: DEMO_AUDIO };
 }
 async function writeAtomic(p: string, content: string) {
   const tmp = p + "." + randomUUID() + ".tmp";
@@ -139,10 +135,10 @@ function confirmDiscard() {
   return (
     dialog.showMessageBoxSync(win, {
       type: "question",
-      buttons: ["继续编辑", "放弃更改"],
+      buttons: ["Keep Editing", "Discard Changes"],
       defaultId: 0,
       cancelId: 0,
-      message: "放弃尚未保存的工程、动作或硬件配置更改？",
+      message: "Discard unsaved changes to the project, actions, or hardware settings?",
     }) === 1
   );
 }
@@ -150,7 +146,7 @@ function handlers() {
   const profiles = new ProfileStore(smokeFiles?.appliedProfile ?? path.join(app.getPath("userData"), "hardware_profile.json"), saveJSON);
   let updatingProfile = false;
   async function updateProfile<T>(operation: () => Promise<T>) {
-    if (updatingProfile) throw Error("请等待当前档案操作完成");
+    if (updatingProfile) throw Error("Wait for the profile update to finish.");
     updatingProfile = true;
     try {
       return await operation();
@@ -173,7 +169,7 @@ function handlers() {
   const projectPaths = new Set<string>();
   const audioPaths = new Set<string>();
   ipcMain.handle("project-open", async () => {
-    const p = await pick("机器人动作工程", ["json"]);
+    const p = await pick("Open Project", "RobotHead Project", ["json"]);
     if (!p) return null;
     const project = parseProjectJSON(await fs.readFile(p, "utf8"));
     let audio: AudioFile | null = null;
@@ -187,15 +183,12 @@ function handlers() {
         }
       }
     }
-    // A portable project's own soundtrack wins, even if it has the same name.
-    if (!audio && project.audioPath === DEMO_AUDIO) audio = await demoAudio().catch(() => null);
     projectPaths.add(p);
     if (audio) audioPaths.add(audio.path);
     return {
       path: p,
       project: project.audioPath
-        ? { ...project, audioPath: audio?.path ??
-            (project.audioPath === DEMO_AUDIO ? DEMO_AUDIO : absoluteAudioPath(p, project.audioPath)) }
+        ? { ...project, audioPath: audio?.path ?? absoluteAudioPath(p, project.audioPath) }
         : project,
       audio,
     };
@@ -205,14 +198,15 @@ function handlers() {
     async (_, data, as, targetPath: string | null) => {
       const project = validateProject(data);
       if (targetPath && !projectPaths.has(targetPath))
-        throw Error("请先选择工程保存位置");
+        throw Error("Choose where to save the project.");
       const p =
         smokeFiles?.project ??
         (as || !targetPath
           ? (
               await dialog.showSaveDialog(win, {
+                title: "Save Project",
                 defaultPath: targetPath || project.name + ".json",
-                filters: [{ name: "动作工程", extensions: ["json"] }],
+                filters: [{ name: "RobotHead Project", extensions: ["json"] }],
               })
             ).filePath
           : targetPath);
@@ -231,34 +225,33 @@ function handlers() {
         !content.trim() ||
         Buffer.byteLength(content, "utf8") > 2 * 1024 * 1024
       )
-        throw Error("程序内容为空或超过 2 MB");
+        throw Error("Sketch is empty or exceeds 2 MB.");
       const { canceled, filePath } = await dialog.showSaveDialog(win, {
-        title: "导出 Arduino 程序",
+        title: "Export Arduino Sketch",
         defaultPath: sketchName(String(suggestedName)),
-        filters: [{ name: "Arduino 草图", extensions: ["ino"] }],
+        filters: [{ name: "Arduino Sketch", extensions: ["ino"] }],
       });
       if (canceled || !filePath) return null;
-      if (confirmed() !== profile) throw Error("接线档案已更改，请重新导出。");
+      if (confirmed() !== profile) throw Error("Hardware profile changed. Export again.");
       return saveArduinoSketch(filePath, content, writeAtomic);
     },
   );
   ipcMain.handle("audio", async () => {
-    const p = await pick("音乐", audioExt);
+    const p = await pick("Import Audio", "Audio", audioExt);
     if (!p) return null;
     const file = await audioFile(p);
     audioPaths.add(file.path);
     return file;
   });
   ipcMain.handle("reload-audio", (_, p: string) => {
-    if (p === DEMO_AUDIO) return demoAudio();
-    if (!audioPaths.has(p)) throw Error("请重新选择工程音乐");
+    if (!audioPaths.has(p)) throw Error("Select the audio file again.");
     return audioFile(p);
   });
   ipcMain.handle("profile", async (_, action, data) => {
     if (action === "load") return profiles.load();
     if (action === "import") {
       return updateProfile(async () => {
-        const p = smokeFiles?.profile ?? await pick("接线档案", ["json"]);
+        const p = smokeFiles?.profile ?? await pick("Import Hardware Profile", "Hardware Profile", ["json"]);
         if (!p) return null;
         const result = await profiles.import(p);
         if (result.needsReview && serial.connected) {
@@ -269,11 +262,12 @@ function handlers() {
       });
     }
     if (action === "remember") return updateProfile(() => rememberHardwareProfile(profiles, serial, data));
-    if (action !== "export") throw Error("未知档案操作");
+    if (action !== "export") throw Error("Unknown profile action.");
     const profile = validProfile(data);
     const p = smokeFiles?.profile ?? (await dialog.showSaveDialog(win, {
+      title: "Export Hardware Profile",
       defaultPath: "hardware_profile.json",
-      filters: [{ name: "接线档案", extensions: ["json"] }],
+      filters: [{ name: "Hardware Profile", extensions: ["json"] }],
     })).filePath;
     if (p) await saveJSON(p, profile);
     return p ? loadProfileData(profile) : null;
@@ -288,10 +282,10 @@ function handlers() {
   ipcMain.handle("calibrate", (_, request: CalibrationRequest) => serial.calibrate(request, confirmed()));
   ipcMain.handle("home", (_, revision: number) => serial.home(revision, confirmed()));
   ipcMain.handle("send", (_, lines: string[]) => {
-    if (!Array.isArray(lines) || !lines.length) throw Error("串口指令格式错误");
+    if (!Array.isArray(lines) || !lines.length) throw Error("Invalid serial command.");
     if (lines.length === 1 && lines[0] === "STOP") return serial.stop();
     if (lines.length === 1 && lines[0] === "PING") return serial.send(lines);
-    if (!lines.every(line => typeof line === "string" && /^[FJ],/.test(line))) throw Error("串口指令格式错误");
+    if (!lines.every(line => typeof line === "string" && /^[FJ],/.test(line))) throw Error("Invalid serial command.");
     return serial.send(lines, confirmed());
   });
 }
@@ -303,7 +297,7 @@ async function createWindow() {
     minWidth: 1030,
     minHeight: 720,
     backgroundColor: "#171b21",
-    title: preview ? app.name + " · 预览" : app.name,
+    title: preview ? app.name + " · Preview" : app.name,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -343,7 +337,8 @@ async function createWindow() {
       path.join(app.getPath("userData"), "smoke.png"),
       png.toPNG(),
     );
-    const interactions = smokeFiles ? await exercise(win, smokeFiles, () => dirty) : [];
+    const interactions = smokeTools && smokeFiles
+      ? await (await smokeTools).exercise(win, smokeFiles, () => dirty) : [];
     console.log(
       JSON.stringify({
         interactions,
@@ -375,8 +370,8 @@ app
         return new Response(null, { status: 403 });
       return net.fetch(pathToFileURL(p).href);
     });
-    if (smoke)
-      smokeFiles = await fixture(
+    if (smokeTools)
+      smokeFiles = await (await smokeTools).fixture(
         path.join(app.getPath("userData"), "fixtures"),
       );
     handlers();

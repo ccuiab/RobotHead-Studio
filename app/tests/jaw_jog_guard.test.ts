@@ -28,7 +28,7 @@ test("after individual JR adjustment, switching to JL and re-linking cannot pull
   for (const servo of [left, right]) {
     const control = jogControl(servo, state);
     assert.ok(control.blocked);
-    assert.match(control.jawWarning ?? "", /对齐.*确认/);
+    assert.match(control.jawWarning ?? "", /align.*confirm/);
     await step(servo, state.angles[endpoint(servo)] - 1);
   }
   assert.deepEqual(writes, ["J,1,1,110"]);
@@ -48,7 +48,7 @@ test("linked motion requires two current in-range confirmations, including after
   await step(left, 89, { wiringChanged: true });
   const stale = jogControl(left, state);
   const remapped: Profile = { ...profile, addresses: [0x42, 0x43] };
-  await assert.rejects(jog(remapped, left, 89, stale), /对齐/);
+  await assert.rejects(jog(remapped, left, 89, stale), /align/);
   right.board = 0;
   await step(left, 89);
   assert.deepEqual(writes, []);
@@ -59,7 +59,7 @@ test("the send path checks both angles even without a profile at render time", a
   const control = jogControl(left, {
     ...state, profile: undefined, angles: { ...state.angles, [endpoint(right)]: 110 },
   });
-  await assert.rejects(jog(profile, left, 89, control), /对齐/);
+  await assert.rejects(jog(profile, left, 89, control), /align/);
   assert.deepEqual(writes, []);
 });
 
@@ -76,7 +76,7 @@ test("asymmetric remapped jaws accept rounded common poses from either side and 
   await step(right, 128);
   assert.deepEqual(writes, ["F,0:11=51,14=128", "F,0:11=51,14=128"]);
   left.mid = 51;
-  await assert.rejects(step(left, 51), /跨步过大/);
+  await assert.rejects(step(left, 51), /would jump/);
   assert.equal(writes.length, 2);
 });
 

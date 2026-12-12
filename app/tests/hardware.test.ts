@@ -36,11 +36,11 @@ test("legacy curve knots must be internal and both jaw servos must share a board
   for (const key of ["min", "max"] as const) {
     const p = defaults();
     p.servos[0][key] = p.servos[0].mid;
-    assert.throws(() => validProfile(p), /旧中点/);
+    assert.throws(() => validProfile(p), /legacy midpoint/);
   }
   const p = defaults();
   p.servos.find((s) => s.id === "JR")!.board = 0;
-  assert.throws(() => validProfile(p), /JL 和 JR 必须连接到同一块驱动板/);
+  assert.throws(() => validProfile(p), /JL and JR must use the same board/);
 });
 
 test("rest closes the jaw, and only explicit wide calibration exceeds applied limits", () => {
@@ -159,7 +159,7 @@ test("jogs coalesce as complete linked pairs", async () => {
 test("STOP bypasses the jog cooldown without waiting for another drain", async () => {
   const f = await serialFixture();
   const jog = f.manager.send(["J,0,0,10"]);
-  const dropped = assert.rejects(f.manager.send(["J,0,0,11"]), /急停/);
+  const dropped = assert.rejects(f.manager.send(["J,0,0,11"]), /Emergency stop/);
   await f.drain();
   await jog;
   const stop = f.manager.send(["STOP"]);
@@ -172,23 +172,23 @@ test("STOP supersedes all pending jobs and an older PONG cannot unlock motion", 
   const f = await serialFixture();
   const cancelled = Promise.all(
     [["F,0:0=10"], ["J,0,0,11"], ["PING"], ["F,0:0=12"], ["J,0,0,13"]].map(
-      (lines) => assert.rejects(f.manager.send(lines), /急停/),
+      (lines) => assert.rejects(f.manager.send(lines), /Emergency stop/),
     ),
   );
   const stop = f.manager.send(["STOP"]);
   f.manager.receive("PONG,B0:1,B1:1,STOP:0,PWM:500-2500");
-  await assert.rejects(f.manager.send(["F,0:0=14"]), /锁定/);
+  await assert.rejects(f.manager.send(["F,0:0=14"]), /locked/);
   await f.drain();
   assert.deepEqual(f.writes, ["F,0:0=10", "STOP"]);
   f.manager.receive("OK:STOP");
   await f.drain();
   await Promise.all([stop, cancelled]);
-  await assert.rejects(f.manager.send(["J,0,0,10"]), /锁定/);
+  await assert.rejects(f.manager.send(["J,0,0,10"]), /locked/);
 });
 const home = ["HOME,3", ...homeFrames(defaults(), rest), "RESUME"];
 test("reconnect honors STOP; failed homing never resumes; retry waits for every board and READY", async () => {
   const f = await serialFixture(true);
-  await assert.rejects(f.manager.send(["J,0,0,77"]), /锁定/);
+  await assert.rejects(f.manager.send(["J,0,0,77"]), /locked/);
   const failed = assert.rejects(f.manager.send(home), /ERR:I2C,B1/);
   for (const reply of ["OK:HOME", "OK:H,B0", "ERR:I2C,B1"]) {
     f.manager.receive(reply);
@@ -206,7 +206,7 @@ test("reconnect honors STOP; failed homing never resumes; retry waits for every 
   }
   assert.deepEqual(f.writes.slice(-4), home);
   await f.drain();
-  await assert.rejects(f.manager.send(["J,0,0,77"]), /锁定/);
+  await assert.rejects(f.manager.send(["J,0,0,77"]), /locked/);
   f.manager.receive("OK:READY");
   await recovery;
   assert.equal(f.locks.at(-1), false);
@@ -216,7 +216,7 @@ test("reconnect honors STOP; failed homing never resumes; retry waits for every 
 });
 test("STOP interrupts a home ACK wait and stale replies never release it", async () => {
   const f = await serialFixture();
-  const interrupted = assert.rejects(f.manager.send(home), /急停/);
+  const interrupted = assert.rejects(f.manager.send(home), /Emergency stop/);
   f.manager.receive("OK:HOME");
   await f.drain();
   await f.drain();
@@ -233,14 +233,14 @@ test("STOP interrupts a home ACK wait and stale replies never release it", async
 test("closing a session rejects pending writes and isolates late replies", async () => {
   const f = await serialFixture();
   const pending = [["PING"], ["F,0:0=17"]].map((lines) =>
-    assert.rejects(f.manager.send(lines), /断开/),
+    assert.rejects(f.manager.send(lines), /disconnected/),
   );
   f.manager.close();
   await Promise.all(pending);
   const count = f.log.length;
   f.manager.receive("PONG,B0:1,B1:1,STOP:0,PWM:500-2500");
   assert.equal(f.log.length, count);
-  await assert.rejects(f.manager.send(["PING"]), /断开/);
+  await assert.rejects(f.manager.send(["PING"]), /disconnected/);
   await f.drain();
 });
 
@@ -248,13 +248,13 @@ test("legacy, incorrect or malformed PWM handshakes fail immediately and stay lo
   for (const reply of ["PONG", "PONG,B0:1,B1:1,STOP:0", "PONG,B0:1,B1:1,STOP:0,PWM:1000-2000",
     "PONG,B0:1,B1:2,STOP:0,PWM:500-2500"]) {
     const f = await serialFixture(true);
-    const ping = assert.rejects(f.manager.send(["PING"]), /重新导出并烧录新的 500–2500 µs/);
+    const ping = assert.rejects(f.manager.send(["PING"]), /Export and flash the latest 500–2500 µs/);
     f.manager.receive(reply);
     await f.drain();
     await ping;
     assert.equal(f.manager.identified, false);
-    await assert.rejects(f.manager.send(home), /固件/);
-    await assert.rejects(f.manager.send(["J,0,0,90"]), /固件/);
+    await assert.rejects(f.manager.send(home), /firmware/);
+    await assert.rejects(f.manager.send(["J,0,0,90"]), /firmware/);
     assert.deepEqual(f.writes, ["PING"]);
   }
 });
@@ -262,7 +262,7 @@ test("legacy, incorrect or malformed PWM handshakes fail immediately and stay lo
 test("a ready PONG on a new connection or after STOP cannot substitute for local homing", async () => {
   const f = await serialFixture(true);
   f.manager.receive("PONG,B0:1,B1:1,STOP:0,PWM:500-2500");
-  await assert.rejects(f.manager.send(["F,0:0=90"]), /锁定/);
+  await assert.rejects(f.manager.send(["F,0:0=90"]), /locked/);
   assert.deepEqual(f.writes, []);
 });
 
@@ -273,7 +273,7 @@ test("an offline board blocks full-head motion and opt-in bench sessions authori
     const status = f.boards.at(-1)!;
     assert.equal(status.bench, false);
     for (const lines of [home, ["J," + b + ",0,90"], ["F," + b + ":0=90"]])
-      await assert.rejects(f.manager.send(lines), /关闭舵机 V\+ 电源.*A0.*0x41/);
+      await assert.rejects(f.manager.send(lines), /Turn off servo V\+.*A0.*0x41/);
     assert.deepEqual(f.writes, []);
     const opted = f.manager.setBench(true);
     f.manager.receive("OK:STOP");
@@ -282,7 +282,7 @@ test("an offline board blocks full-head motion and opt-in bench sessions authori
     const bench = f.boards.at(-1)!;
     const seq = homeSequence(defaults(), rest, bench);
     assert.equal(seq[0], "HOME," + (1 << b));
-    await assert.rejects(f.manager.send([seq[0], seq[1], seq[1], "RESUME"]), /掩码/);
+    await assert.rejects(f.manager.send([seq[0], seq[1], seq[1], "RESUME"]), /mask/);
     const homing = f.manager.send(seq);
     for (const ack of ["OK:HOME", "OK:H,B" + b, "OK:READY"]) {
       f.manager.receive(ack);
@@ -293,14 +293,14 @@ test("an offline board blocks full-head motion and opt-in bench sessions authori
     assert.ok(Object.keys(f.commands[0]).every(key => key.startsWith(b + ":")));
     f.manager.receive("PONG,B0:1,B1:1,STOP:0,PWM:500-2500");
     assert.deepEqual(f.boards.at(-1), {boards:[true, true], bench:false});
-    await assert.rejects(f.manager.send(["J," + b + ",0,90"]), /锁定/);
+    await assert.rejects(f.manager.send(["J," + b + ",0,90"]), /locked/);
   }
 });
 
 test("out-of-range or duplicate physical endpoints cannot be reported as successful sends", async () => {
   const f = await serialFixture();
   for (const lines of [["F,0:0=181"], ["J,1,16,20"], ["F,0:0=5,00=8"]])
-    await assert.rejects(f.manager.send(lines), /格式/);
+    await assert.rejects(f.manager.send(lines), /Invalid serial command/);
   assert.deepEqual(f.commands, []);
   assert.deepEqual(f.writes, []);
 });
@@ -338,7 +338,7 @@ test("transport errors clear the commanded position and closing clears a single-
   fail = true;
   await assert.rejects(manager.send(["J,1,0,81"]), /write failed/);
   assert.deepEqual(angles, {});
-  await assert.rejects(manager.send(["J,1,0,81"]), /锁定/);
+  await assert.rejects(manager.send(["J,1,0,81"]), /locked/);
   manager.close();
   assert.deepEqual(statuses.at(-1), {boards:[false,false], bench:false});
 });

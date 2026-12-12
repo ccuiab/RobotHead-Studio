@@ -23,9 +23,7 @@ export interface ShaftInfo {
 }
 
 export const shortName = (s: Servo) =>
-  ({ gaze_lr: "眼球左右", gaze_ud: "眼球上下", JL: "左下颌", JR: "右下颌" })[
-    s.id
-  ] ?? servoName(s);
+  s.id === "JL" ? "Left Jaw" : s.id === "JR" ? "Right Jaw" : servoName(s);
 
 export const servoShaftDeltaRad = servoMechDeltaRad;
 
@@ -63,7 +61,7 @@ export function patchServo(s: Servo, patch: ServoPatch): Servo {
 
 // Keep the table's order and pending fields when the dock saves against the applied profile.
 export function rebaseCalibrationDraft(applied: Profile, table: Profile, saved: Profile): Profile {
-  const conflict = "映射与校准有冲突的草稿，请先应用或恢复草稿。";
+  const conflict = "Conflicting edits. Apply or discard the draft first.";
   const merged = table.servos.map(row => {
     const before = applied.servos.find(s => s.id === row.id)!;
     const after = saved.servos.find(s => s.id === row.id)!;
@@ -93,15 +91,15 @@ export function applyServoIdEdit(
   swapOnConflict = false,
 ): Edit {
   const previous = profile.servos.find((s) => s.id === servoId);
-  if (!previous) return { error: "找不到此舵机" };
+  if (!previous) return { error: "Motor not found" };
   const edited = patchServo(previous, patch);
   const conflict = profile.servos.find(
     (s) => s.id !== servoId && s.board === edited.board && s.ch === edited.ch,
   );
   if (previous.dof === "jaw_open" && previous.board !== edited.board)
-    return { error: "JL 和 JR 必须在同一块板上。请在「映射与校准」中同时移动两路。" };
+    return { error: "Move JL and JR to the same board in Motor Map." };
   if (conflict && !swapOnConflict)
-    return { conflict, error: "已被「" + shortName(conflict) + "」占用" };
+    return { conflict, error: "Used by " + shortName(conflict) };
 
   const servos = profile.servos.map((s) => {
     if (s === previous) return edited;
@@ -131,13 +129,14 @@ export function layoutCallouts(
   anchors: Anchor[],
   width: number,
   height: number,
+  maxWidth = 120,
 ): Callout[] {
   if (!anchors.length || width <= 0 || height <= 0) return [];
   const columns = Math.min(2, anchors.length);
   const rows = Math.ceil(anchors.length / columns);
   const cellHeight = height / rows;
   const cellWidth = width / columns;
-  const boxWidth = Math.min(154, cellWidth * 0.97);
+  const boxWidth = Math.min(maxWidth, cellWidth * 0.97);
   const boxHeight = Math.min(26, cellHeight * 0.94);
   const ordered = [...anchors].sort(
     (a, b) => a.x - b.x || a.id.localeCompare(b.id),

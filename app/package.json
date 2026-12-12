@@ -1,7 +1,7 @@
 {
   "name": "robothead-studio",
   "version": "1.1.0",
-  "description": "机器人头部动作与音乐编排工作台",
+  "description": "Motion and audio editor for RobotHead",
   "author": "RobotHead Studio",
   "private": true,
   "main": "dist-electron/electron/main.js",
@@ -13,7 +13,7 @@
     "test": "node scripts/run.cjs test",
     "smoke": "cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs smoke",
     "build:mac": "npm run build && node scripts/pack-model.cjs && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs mac",
-    "build:win": "npm run build && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs win"
+    "build:win": "npm run build && node scripts/pack-model.cjs && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs win"
   },
   "dependencies": {
     "serialport": "^13.0.0"
@@ -66,17 +66,23 @@
     "win": {
       "target": [
         {
-          "target": "nsis",
+          "target": "portable",
           "arch": [
             "x64"
           ]
         }
       ],
-      "icon": "build/icon.png"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "icon": "build/icon.png",
+      "electronLanguages": [
+        "en-US",
+        "zh-CN",
+        "zh-TW"
+      ],
+      "files": [
+        "package.json",
+        "!node_modules/@serialport/bindings-cpp/prebuilds/{android,darwin,linux}-*/**/*",
+        "!node_modules/@serialport/bindings-cpp/prebuilds/win32-{arm64,ia32}/**/*"
+      ]
     },
     "npmRebuild": false,
     "electronDownload": {
@@ -90,6 +96,10 @@
           "{lucide-react,react,react-dom,scheduler,three}/LICENSE"
         ]
       }
-    ]
+    ],
+    "portable": {
+      "artifactName": "${productName}.${ext}",
+      "unpackDirName": true
+    }
   }
 }

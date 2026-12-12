@@ -58,7 +58,7 @@ interface LegacyProject extends Omit<Project, "version" | "clips" | "items"> {
   items: (SavedItem & { fadeMs?: number })[];
 }
 function invalid(): never {
-  throw Error("旧版工程的关键帧或淡入淡出范围无效。");
+  throw Error("Invalid keyframes or fade range in legacy project.");
 }
 
 function convert(c: LegacyClip, fade: number, combined: boolean): Clip {
@@ -187,7 +187,7 @@ export function migrateProject(raw: unknown): Project {
       clip = {
         ...convert(source, ratio, combined.has(source.id)),
         id: uid(),
-        name: source.name + " · 淡入淡出",
+        name: source.name + " · Fade",
       };
       variants.set(key, clip);
       clips.push(clip);
@@ -202,7 +202,7 @@ export function parseProjectJSON(text: string): Project {
   try {
     raw = JSON.parse(text.replace(/^\uFEFF/, ""));
   } catch {
-    throw Error("无法读取工程 JSON，请检查文件内容。");
+    throw Error("Cannot read project JSON. Check the file.");
   }
   return linkLegacyInstances(migrateProject(raw));
 }

@@ -90,7 +90,7 @@ test("a natural stop is a single anchor through capture, reverse, narrow travel 
   const show = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
   assert.equal(evaluateTimelineDiagnostics(show, validProfile(p)).speeds.get(show.items[0].id)!.peakDegPerSec, 10);
   p.servos[0].home = 104;
-  assert.throws(() => defaultHomeSequence(p, online), /默认位/);
+  assert.throws(() => defaultHomeSequence(p, online), /Home/);
 });
 
 test("off-centre gaze replaces a stale legacy knot and ambiguous anchors cannot be applied", () => {
@@ -116,7 +116,7 @@ test("rebase merges separate endpoint changes without conflicts on derived field
   saved.servos[0] = patchServo(p.servos[0], { min: 100 });
   assert.deepEqual(rebaseCalibrationDraft(p, table, saved).servos[0], patchServo(p.servos[0], { min: 100, max: 117 }));
   saved.servos[0] = patchServo(p.servos[0], { max: 118 });
-  assert.throws(() => rebaseCalibrationDraft(p, table, saved), /冲突/);
+  assert.throws(() => rebaseCalibrationDraft(p, table, saved), /Conflicting edits/);
 });
 
 test("v1 conversion keeps rest at the correct stop, requiring review for collapsed old knots", () => {

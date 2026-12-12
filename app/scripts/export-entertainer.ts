@@ -8,5 +8,5 @@ if (!process.argv[2]) throw Error("请指定新的示例目录");
 const folder = resolve(process.argv[2]);
 const project = validateProject(demonstration());
 mkdirSync(folder);
-copyFileSync(join(__dirname, "../public", DEMO_AUDIO), join(folder, DEMO_AUDIO));
+copyFileSync(join(__dirname, "../../examples/The Entertainer", DEMO_AUDIO), join(folder, DEMO_AUDIO));
 writeFileSync(join(folder, "entertainer.json"), JSON.stringify(project, null, 2));

@@ -3,7 +3,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Group } from "three";
-import { defaults, loadProfileData } from "../shared/hardware";
+import { commandedAngles, defaults, frames, loadProfileData } from "../shared/hardware";
 import { newProject, rest } from "../shared/model";
 import Hardware from "../src/Hardware";
 import ExportDialog from "../src/ExportDialog";
@@ -17,44 +17,49 @@ const props = {
   calibration: { mode: "locked" as const, revision: 0, angles: {} },
   open:true, focusServoId:"gaze_lr", onSelectServo:noop, onEditState:noop,
   angles:{}, emergency:true, port:"test", logs:[],
-  save:async () => {}, notify:noop, onPreview:noop,
+  save:async () => {}, notify:noop,
 };
 test("one workspace exposes the connection, wiring, calibration and file actions with missing-board interlocks", () => {
   const html = renderToStaticMarkup(createElement(Hardware, props));
+  assert.doesNotMatch(html, /\p{Script=Han}/u);
   assert.doesNotMatch(html, /class="scrim"|aria-modal="true"|drawer-tabs|role="tab"/);
-  assert.match(html, /关闭舵机 V\+ 电源.*0x41/);
-  assert.match(html, /<button disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*回默认位/);
-  for (const label of ["USB 串口", "驱动板地址", "板 0 地址", "板 1 地址", "实体控制",
-    "串口日志", "导入接线档案", "导出当前草稿", "应用配置", "实体点动锁定"])
+  assert.match(html, /Turn off servo V\+.*0x41/);
+  assert.match(html, /<button disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Go Home/);
+  for (const label of ['aria-label="Port"', "Board Addresses", "Board 0 address", "Board 1 address", "Control",
+    "Serial log", "Import profile", "Export draft", "Apply and save profile", 'data-state="locked"'])
     assert.ok(html.includes(label), label);
   assert.equal((html.match(/data-servo-id=/g) ?? []).length, 21);
-  assert.equal((html.match(/>设为默认位</g) ?? []).length, 1);
-  assert.match(html, /<output[^>]*>未知<\/output>/);
-  assert.match(html, /<button[^>]*disabled=""[^>]*>设为最小/);
+  assert.equal((html.match(/data-reference-target="home"/g) ?? []).length, 1);
+  assert.match(html, /<output[^>]*>Unknown<\/output>/);
+  assert.equal(html.match(/data-step="-?1" disabled=""/g)?.length, 6);
 });
 
 test("hardware distinguishes simulated targets and connected acknowledgements, and never displays a measured angle", () => {
   const offline = renderToStaticMarkup(createElement(Hardware, { ...props, port: "" }));
-  assert.match(offline, /离线预览/);
-  assert.doesNotMatch(offline, /无位置反馈|单板调试|hw-close|上一路|下一路/);
-  assert.doesNotMatch(offline, /已确认指令|实测/);
-  const ready = renderToStaticMarkup(createElement(Hardware, {
-    ...props, emergency: false, angles: { "0:5": 114 },
+  assert.match(offline, /Offline/);
+  assert.doesNotMatch(offline, /No feedback|Single board|hw-close|Previous motor|Next motor/);
+  assert.doesNotMatch(offline, /Confirmed|Measured/);
+  const online = (angles: Record<string, number>) => renderToStaticMarkup(createElement(Hardware, {
+    ...props, emergency: false, angles,
     boardStatus: { boards: [true, true], bench: false },
   }));
-  assert.match(ready, /实体点动已就绪/);
-  assert.match(ready, /已确认指令/);
+  const home = commandedAngles(frames(props.profile, rest));
+  assert.match(online({ "0:5": 114 }), /Position unknown.*Sync locked/);
+  assert.match(online({ ...home, "0:0": 121 }), /outside limits.*Sync locked/);
+  const ready = online({ ...home, "0:5": 114 });
+  assert.match(ready, /Jog ready/);
+  assert.match(ready, /Confirmed/);
   assert.match(ready, />114°<\/output>/);
   assert.match(ready, /B0 0x40 CH5/);
-  assert.doesNotMatch(ready, /实测/);
+  assert.doesNotMatch(ready, /Measured/);
 });
 
 test("review persists visibly in calibration and recovery controls are reachable", () => {
   const review = loadProfileData({...defaults(), version:1, pwmUs:[1000,2000]});
   const html = renderToStaticMarkup(createElement(Hardware, {...props, review}));
-  assert.match(html, /已按等脉宽将 v1/);
-  assert.match(html, /应用配置/);
-  assert.match(html, /恢复出厂默认 v2 档案/);
+  assert.match(html, /Converted v1.*equal pulse widths/);
+  assert.match(html, /apply the profile/);
+  assert.match(html, /Load factory profile/);
 });
 
 test("a locked export dialog disables both copy and save while retaining the connected STOP", () => {
@@ -64,8 +69,8 @@ test("a locked export dialog disables both copy and save while retaining the con
   }));
   const actions = render(false).split('<footer class="export-actions">')[1];
   assert.equal(actions.match(/disabled=""/g)?.length, 2);
-  assert.match(render(false), /确认前已锁定实体运动和 Arduino 导出/);
-  assert.match(render(false), /急停 \(STOP\)/);
+  assert.match(render(false), /Motion and Arduino export locked/);
+  assert.match(render(false), /aria-label="Emergency stop".*STOP/);
   assert.doesNotMatch(render(true).split('<footer class="export-actions">')[1], /disabled=""/);
 });
 

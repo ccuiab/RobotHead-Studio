@@ -102,5 +102,6 @@ for delay in rng.uniform(.018, .25, 52):
     mix[n:] += dry[:-n] * rng.choice([-1, 1]) * .059 * np.exp(-delay*10)
 mix = np.tanh(mix * .51)
 mix[-SR:] *= np.linspace(1, 0, SR)
-path = Path(__file__).resolve().parents[1] / "app/public/robothead-entertainer.ogg"
+path = Path(__file__).resolve().parents[1] / "examples/The Entertainer/robothead-entertainer.ogg"
+path.parent.mkdir(parents=True, exist_ok=True)
 sf.write(path, mix * (.86 / max(abs(mix))), SR, subtype="VORBIS", compression_level=.65)

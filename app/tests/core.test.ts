@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { projectWithPresets } from "../shared/demonstration";
 import {
   newProject,
   preset,
@@ -41,8 +42,8 @@ test("sparse concurrent tracks, direct seeking and sustained endpoints", () => {
   assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p))), p);
 });
 test("multi-track insert shifts all lanes together and same-track overlap is rejected", () => {
-  let p = newProject();
-  const c = p.clips.find((c) => c.name === "大笑")!;
+  let p = projectWithPresets();
+  const c = p.clips.find((c) => c.name === "Laugh")!;
   p = insertClip(insertClip(p, c, 0), c, 0);
   assert.deepEqual(
     p.items.map((i) => i.startMs),
@@ -96,26 +97,26 @@ test("Nano text protocol encodes complete per-board frames and clamps jog angle"
   assert.equal(second.split("=").length - 1, 11);
 });
 
-test("the factory library contains exactly the target-pose presets", () => {
-  const { clips } = newProject();
+test("the sample library contains exactly the target-pose presets", () => {
+  const { clips } = projectWithPresets();
   assert.deepEqual(
     clips.map((c) => c.name),
     [
-      "向左看",
-      "向右看",
-      "抬头",
-      "闭眼",
-      "睁眼",
-      "双眼眨眼",
-      "左眼 Wink",
-      "张嘴",
-      "闭嘴",
-      "皱眉",
-      "微笑",
-      "抬舌",
-      "惊讶抬头",
-      "大笑",
-      "全部归自然位",
+      "Look Left",
+      "Look Right",
+      "Look Up",
+      "Close Eyes",
+      "Open Eyes",
+      "Blink",
+      "Left Wink",
+      "Open Jaw",
+      "Close Jaw",
+      "Frown",
+      "Smile",
+      "Lift Tongue",
+      "Startled",
+      "Laugh",
+      "Go Home",
     ],
   );
   assert.ok(clips.every((c) => c.steps.every((s) => s.mode === "target")));

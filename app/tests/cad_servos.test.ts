@@ -79,6 +79,31 @@ function triangles(mesh: number) {
   }, 0);
 }
 
+// The bundled CAD file retains its original notes independently of the English UI.
+const legacyMountNotes: Record<string, string> = {
+  lid_tl: "左上眼睑轴朝左，闭合端避开眼球。",
+  lid_bl: "左下眼睑轴朝左，抬升端避开上睑。",
+  lid_tr: "右上眼睑轴朝右，闭合端避开眼球。",
+  lid_br: "右下眼睑轴朝右，抬升端避开上睑。",
+  gaze_ud: "俯仰轴朝右，行程两端避免眼球连杆顶死。",
+  gaze_lr: "水平扫视轴朝上，左右端避开眼眶。",
+  brow_l_head: "左眉头轴朝内，抬眉端避免连杆顶死。",
+  brow_r_head: "右眉头轴朝内，抬眉端避免连杆顶死。",
+  brow_l_tail: "左眉尾轴朝外，下降端避开眼睑。",
+  brow_r_tail: "右眉尾轴朝外，下降端避开眼睑。",
+  JL: "左下颌轴朝外，开合端与右轴配合限位。",
+  JR: "右下颌轴朝外，开合端与左轴配合限位。",
+  lip_ul: "左上唇轴朝外，下降端避开上齿。",
+  lip_ur: "右上唇轴朝外，下降端避开上齿。",
+  lip_ll: "左下唇轴随下颌朝外，抬升端避开下齿。",
+  lip_lr: "右下唇轴随下颌朝外，抬升端避开下齿。",
+  cheek_ul: "左上嘴角轴朝外，回收端避开颊骨。",
+  cheek_ur: "右上嘴角轴朝外，回收端避开颊骨。",
+  cheek_ll: "左下嘴角轴固定朝外，摆动端避开下颌。",
+  cheek_lr: "右下嘴角轴固定朝外，摆动端避开下颌。",
+  tongue_ud: "舌轴随下颌朝右，抬舌端避开上齿。",
+};
+
 test("GLB header, binary payload, original animation rig and HD mesh budget", () => {
   assert.equal(bytes.toString("ascii", 0, 4), "glTF");
   assert.equal(bytes.readUInt32LE(4), 2);
@@ -233,8 +258,9 @@ test("servo specifications cover the factory calibration and the actual shaft me
       assert.equal(e.parentFrame, frame);
       assert.equal(e.cadAxis, spec.cadAxis);
       // Older GLBs use the original shorter names for the four corner shafts.
-      assert.equal(e.mountNote?.replace(/([上下])颊轴/, "$1嘴角轴"), spec.mountNote);
-      assert.match(spec.mountNote, /[\u3400-\u9fff]/u);
+      assert.equal(e.mountNote?.replace(/([上下])颊轴/, "$1嘴角轴"), legacyMountNotes[id]);
+      assert.match(spec.mountNote, /[A-Za-z]/);
+      assert.doesNotMatch(spec.mountNote, /\p{Script=Han}/u);
       assert.deepEqual(e.axis, spec.axis);
       assert.ok(Math.abs(Math.hypot(...e.axis) - 1) < 1e-6);
       assert.ok(Math.abs(Math.hypot(...e.hornDir) - 1) < 1e-6);

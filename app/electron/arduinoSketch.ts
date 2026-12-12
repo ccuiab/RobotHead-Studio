@@ -18,7 +18,7 @@ export async function saveArduinoSketch(
 ) {
   const stem = basename(selected, ".ino");
   if (!selected.endsWith(".ino") || !/^[a-z0-9][a-z0-9_-]{0,62}$/i.test(stem) || reserved.test(stem))
-    throw Error("草图文件名须以英文字母或数字开头，最多 63 个字符（可用下划线、连字符），扩展名须为 .ino。");
+    throw Error("Invalid sketch name. Use 1–63 letters (A–Z, a–z), digits, underscores or hyphens before .ino. Start with a letter or digit and avoid reserved names.");
   const parent = dirname(selected);
   if (basename(parent) === stem) {
     await write(selected, content);
@@ -30,7 +30,7 @@ export async function saveArduinoSketch(
     await mkdir(folder);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST")
-      throw Error("同名草图目录已存在。请选择其他名称，或在该目录内选择同名 .ino 文件。");
+      throw Error("Sketch folder already exists. Choose another name or select the matching .ino file inside it.");
     throw error;
   }
   const sketch = join(folder, basename(selected));

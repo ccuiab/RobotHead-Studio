@@ -29,7 +29,7 @@ before(() => {
       arduinoPlayer,
     ].join("\n"));
     run(compiler, ["-std=c++17", "-I", harness, "-I", scratch,
-      "-I", resolve("../firmware/robot_head_nano"), ...(variant === "live" ? ["-DLIVE"] : []),
+      "-I", resolve("firmware/robot_head_nano"), ...(variant === "live" ? ["-DLIVE"] : []),
       join(harness, "exercise.cpp"), "-o", join(scratch, variant)]);
   }
 });

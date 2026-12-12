@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { projectWithPresets } from "../shared/demonstration";
 import { BufferAttribute, CatmullRomCurve3, CircleGeometry, Matrix4, Mesh, Object3D, Quaternion, Raycaster, Vector3, Vector4 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { angle, defaults, endpoint } from "../shared/hardware";
 import { jointsFor, type Point, solveFiveBar } from "../shared/kinematics";
-import { dofs, newProject, rest, type Pose } from "../shared/model";
+import { dofs, rest, type Pose } from "../shared/model";
 import { servoSpecs } from "../shared/servoSpecs";
 import { applyPose, limitFan, mountFor } from "../src/Viewport";
+import { calibrationReference } from "../src/hardwareDraft";
 import { servoShaftDeltaRad } from "../src/servoLayout";
 
 async function load() {
@@ -24,6 +26,35 @@ const cad = { ...rest };
 for (const s of profile.servos) cad[s.dof] = servoSpecs[s.id].cadZeroValue;
 const uniform = (v: number) =>
   Object.fromEntries(dofs.map((d) => [d, v])) as Pose;
+
+test("calibration references use each of the 21 motor directions and keep all other command angles", async () => {
+  const scene = await load();
+  const wiring = defaults();
+  const start = uniform(0.37);
+  const shafts = wiring.servos.map(servo => scene.getObjectByName("servo_shaft_" + servo.id)!);
+  for (const reversed of [false, true]) {
+    for (const servo of wiring.servos) {
+      servo.reverse = reversed;
+      Object.assign(servo, { min: 61, mid: 77, max: 147 });
+    }
+    const commands = Object.fromEntries(wiring.servos.map(servo => [endpoint(servo), angle(servo, 0.29)]));
+    const before = { ...commands };
+    for (const servo of wiring.servos) {
+      const otherAxes = Object.fromEntries(wiring.servos.filter(s => s.dof !== servo.dof)
+        .map(s => [endpoint(s), commands[endpoint(s)]]));
+      for (const key of ["min", "home", "max"] as const) {
+        const value = key === "home" ? rest[servo.dof] : key === "min" ? (reversed ? 1 : 0) : (reversed ? 0 : 1);
+        applyPose(scene, { ...start, [servo.dof]: value }, wiring, otherAxes);
+        const expected = shafts.map(shaft => shaft.quaternion.clone());
+        applyPose(scene, start, wiring, commands, calibrationReference(servo, key));
+        for (const [i, shaft] of shafts.entries()) {
+          assert.ok(shaft.quaternion.angleTo(expected[i]) < 1e-7, `${servo.id} ${key}: ${shaft.name}`);
+        }
+      }
+    }
+    assert.deepEqual(commands, before);
+  }
+});
 
 test("all 21 factory shaft rotations track their calibrated electrical degrees", async () => {
   const scene = await load();
@@ -147,8 +178,8 @@ test("the raw LateralFrame stays seated on all three yaw pins across combined ya
 function poses() {
   const suite = [cad, rest, uniform(0.5), uniform(0), uniform(1)];
   for (const d of dofs) for (const v of [0, 1]) suite.push({ ...cad, [d]: v });
-  for (const name of ["大笑", "惊讶抬头"]) {
-    const clip = newProject().clips.find((c) => c.name === name)!;
+  for (const name of ["Laugh", "Startled"]) {
+    const clip = projectWithPresets().clips.find((c) => c.name === name)!;
     suite.push({ ...rest, ...clip.steps[0].values });
   }
   // Independent counter-travel of the two cheek cranks, also while the jaw

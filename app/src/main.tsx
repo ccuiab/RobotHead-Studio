@@ -45,7 +45,7 @@ import {
   onlineMask,
   profileConfirmed,
   profileWarning,
-  mappingChanged,
+  mappingChanged, frameInterlock,
   validProfile,
   type BoardStatus,
   type ProfileData,
@@ -55,7 +55,6 @@ import {
 import type { Action, AudioFile, CalibrationStatus } from "../shared/bridge";
 import Viewport, { defaultServoForHighlight } from "./Viewport";
 import type { ShaftInfo } from "./servoLayout";
-import { offlineTargets } from "./hardwareDraft";
 import { servoSpecs } from "../shared/servoSpecs";
 import {
   Editor,
@@ -68,16 +67,17 @@ import {
 } from "./Editor";
 import Timeline, { wavePoints, type Wave } from "./Timeline";
 import ExportDialog from "./ExportDialog";
-import firmwareSource from "../../firmware/robot_head_nano/robot_head_nano.ino?raw";
-import { demonstration, DEMO_AUDIO } from "../shared/demonstration";
+import firmwareSource from "../firmware/robot_head_nano/robot_head_nano.ino?raw";
 import Hardware, { type HardwareEditState } from "./Hardware";
 import EmergencyStop from "./EmergencyStop";
 import { clearPlaybackTimers, frameThrottle, startPlaybackTimers, type PlaybackTimers } from "./transport";
 import { StudioHistory, type HistoryStep, type ProjectStep } from "./studioHistory";
 import { manualStep } from "./gazeStroke";
 import { gazePreview } from "./gazePreview";
+import { startOfflinePreview } from "./offlinePreview";
 import "./studio.css";
 import "./motors.css";
+import "./calibrationTargets.css";
 import "./gazePath.css";
 
 const fresh = () => preset("", { gaze_lr: rest.gaze_lr, gaze_ud: rest.gaze_ud }, 500);
@@ -88,10 +88,11 @@ type Playback = {
 type ViewportSource =
   | { kind: "timeline"; liveDraft?: boolean }
   | { kind: "draft" }
-  | { kind: "clip"; clipId: string; pose: Pose };
+  | { kind: "clip"; pose: Pose };
+type PreviewKind = "action" | "gaze";
 const timelineView = { kind: "timeline" } as const;
 function Studio() {
-  const [p, setP] = useState<Project>(demonstration),
+  const [p, setP] = useState<Project>(newProject),
     doc = useRef(p),
     saved = useRef<Project | null>(null);
   if (saved.current === null) saved.current = p;
@@ -107,8 +108,8 @@ function Studio() {
   const [playing, setPlaying] = useState(false);
   const playback = useRef<Playback | null>(null);
   const playbackPose = useRef<Pose | null>(null);
-  const previewFrame = useRef<number | null>(null);
-  const [previewingPath, setPreviewingPath] = useState(false);
+  const previewRun = useRef<{ kind: PreviewKind; cancel: () => void } | null>(null);
+  const [previewKind, setPreviewKind] = useState<PreviewKind | null>(null);
   const paintMarker = useRef<((ms: number) => void) | null>(null);
   const [libraryFilter, setLibraryFilter] = useState<Track | "all">("all");
   const [active, setActive] = useState<Group>("gaze"),
@@ -165,9 +166,7 @@ function Studio() {
   const [hardwareEdits, setHardwareEdits] = useState<HardwareEditState>({ dirty: false, busy: false, draft: null });
   const showPlayhead = view.kind === "timeline" && !hardwareOpen;
   const [selectedServoId, setSelectedServoId] = useState(() => defaultServoForHighlight(profile, expandedGroup ?? ""));
-  const [previewAngles, setPreviewAngles] = useState<Record<string, number>>({});
-  const previewJog = useCallback((angles: Record<string, number>) =>
-    setPreviewAngles(previous => ({ ...previous, ...angles })), []);
+  const noCommands = useMemo<Record<string, number>>(() => ({}), []);
   const [shaftInfo, setShaftInfo] = useState<Record<string, ShaftInfo>>(() => ({ ...servoSpecs }));
   const [profileStatus, setProfileStatus] = useState<ProfileStatus>("loading");
   const [review, setReview] = useState<ProfileData | null>(null);
@@ -199,6 +198,8 @@ function Studio() {
   const [frameOutput] = useState(() => frameThrottle<Pose>(async next => {
     if (!sendEnabled.current || emergencyLock.current) return;
     try {
+      const reason = frameInterlock(profileRef.current, lastAngles.current);
+      if (reason) throw Error(reason);
       await window.studio.send(frames(profileRef.current, next, boardRef.current));
     } catch (error) {
       enable(false);
@@ -210,6 +211,7 @@ function Studio() {
     if (sync && sendEnabled.current && !emergency && !playing && !dragProject && !hardwareOpen)
       frameOutput.push(pose);
   }, [sync, emergency, playing, dragProject, hardwareOpen, pose, frameOutput]);
+  const syncLockReason = port && !emergency ? frameInterlock(profile, lastAngles.current) : "";
   const missingBoard = !!port && onlineMask(boardStatus.boards) !== 3;
   const notify = (msg: string) =>
     setNotice(
@@ -241,19 +243,22 @@ function Studio() {
     paintMarker.current?.(t);
     setTime(t);
   }
-  const cancelPath = useCallback(() => {
-    if (previewFrame.current === null) return;
-    cancelAnimationFrame(previewFrame.current);
-    previewFrame.current = null;
-    playbackPose.current = null;
-    setPreviewingPath(false);
+  const cancelPreview = useCallback(() => {
+    previewRun.current?.cancel();
+    previewRun.current = null;
+    setPreviewKind(null);
   }, []);
+  function previewOnce(kind: PreviewKind, duration: number, at: (ms: number) => Pose) {
+    const cancel = startOfflinePreview(duration, at, playbackPose, cancelPreview);
+    previewRun.current = { kind, cancel };
+    setPreviewKind(kind);
+  }
   const expandGroup = useCallback((group: Group | null) => {
-    if (group !== "gaze") cancelPath();
+    if (group !== "gaze" && previewRun.current?.kind === "gaze") cancelPreview();
     setExpandedGroup(group);
-  }, [cancelPath]);
+  }, [cancelPreview]);
   function stop() {
-    cancelPath();
+    cancelPreview();
     setDragProject(null);
     const run = playback.current;
     if (run) {
@@ -273,9 +278,6 @@ function Studio() {
   }
   function showTimeline() {
     setView(timelineView);
-  }
-  function closeJog() {
-    setPreviewAngles({});
   }
   function seek(t: number) {
     stop();
@@ -413,7 +415,7 @@ function Studio() {
     document.title = p.name + (dirty ? " *" : "") + " · RobotHead Studio";
   }, [dirty, p.name, hardwareEdits.dirty]);
   function selectGroup(g: Group) {
-    cancelPath();
+    cancelPreview();
     setActive(g);
     setExpandedGroup(g);
     setSignal(i => i + 1);
@@ -421,27 +423,28 @@ function Studio() {
   function openInEditor(state: DraftState, group: Group, displaced: boolean) {
     if (displaced) {
       record({ kind: "draft", displaced: true, before: currentEditor.current, after: state, field: "", when: performance.now() });
-      notify(`已切换到「${state.draft.name || "新动作"}」编辑（撤销可恢复先前草稿）`);
+      notify("Draft kept. Undo to restore it.");
     }
     setEditor(state);
     selectGroup(group);
   }
   function selectLibraryClip(c: Clip) {
     stop();
-    const state = openDraft(c, profile);
-    if (state.draft !== c) notify("已按自然位换算目标姿态，保存后更新动作库");
+    const before = currentEditor.current;
+    const state = before.modified && before.draft.id === c.id ? before : openDraft(c, profile);
     setSelectedItemId(null);
     setView({ kind: "draft" });
-    const before = currentEditor.current;
-    openInEditor(state, clipTracks(c)[0] ?? "gaze", before.modified);
+    openInEditor(state, clipTracks(state.draft)[0] ?? "gaze", state !== before && before.modified);
   }
-  function playLibraryClip(c: Clip) {
-    if (playing && view.kind === "clip" && view.clipId === c.id) { stop(); return; }
+  function previewLibraryClip(c: Clip) {
+    // Disable sync before changing selection so neither the initial nor the
+    // final pose can enter the live frame queue.
+    enable(false);
     selectLibraryClip(c);
-    const poseAt = compileClip(c, rest, doc.current.follow, profile);
-    runPlayback(0, c.durationMs, () => performance.now(), poseAt, ms => {
-      setView({ kind: "clip", clipId: c.id, pose: poseAt(ms) });
-    });
+    const clip = currentEditor.current.modified ? currentEditor.current.draft : c;
+    const at = compileClip(clip, rest, doc.current.follow, profile);
+    setView({ kind: "clip", pose: at(clip.durationMs) });
+    previewOnce("action", clip.durationMs, at);
   }
   function newDraft() {
     selectLibraryClip(fresh());
@@ -458,17 +461,7 @@ function Studio() {
       setView({ kind: "timeline", liveDraft: true });
       setClock(preview.timelineEnd);
     } else setView({ kind: "draft" });
-    // This loop only supplies poses to the existing canvas. It never starts
-    // the serial ticker, changes the project or re-enables physical sync.
-    const started = performance.now();
-    const draw = (now: number) => {
-      const elapsed = Math.max(0, now - started);
-      if (elapsed >= preview.duration) return cancelPath();
-      playbackPose.current = preview.at(elapsed);
-      previewFrame.current = requestAnimationFrame(draw);
-    };
-    setPreviewingPath(true);
-    draw(started);
+    previewOnce("gaze", preview.duration, preview.at);
   }
   function selectTimelineItem(item: Item | null, intent: "press" | "activate") {
     setSelectedItemId(item?.id ?? null);
@@ -495,7 +488,6 @@ function Studio() {
     install(next);
     showTimeline();
     setHardwareOpen(false);
-    closeJog();
     setClock(0);
     history.current = new StudioHistory();
     setEditor(openDraft(fresh(), profile));
@@ -530,7 +522,7 @@ function Studio() {
     if (decoded) setWave(decoded);
     else {
       linkedAudio.current = null;
-      notify("音乐无法读取或解码，请重新导入");
+      notify("Couldn't read the audio. Import it again.");
     }
   }
   async function music() {
@@ -568,7 +560,7 @@ function Studio() {
       (soundtrack?.buffer.duration ?? 0) * 1000,
     );
     if (!end) {
-      notify("先从动作库加入动作，或导入音乐");
+      notify("Add an action or import audio first.");
       return;
     }
     const from = position.current >= end ? 0 : position.current;
@@ -623,12 +615,7 @@ function Studio() {
   }
   const diagnostics = useMemo(() => evaluateTimelineDiagnostics(p, profile), [p, profile]);
   const modelProfile = hardwareOpen && hardwareEdits.preview ? hardwareEdits.preview : profile;
-  const offlineAngles = useMemo(() => offlineTargets(modelProfile, previewAngles, hardwareEdits.expandedId),
-    [modelProfile, previewAngles, hardwareEdits.expandedId]);
-  useLayoutEffect(() => {
-    if (!port && offlineAngles !== previewAngles) setPreviewAngles(offlineAngles);
-  }, [port, offlineAngles, previewAngles]);
-  const calibrationAngles = !port ? offlineAngles : emergency ? calibration.angles : lastAngles.current;
+  const calibrationAngles = !port ? noCommands : emergency ? calibration.angles : lastAngles.current;
   const overLimitServoIds = useMemo(() => [
     ...(hardwareOpen ? [] : diagnostics.violations.flatMap(v => v.servoIds)),
     ...modelProfile.servos.filter(s => {
@@ -646,11 +633,10 @@ function Studio() {
   }
   function canCloseHardware() {
     const { dirty, busy } = hardwareEdits;
-    return !busy && (!dirty || window.confirm("放弃未应用的硬件配置更改？"));
+    return !busy && (!dirty || window.confirm("Discard unapplied hardware changes?"));
   }
   function closeHardware() {
     if (!canCloseHardware()) return;
-    closeJog();
     setHardwareOpen(false);
     hardwareButton.current?.focus({ preventScroll: true });
   }
@@ -662,9 +648,9 @@ function Studio() {
     void safe(async () => {
       try {
         await window.studio.send(["STOP"]);
-        notify("已收到急停回复");
+        notify("Stop confirmed.");
       } catch {
-        notify("急停未确认，请检查串口连接");
+        notify("Stop unconfirmed. Check the port.");
       }
     });
     stop();
@@ -674,7 +660,7 @@ function Studio() {
     if (hardwareOpen && (a === "undo" || a === "redo" || a === "music")) return;
     if (hardwareOpen && (a === "new" || a === "open") && !canCloseHardware()) return;
     if (a === "exportArduino") {
-      if (hardwareEdits.dirty || hardwareEdits.busy) { notify("请先应用或放弃硬件配置更改，再导出 Arduino 程序"); return; }
+      if (hardwareEdits.dirty || hardwareEdits.busy) { notify("Apply or discard hardware changes before exporting."); return; }
       if (!confirmed) { notify(profileWarning); return; }
       enable(false);
       stop();
@@ -712,7 +698,7 @@ function Studio() {
           currentPath.current = path;
           saved.current = before;
           refreshSaved((v) => v + 1);
-          notify(pendingDraft() ? "工程已保存。未存入动作库的草稿仍未保存，可用撤销恢复先前草稿。" : "工程已保存");
+          notify(pendingDraft() ? "Project saved. Save action drafts separately. Use Undo to recover an earlier draft." : "Project saved.");
         }
         return;
       }
@@ -735,10 +721,10 @@ function Studio() {
         try {
           decoded = await decode(file.audio);
         } catch {
-          notify("音频解码失败，请重新导入音乐");
+          notify("Couldn't decode the audio. Import it again.");
         }
       } else if (file.project.audioPath)
-        notify("找不到工程音乐，请点击音乐轨重新选择");
+        notify("Audio missing. Choose a file in the audio track.");
       reset(
         decoded ? { ...file.project, audioPath: decoded.path } : file.project,
         file.path,
@@ -759,13 +745,11 @@ function Studio() {
   const actionRef = useRef(action);
   actionRef.current = action;
   useEffect(() => {
-    if (doc.current.audioPath === DEMO_AUDIO) void restoreAudio(DEMO_AUDIO);
     const off = window.studio.menu(
       (a) => void safe(() => actionRef.current(a)),
     );
     const status = window.studio.portStatus((name) => {
       setPort(name);
-      closeJog();
       if (!name) { enable(false); lastAngles.current = {}; }
     });
     const offBoards = window.studio.boards(status => {
@@ -787,13 +771,13 @@ function Studio() {
     const log = window.studio.log((s) =>
       setLogs((old) => [
         ...old.slice(-119),
-        new Date().toLocaleTimeString("zh-CN") + "  " + s,
+        new Date().toLocaleTimeString("en-GB") + "  " + s,
       ]),
     );
     void safe(async () => {
       try {
         const v = await window.studio.profile("load");
-        if (!v) throw Error("接线档案加载失败");
+        if (!v) throw Error("Couldn't load the hardware profile.");
         if (v.needsReview) setReview(v);
         else applyProfile(v.profile);
         setProfileStatus("ready");
@@ -814,7 +798,8 @@ function Studio() {
       sendEnabled.current = false;
       frameOutput.cancel();
       playback.current = null;
-      if (previewFrame.current !== null) cancelAnimationFrame(previewFrame.current);
+      previewRun.current?.cancel();
+      previewRun.current = null;
       token.current++;
       clearPlaybackTimers(timers.current);
       source.current?.stop();
@@ -830,7 +815,7 @@ function Studio() {
         editor: { before: previous ? openDraft(previous, profile) : editor, after },
       });
       showEditedDraft(after);
-      notify("已保存「" + c.name + "」");
+      notify("Saved " + c.name);
     } catch (error) {
       notify(String(error));
     }
@@ -839,7 +824,7 @@ function Studio() {
     try {
       const start = snappedStartMs === undefined ? position.current : { snappedStartMs };
       commitTimeline(insertClip(doc.current, c, start));
-      notify("已加入时间轴 · " + c.name);
+      notify("Added to timeline: " + c.name);
     } catch (error) {
       notify(String(error));
     }
@@ -849,7 +834,6 @@ function Studio() {
     stop();
     if (mappingChanged(profileRef.current, next)) {
       lastAngles.current = {};
-      closeJog();
     }
     profileRef.current = next;
     setProfile(next);
@@ -873,7 +857,7 @@ function Studio() {
         </div>
         <div className="project-title" inert={switching}>
           <input
-            aria-label="工程名"
+            aria-label="Project name"
             key={p.name}
             defaultValue={p.name}
             ref={projectName}
@@ -882,36 +866,37 @@ function Studio() {
               if (e.key === "Enter") e.currentTarget.blur();
             }}
           />
-          {(!currentPath.current || dirty) && <span>*</span>}
+          {dirty && <span>*</span>}
         </div>
         <div className="tools" inert={switching}>
           {(
             [
-              ["新建", "new", FilePlus2],
-              ["打开", "open", FolderOpen],
-              ["保存", "save", Save],
-              ["导出 Arduino", "exportArduino", Cpu],
+              ["New project", "new", FilePlus2],
+              ["Open project", "open", FolderOpen],
+              ["Save project", "save", Save],
+              ["Export Arduino", "exportArduino", Cpu],
             ] as const
           ).map(([label, a, Icon]) => (
             <button key={a} disabled={switching || (a === "exportArduino" && (!confirmed || hardwareEdits.dirty || hardwareEdits.busy))}
+              aria-label={label}
               title={a === "exportArduino" && !confirmed ? profileWarning : label}
               onClick={() => void safe(() => action(a))}>
               <Icon size={15} />
-              {label}
+              {a === "exportArduino" && label}
             </button>
           ))}
           <i />
           <button
-            aria-label="撤销"
-            title="撤销"
+            aria-label="Undo"
+            title="Undo"
             disabled={hardwareOpen || !history.current.canUndo}
             onClick={undo}
           >
             <Undo2 size={16} />
           </button>
           <button
-            aria-label="重做"
-            title="重做"
+            aria-label="Redo"
+            title="Redo"
             disabled={hardwareOpen || !history.current.canRedo}
             onClick={redo}
           >
@@ -920,7 +905,7 @@ function Studio() {
         </div>
         {port && <EmergencyStop onStop={emergencyStop} />}
         <button className="port-pill" data-connected={!!port}
-          title={port ? port + " · 点击断开连接" : "选择 Arduino 串口"}
+          title={port ? "Disconnect " + port : "Choose an Arduino port"}
           disabled={hardwareEdits.busy || switching}
           onClick={() => {
             if (port) void safe(() => window.studio.disconnect());
@@ -928,32 +913,34 @@ function Studio() {
             else config();
           }}>
           <i className={"dot " + (port ? "green" : "")} />
-          {port ? "串口已连接" : "串口未连接"}
+          {port ? "Connected" : "Offline"}
         </button>
         <button className="hardware-btn" ref={hardwareButton} aria-pressed={hardwareOpen} disabled={switching || hardwareEdits.busy}
           onClick={() => hardwareOpen ? closeHardware() : config()}>
           <Settings2 size={15} />
-          硬件配置
+          Hardware
         </button>
       </header>
       {!hardwareOpen && (!confirmed || missingBoard) && (
         <div role="alert" className="hardware-warning">
-          {profileStatus === "loading" && "正在读取接线档案。"}
+          {profileStatus === "loading" && "Loading hardware profile."}
           {profileNeedsReview && review!.warnings.join(" ")}
           {!confirmed && profileWarning}
           {missingBoard && boardWarning}
-          <button onClick={() => config()}>硬件配置</button>
+          <button onClick={() => config()}>Hardware</button>
         </div>
       )}
       <div className="workspace" ref={workspace} data-mode={hardwareOpen ? "hardware" : "studio"}
-        data-gaze-preview={previewingPath} inert={switching}>
+        data-gaze-preview={previewKind === "gaze"} data-action-preview={previewKind === "action"} inert={switching}>
         <Viewport
           pose={pose}
           playbackPose={playbackPose}
           profile={modelProfile}
+          profileReady={confirmed}
           hardwareOpen={hardwareOpen}
           selectedServoId={selectedServoId}
           angles={hardwareOpen ? calibrationAngles : undefined}
+          reference={hardwareOpen ? hardwareEdits.reference : undefined}
           connected={!!port}
           routingDraft={hardwareOpen ? hardwareEdits.draft : null}
           shortcutsDisabled={switching || exportOpen}
@@ -968,8 +955,8 @@ function Studio() {
         <div className="studio-panes" inert={hardwareOpen}>
           <aside className="inspector editor-pane" aria-labelledby="editor-heading">
             <header className="pane-head">
-              <h2 id="editor-heading"><SlidersHorizontal size={15} />动作编辑</h2>
-              <button title="新建动作" onClick={newDraft}><Plus size={14} />新建动作</button>
+              <h2 id="editor-heading"><SlidersHorizontal size={15} />Action</h2>
+              <button title="New action" onClick={newDraft}><Plus size={14} />New</button>
             </header>
             <div className="editor editor-content">
               <Editor
@@ -993,15 +980,15 @@ function Studio() {
           <aside className="inspector library-pane" aria-labelledby="library-heading">
             <header className="pane-head">
               <h2 id="library-heading">
-                <LibraryBig size={15} />动作库
-                <small title={p.clips.length + " 个动作"}>{p.clips.length}</small>
+                <LibraryBig size={15} />Actions
+                <small title={p.clips.length + " actions"}>{p.clips.length}</small>
               </h2>
               <select
-                aria-label="轨道分类"
+                aria-label="Filter actions by part"
                 value={libraryFilter}
                 onChange={e => setLibraryFilter(e.target.value as Track | "all")}
               >
-                <option value="all">全部轨道</option>
+                <option value="all">All parts</option>
                 {tracks.map(t => <option key={t} value={t}>{trackNames[t]}</option>)}
               </select>
             </header>
@@ -1009,13 +996,11 @@ function Studio() {
               project={p}
               filter={libraryFilter}
               selectedClipId={editor.draft.id}
-              playingClipId={playing && view.kind === "clip" ? view.clipId : null}
-              play={playLibraryClip}
-              select={selectLibraryClip}
+              select={previewLibraryClip}
               add={(c) => put(c)}
               remove={(c) => {
                 const placed = p.items.some(i => i.clipId === c.id);
-                if (placed && !confirm("删除动作和时间轴上的所有引用？")) return;
+                if (placed && !confirm("Delete this action and all its uses in the timeline?")) return;
                 const next = {
                   ...p,
                   clips: p.clips.filter((x) => x.id !== c.id),
@@ -1043,19 +1028,22 @@ function Studio() {
           playing={playing && view.kind === "timeline"}
           shortcuts={!switching && !hardwareOpen && !exportOpen}
           sync={sync}
-          syncLocked={previewingPath}
+          syncLocked={previewKind !== null || !!syncLockReason}
+          syncLockReason={syncLockReason}
           onSync={() => {
-            if (previewFrame.current !== null) return;
+            if (previewRun.current) return;
             if (!port) {
-              notify("先在硬件配置中连接 USB 串口");
+              notify("Connect a USB port in Hardware.");
               return;
             }
             if (!confirmed) { notify(profileWarning); return; }
             if (missingBoard) { notify(boardWarning); return; }
             if (emergencyLock.current) {
-              notify("硬件已锁定，请检查机构后在硬件配置中点击「回默认位」。");
+              notify("Motion is locked. Check the mechanism, then select Go Home.");
               return;
             }
+            const reason = frameInterlock(profileRef.current, lastAngles.current);
+            if (reason) { notify(reason); return; }
             enable(!sync);
           }}
           play={() => void safe(() => start())}
@@ -1073,7 +1061,7 @@ function Studio() {
           onEditState={setHardwareEdits} shaftInfo={shaftInfo}
           profile={profile} profileStatus={profileStatus} review={review}
           onReview={v => { enable(false); stop(); setReview(v); }}
-          pose={pose} angles={calibrationAngles} onPreview={previewJog}
+          pose={pose} angles={calibrationAngles}
           boardStatus={boardStatus} calibration={calibration} emergency={emergency} port={port} logs={logs}
           save={saveProfile} notify={notify}
         />
@@ -1093,7 +1081,7 @@ function Studio() {
       {notice && (
         <div role="status" className="toast">
           {notice}
-          <button aria-label="关闭提示" onClick={() => setNotice("")}>
+          <button aria-label="Dismiss" title="Dismiss" onClick={() => setNotice("")}>
             <X size={14} />
           </button>
         </div>

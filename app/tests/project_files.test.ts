@@ -12,12 +12,14 @@ test("project import handles UTF-8 BOM, rejects malformed JSON and rejects array
   const clip = preset("张嘴", { jaw_open: 0.2 }, 300);
   let project = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
   project = insertClip(project, clip, 500);
+  project.name = "演出 · The Entertainer";
+  project.audioPath = "曲目/第一幕/开场.ogg";
   assert.deepEqual(parseProjectJSON("\uFEFF" + JSON.stringify(project)), project);
-  assert.throws(() => parseProjectJSON("{"), /工程 JSON/);
-  assert.throws(() => parseProjectJSON(JSON.stringify({ version: 1, clips: [null], items: [] })), /旧版工程/);
+  assert.throws(() => parseProjectJSON("{"), /project JSON/);
+  assert.throws(() => parseProjectJSON(JSON.stringify({ version: 1, clips: [null], items: [] })), /legacy project/);
   const malformed = structuredClone(project);
   Object.assign(malformed.clips[0].steps[0], { mode: ["target"] });
-  assert.throws(() => parseProjectJSON(JSON.stringify(malformed)), /工程格式无效/);
+  assert.throws(() => parseProjectJSON(JSON.stringify(malformed)), /Invalid project/);
 });
 
 test("saved project retains nested soundtracks when moved and rebases them on Save As", () => {
@@ -43,12 +45,12 @@ test("Arduino save creates a matching sketch folder and protects an occupied fol
   const selected = join(dir, "show.ino");
   const sketch = join(dir, "show", "show.ino");
   assert.equal(await saveArduinoSketch(selected, "first", writeFile), sketch);
-  await assert.rejects(saveArduinoSketch(selected, "second", writeFile), /同名草图目录已存在/);
+  await assert.rejects(saveArduinoSketch(selected, "second", writeFile), /Sketch folder already exists/);
   assert.equal(await readFile(sketch, "utf8"), "first");
   assert.equal(await saveArduinoSketch(sketch, "second", writeFile), sketch);
   assert.equal(await readFile(sketch, "utf8"), "second");
   for (const invalid of ["show", "show.INO", "动作.ino", " ".repeat(4) + ".ino", "a".repeat(64) + ".ino"])
-    await assert.rejects(saveArduinoSketch(join(dir, invalid), "", writeFile), /草图文件名/);
+    await assert.rejects(saveArduinoSketch(join(dir, invalid), "", writeFile), /Invalid sketch name/);
   assert.equal(sketchName("CON.ino"), "robot_CON.ino");
   assert.equal(sketchName("机器人"), "robot_head.ino");
   await assert.rejects(saveArduinoSketch(join(dir, "failed.ino"), "", async () => {

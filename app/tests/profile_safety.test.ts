@@ -38,11 +38,11 @@ test("v2 requires the exact PWM declaration and v1 migration preserves pulse wid
 
 test("collapsed ranges, conflicting channels, duplicate addresses and both jaw interlocks require recalibration", () => {
   for (const [corrupt, why] of [
-    [(p: ReturnType<typeof legacy>) => Object.assign(p.servos[0], { min: 1, mid: 2, max: 2 }), /lid_tl.*最小/],
-    [(p: ReturnType<typeof legacy>) => p.servos[0].ch = p.servos[1].ch, /重复/],
-    [(p: ReturnType<typeof legacy>) => p.addresses[1] = p.addresses[0], /地址必须不同/],
-    [(p: ReturnType<typeof legacy>) => p.servos.find(s => s.id === "JL")!.board = 0, /同一块/],
-    [(p: ReturnType<typeof legacy>) => p.servos.find(s => s.id === "JR")!.reverse = true, /双下颌舵机刚性对置安装，JL 与 JR 的方向反转设置必须相反，防止互顶烧毁/],
+    [(p: ReturnType<typeof legacy>) => Object.assign(p.servos[0], { min: 1, mid: 2, max: 2 }), /lid_tl.*Min/],
+    [(p: ReturnType<typeof legacy>) => p.servos[0].ch = p.servos[1].ch, /Duplicate channel/],
+    [(p: ReturnType<typeof legacy>) => p.addresses[1] = p.addresses[0], /different I²C addresses/],
+    [(p: ReturnType<typeof legacy>) => p.servos.find(s => s.id === "JL")!.board = 0, /same board/],
+    [(p: ReturnType<typeof legacy>) => p.servos.find(s => s.id === "JR")!.reverse = true, /Set Reverse on exactly one jaw motor.*JL or JR.*fight and burn out/],
   ] as const) {
     const old = legacy();
     corrupt(old);
@@ -54,7 +54,7 @@ test("collapsed ranges, conflicting channels, duplicate addresses and both jaw i
   for (const raw of [{ ...legacy(), servos: [] }, { ...legacy(), pwmUs: [600, 2000] }]) {
     const result = loadProfileData(raw);
     assert.ok(result.needsReview && !result.migratedFromLegacy);
-    assert.match(result.warnings.join(" "), /无法安全换算.*重新标定/);
+    assert.match(result.warnings.join(" "), /Cannot safely convert.*Recalibrate/);
   }
 });
 
@@ -70,19 +70,19 @@ test("loading or importing never rewrites v1, even on renderer reload or failed 
     if (rejectSave) throw Error("write failed");
     await writeFile(file, JSON.stringify(value));
   });
-  assert.throws(() => store.requireConfirmed(), /应用配置/);
+  assert.throws(() => store.requireConfirmed(), /apply the profile/);
   const pending = await store.load();
   assert.ok(pending.needsReview);
   assert.equal(await readFile(active, "utf8"), bytes);
   await assert.rejects(store.remember(pending.profile), /write failed/);
-  assert.throws(() => store.requireConfirmed(), /应用配置/);
+  assert.throws(() => store.requireConfirmed(), /apply the profile/);
   rejectSave = false;
   await store.remember(pending.profile);
   assert.equal(store.requireConfirmed(), pending.profile);
   const applied = await readFile(active, "utf8");
   assert.equal(JSON.parse(applied).version, 2);
   await store.import(external);
-  assert.throws(() => store.requireConfirmed(), /应用配置/);
+  assert.throws(() => store.requireConfirmed(), /apply the profile/);
   assert.ok((await store.load()).needsReview);
   assert.equal(await readFile(active, "utf8"), applied);
   await store.remember(defaults());
@@ -102,7 +102,7 @@ test("an absent profile uses v2 defaults and a corrupt persisted file stays lock
   await writeFile(file, "{");
   const broken = fresh();
   await assert.rejects(broken.load());
-  assert.throws(() => broken.requireConfirmed(), /应用配置/);
+  assert.throws(() => broken.requireConfirmed(), /apply the profile/);
   for (const status of ["ready", "loading", "error"] as const) {
     assert.equal(profileConfirmed(status, false), status === "ready");
     assert.equal(profileConfirmed(status, true), false);
@@ -142,7 +142,7 @@ test("expansion uses the confirmed physical endpoint across calibration edits an
   assert.equal(expansionAngle(log["0:0"], 0), 116);
   assert.equal(expansionAngle(log["1:0"], 140), 81);
   assert.equal(expansionAngle(180, 300), 180);
-  assert.throws(() => expansionAngle(undefined, 180), /请先归位确认当前位置后再逐度扩程/);
+  assert.throws(() => expansionAngle(undefined, 180), /Go Home and verify position before extending limits 1° at a time/);
   custom.servos[0].ch = 15;
   assert.equal(mappingChanged(p, custom), true);
   assert.equal(mappingChanged(p, { ...p, addresses: [0x42, 0x43] }), true);

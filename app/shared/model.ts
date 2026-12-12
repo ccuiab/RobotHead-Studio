@@ -21,38 +21,38 @@ export type Track = (typeof tracks)[number];
 export const groupIds = tracks;
 export const dofs = groupIds.flatMap((g) => [...groups[g]]) as Dof[];
 export const groupNames: Record<Group, string> = {
-  gaze: "眼球",
-  lids: "眼皮",
-  brows: "眉毛",
-  jaw: "下颌",
-  lips: "嘴唇",
-  cheeks: "嘴角",
-  tongue: "舌头",
+  gaze: "Eyes",
+  lids: "Lids",
+  brows: "Brows",
+  jaw: "Jaw",
+  lips: "Lips",
+  cheeks: "Cheeks",
+  tongue: "Tongue",
 };
 export const labels = Object.fromEntries(
   dofs.map((d, i) => [
     d,
     [
-      "左右视线",
-      "上下视线",
-      "左上眼皮",
-      "左下眼皮",
-      "右上眼皮",
-      "右下眼皮",
-      "左眉头",
-      "右眉头",
-      "左眉尾",
-      "右眉尾",
-      "下颌开合",
-      "左上唇",
-      "右上唇",
-      "左下唇",
-      "右下唇",
-      "左上嘴角",
-      "右上嘴角",
-      "左下嘴角",
-      "右下嘴角",
-      "舌头升降",
+      "Eye Pan",
+      "Eye Tilt",
+      "L Upper Lid",
+      "L Lower Lid",
+      "R Upper Lid",
+      "R Lower Lid",
+      "L Inner Brow",
+      "R Inner Brow",
+      "L Outer Brow",
+      "R Outer Brow",
+      "Jaw Open",
+      "L Upper Lip",
+      "R Upper Lip",
+      "L Lower Lip",
+      "R Lower Lip",
+      "L Upper Cheek",
+      "R Upper Cheek",
+      "L Lower Cheek",
+      "R Lower Cheek",
+      "Tongue Lift",
     ][i],
   ]),
 ) as Record<Dof, string>;
@@ -68,9 +68,9 @@ const savedEasings = ["linear", "easeInOut", "easeIn", "easeOut", "step"] as con
 export type Easing = (typeof savedEasings)[number];
 export type ActionMode = "delta" | "target" | "rest";
 export const modeNames: Record<ActionMode, string> = {
-  target: "变动到姿态",
-  delta: "相对增减 Δ",
-  rest: "回自然位",
+  target: "Target",
+  delta: "Delta",
+  rest: "Home",
 };
 export interface StepTiming {
   offsetMs: number;
@@ -847,7 +847,7 @@ export function bundleItemsAsClip(
     .sort((a, b) => a.offsetMs - b.offsetMs);
   return storeClip(p, {
     id: uid(),
-    name: name.trim() || "组合片段",
+    name: name.trim() || "Combined Action",
     durationMs,
     steps,
   });
@@ -1330,7 +1330,7 @@ export function insertClip(
   durationMs = c.durationMs,
 ): Project {
   if (!Number.isFinite(durationMs) || durationMs <= 0)
-    throw Error("动作时长必须为正数。");
+    throw Error("Action duration must be positive.");
   // A scaled neighbor can end between whole milliseconds. Preserve that exact
   // edge for a magnetic drop while keeping ordinary insertion on whole milliseconds.
   const startMs = Math.max(0, typeof start === "number" ? Math.round(start) : start.snappedStartMs);
@@ -1353,12 +1353,12 @@ export function insertClip(
         i.startMs + i.durationMs > projectLimitMs,
     )
   )
-    throw Error("插入后动作结束时间超过工程的 24 小时上限。");
-  if (add.length && !validPlacementTiming(c, add[0])) throw Error("分段时长过短，请增加动作时长。");
+    throw Error("Action exceeds the 24-hour project limit.");
+  if (add.length && !validPlacementTiming(c, add[0])) throw Error("Step too short. Extend the action.");
   return { ...p, items: [...p.items, ...add] };
 }
 export function storeClip(p: Project, clip: Clip): Project {
-  if (!clip.steps.every(validGazePath)) throw Error("视线轨迹无效，请重新绘制。");
+  if (!clip.steps.every(validGazePath)) throw Error("Invalid eye path. Draw it again.");
   const previous = p.clips.find((c) => c.id === clip.id);
   if (!previous) return { ...p, clips: [...p.clips, clip] };
   const before = clipTracks(previous),
@@ -1379,7 +1379,7 @@ export function storeClip(p: Project, clip: Clip): Project {
     return [row];
   });
   if (instances.some(i => i.clipId === clip.id && !validPlacementTiming(clip, i)))
-    throw Error("更新后分段时长过短，请增加动作时长。");
+    throw Error("Step too short after editing. Extend the action.");
   const seen = new Set<string>();
   for (const anchor of instances) {
     if (anchor.clipId !== clip.id || !added.length) continue;
@@ -1392,7 +1392,7 @@ export function storeClip(p: Project, clip: Clip): Project {
       const item = { ...placement, id: uid(), track };
       if (items.some((other) => overlaps(item, other)))
         throw Error(
-          `无法更新动作：「${trackNames[track]}」轨在 ${item.startMs} ms 处与其他动作重叠。`,
+          `Cannot update action. Overlap on ${trackNames[track]} at ${item.startMs} ms.`,
         );
       items.push(item);
     }
@@ -1420,7 +1420,7 @@ function validGazePath(step: ActionStep) {
 export function validateV2Project(raw: unknown): Project {
   const saved = raw as SavedProject;
   const fail = (): never => {
-    throw Error("工程格式无效，请检查版本、变化段和轨道范围。");
+    throw Error("Invalid project. Check the version, steps and track ranges.");
   };
   if (
     !saved ||
@@ -1521,20 +1521,20 @@ function naturalValues(mask: Sparse): Sparse {
 export const values = (g: Group, v: number[]) =>
   Object.fromEntries(groups[g].map((d, i) => [d, v[i]])) as Sparse;
 export const browMacros: Record<string, number[]> = {
-  自然: [0.5, 0.5, 0.5, 0.5],
-  皱眉: [0.12, 0.12, 0.68, 0.68],
-  惊讶: [1, 1, 0.93, 0.93],
-  难过: [0.88, 0.88, 0.18, 0.18],
-  左挑: [0.8, 0.5, 1, 0.5],
-  右挑: [0.5, 0.8, 0.5, 1],
+  "Neutral": [0.5, 0.5, 0.5, 0.5],
+  "Frown": [0.12, 0.12, 0.68, 0.68],
+  "Surprise": [1, 1, 0.93, 0.93],
+  "Sad": [0.88, 0.88, 0.18, 0.18],
+  "Raise Left": [0.8, 0.5, 1, 0.5],
+  "Raise Right": [0.5, 0.8, 0.5, 1],
 };
 export const mouthMacros: Record<string, number[]> = {
-  自然: Array(8).fill(0.5),
-  微笑: [0.6, 0.6, 0.55, 0.55, 1, 1, 0.8, 0.8],
-  撇嘴: [0.4, 0.4, 0.38, 0.38, 0, 0, 0.25, 0.25],
-  张宽: [0.7, 0.7, 0.3, 0.3, 1, 1, 1, 1],
-  嘟嘴: [0.8, 0.8, 0.62, 0.62, 0.05, 0.05, 0.05, 0.05],
-  歪嘴笑: [0.8, 0.45, 0.65, 0.42, 1, 0.35, 0.85, 0.4],
+  "Neutral": Array(8).fill(0.5),
+  "Smile": [0.6, 0.6, 0.55, 0.55, 1, 1, 0.8, 0.8],
+  "Pout": [0.4, 0.4, 0.38, 0.38, 0, 0, 0.25, 0.25],
+  "Wide": [0.7, 0.7, 0.3, 0.3, 1, 1, 1, 1],
+  "Pucker": [0.8, 0.8, 0.62, 0.62, 0.05, 0.05, 0.05, 0.05],
+  "Smirk": [0.8, 0.45, 0.65, 0.42, 1, 0.35, 0.85, 0.4],
 };
 export function mouth(v: number[]) {
   return { ...values("lips", v), ...values("cheeks", v.slice(4)) };
@@ -1580,13 +1580,13 @@ export function blinkClip(wink = false): Clip {
   };
   return {
     id: uid(),
-    name: wink ? "左眼 Wink" : "双眼眨眼",
+    name: wink ? "Left Wink" : "Blink",
     durationMs: 220,
     steps: [close, { ...close, offsetMs: 140, values: naturalValues(closed) }],
   };
 }
 export function jawBeat(): Clip {
-  const clip = preset("张嘴一拍", { jaw_open: 0.85 }, 650);
+  const clip = preset("Jaw Beat", { jaw_open: 0.85 }, 650);
   clip.steps[0].durationMs = 220;
   clip.steps.push({
     ...clip.steps[0],
@@ -1597,33 +1597,12 @@ export function jawBeat(): Clip {
   return clip;
 }
 export function newProject(): Project {
-  const neutral = preset("全部归自然位", { ...rest }, 800);
   return {
     version: 2,
-    name: "未命名工程",
+    name: "Untitled",
     follow: false,
     audioPath: null,
     items: [],
-    clips: [
-      preset("向左看", { gaze_lr: 0 }, 500),
-      preset("向右看", { gaze_lr: 1 }, 500),
-      preset("抬头", { gaze_ud: 1 }, 500),
-      preset("闭眼", values("lids", [0, 0, 0, 0]), 500),
-      preset("睁眼", values("lids", [1, 1, 1, 1]), 500),
-      blinkClip(),
-      blinkClip(true),
-      preset("张嘴", { jaw_open: 0.85 }, 500),
-      preset("闭嘴", { jaw_open: 0 }, 500),
-      preset("皱眉", values("brows", browMacros["皱眉"]), 500),
-      preset("微笑", mouth(mouthMacros["微笑"]), 650),
-      preset("抬舌", { tongue_ud: 0.95 }, 500),
-      preset(
-        "惊讶抬头",
-        { gaze_ud: 1, ...values("brows", browMacros["惊讶"]) },
-        750,
-      ),
-      preset("大笑", { jaw_open: 0.9, ...mouth(mouthMacros["微笑"]) }, 1200),
-      neutral,
-    ],
+    clips: [],
   };
 }

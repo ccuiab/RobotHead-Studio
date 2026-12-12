@@ -1,8 +1,8 @@
 import type { BrowserWindow } from "electron";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { compileTimeline, groupIds, groupNames, newProject, validateProject } from "../shared/model";
-import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration, legacyDemonstration } from "../shared/demonstration";
+import { clipTracks, compileTimeline, groupIds, groupNames, rest, validateProject } from "../shared/model";
+import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration, legacyDemonstration, projectWithPresets } from "../shared/demonstration";
 import { angle, commandedAngles, defaultAngle, defaults, frames, naturalAnchor, type ProfileData } from "../shared/hardware";
 
 export async function fixture(dir: string) {
@@ -88,40 +88,71 @@ export async function exercise(
   };
   const menu = (action: string) => win.webContents.send("menu", action);
   const hasPlayhead = "Boolean(document.querySelector('.playhead'))";
-  const editorName = "document.querySelector('.editor-pane input[aria-label=动作名称]')?.value";
+  const editorName = "document.querySelector('.editor-pane input[aria-label=\"Action name\"]')?.value";
   const timecode = "document.querySelector('.timecode')?.textContent";
-  const totalMs = `Number.parseInt(document.querySelector('.properties output[aria-label="总时长 (ms)"]')?.textContent, 10)`;
-  const noTotalInput = `!document.querySelector('.properties input[aria-label="总时长 (ms)"]')`;
+  const totalMs = `Number.parseInt(document.querySelector('.properties output[aria-label="Total (ms)"]')?.textContent, 10)`;
+  const noTotalInput = `!document.querySelector('.properties input[aria-label="Total (ms)"]')`;
   const noSpeedControls = `!document.querySelector('.editor select, .properties select') &&
-    !Array.from(document.querySelectorAll('.editor, .properties')).some(el => /速度曲线|缓入缓出|沿用动作/.test(el.textContent))`;
+    !Array.from(document.querySelectorAll('.editor, .properties')).some(el => /Speed Curve|Ease In|Use Action/.test(el.textContent))`;
   const timingSelector = (label: string) => `.properties input[aria-label="${label}"]`;
   const timingInput = (label: string) => `document.querySelector('${timingSelector(label)}')`;
   const libraryCard = (name: string) => `Array.from(document.querySelectorAll('.library-clip'))
     .find(card => card.querySelector('b')?.textContent === ${JSON.stringify(name)})`;
-  const selectCard = (name: string) => js(`${libraryCard(name)}.click()`);
+  const actionPreview = "document.querySelector('.workspace').dataset.actionPreview === 'true'";
+  const selectCard = (name: string) => js(`${libraryCard(name)}.querySelector('[role=button]').click()`);
   const activeCard = (name: string) => `document.querySelector('.library-clip.active [aria-pressed=true] b')?.textContent === ${JSON.stringify(name)}`;
   const libraryView = (name: string, group: string) => `!${hasPlayhead} && ${activeCard(name)} &&
     ${editorName} === ${JSON.stringify(name)} && !document.querySelector('.timeline-item.selected') &&
     document.querySelector('[data-group="${group}"] .mechanism-toggle')?.getAttribute('aria-expanded') === 'true' &&
-    !!document.querySelector('.transport button[aria-label=播放]')`;
+    !!document.querySelector('.transport button[aria-label=Play]')`;
   const afterPaint = () => js("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))");
   async function screenshot(name: string) {
     await afterPaint();
     const image = await win.webContents.capturePage();
     await fs.writeFile(path.join(path.dirname(files.project), "..", name + ".png"), image.toPNG());
   }
+  const englishUI = `(() => {
+    const han = /\\p{Script=Han}/u;
+    return document.documentElement.lang === 'en' && !han.test(document.body.innerText) &&
+      [...document.querySelectorAll('[title], [aria-label], [aria-description], [placeholder]')].every(el =>
+        ['title', 'aria-label', 'aria-description', 'placeholder'].every(attr => !han.test(el.getAttribute(attr) ?? '')));
+  })()`;
   await wait(`${hasPlayhead} && document.documentElement.dataset.modelReady === 'yes' &&
     JSON.stringify(Array.from(document.querySelectorAll('.view-actions button'), b => b.textContent.trim())) ===
-      JSON.stringify(['重置视角', '外壳透视 (X)']) &&
-    !document.querySelector('.model-state, .statusbar') && !document.body.innerText.includes('模型就绪') &&
-    !Array.from(document.querySelectorAll('.editor button')).some(b => b.textContent.includes('播'))`);
+      JSON.stringify(['Reset View', 'X-Ray (X)', 'Show Motors']) &&
+    !document.querySelector('.model-state, .statusbar') && !document.body.innerText.includes('Model ready') &&
+    !document.querySelector('.editor button[aria-label=Play]') && ${englishUI}`);
+  const blank = `document.title === "Untitled · RobotHead Studio" &&
+    document.querySelector('.project-title input').value === 'Untitled' &&
+    !document.querySelector('.project-title span, .library-clip, .timeline-item, .wave-file') &&
+    document.querySelectorAll('.step-rhythm button').length === 1 &&
+    document.querySelector('.step-strip .remove-step').disabled && ${timecode} === '00:00.000'`;
+  await wait(`${blank} && !document.querySelector('.toast')`);
+  if (isDirty()) throw Error("空白启动被标为已修改");
+  await screenshot("empty-studio");
+  await click(".view-actions .motor-display");
+  await wait(defaults().servos.map(s =>
+    `document.querySelector('.servo-tag[data-servo-id="${s.id}"] output')?.textContent === '${angle(s, rest[s.dof])}°'`
+  ).join(" && "));
+  await click(".view-actions .motor-display");
   async function checkDemo() {
+    // Open a copy through the real File > Open flow only after checking cold start.
+    // All save, move and missing-file checks run on the isolated fixture.
+    const example = process.env.ROBOTHEAD_TEST_EXAMPLE;
+    const source = example || path.resolve("..", "examples", "The Entertainer");
+    const sibling = path.join(path.dirname(files.project), DEMO_AUDIO);
     const demo = demonstration();
+    if (example) await fs.copyFile(path.join(source, "entertainer.json"), files.project);
+    else await fs.writeFile(files.project, JSON.stringify(demo));
+    await fs.copyFile(path.join(source, DEMO_AUDIO), sibling);
+    menu("open");
     const loaded = `document.title.startsWith(${JSON.stringify(demo.name)}) &&
+      document.querySelectorAll('.library-clip').length === ${demo.clips.length} &&
       document.querySelectorAll('.timeline-item').length === ${demo.items.length} &&
       document.querySelector('.wave-file polygon')?.getAttribute('points')?.length > 4000 &&
-      ${timecode} === '00:00.000' && !!document.querySelector('button[aria-label=播放]')`;
+      ${timecode} === '00:00.000' && !!document.querySelector('.transport button[aria-label=Play]')`;
     await wait(loaded);
+    await click(".toast button");
     await screenshot("entertainer");
     // Observe the real audio buffer while keeping the test window muted.
     async function playSample() {
@@ -137,25 +168,68 @@ export async function exercise(
         };
         void 0;
       }`);
-      await click('button[aria-label="播放"]');
+      await click('.transport button[aria-label="Play"]');
       await wait(`${timecode} > '00:00.100' && Math.abs(window.smokeScore - ${DEMO_DURATION_MS}) < 30`);
-      await click('button[aria-label="暂停"]');
-      await click('button[title="停止并归零"]');
+      await click('.transport button[aria-label="Pause"]');
+      await click('button[title="Stop and rewind"]');
       await wait(loaded);
     }
     await playSample();
     menu("save");
-    await wait("document.querySelector('.toast')?.textContent.includes('工程已保存')");
+    await wait("document.querySelector('.toast')?.textContent.includes('Project saved')");
     const project = validateProject(JSON.parse(await fs.readFile(files.project, "utf8")));
     if (project.audioPath !== DEMO_AUDIO || project.items.length !== demo.items.length)
       throw Error("示例保存时音乐或动作缺失");
     menu("new");
-    await wait("!document.querySelector('.timeline-item, .wave-file')");
+    await wait(blank);
+    if (isDirty()) throw Error("新建空白工程被标为已修改");
     menu("open");
     await wait(loaded);
     await playSample();
     await click(".toast button");
-    await click('.timeline-item[aria-label="循声张望 · 眼球"]');
+    const showMotors = ".view-actions .motor-display";
+    const readings = "Array.from(document.querySelectorAll('.servo-overlay[data-mode=studio] .servo-tag output'), el => el.textContent)";
+    await wait(`document.querySelector('${showMotors}').ariaPressed === 'false' && !document.querySelector('.servo-overlay')`);
+    await click(showMotors);
+    await wait(`${readings}.length === 21 && ${readings}.every(value => /^\\d+°$/.test(value)) &&
+      [...document.querySelectorAll('.servo-tag')].every(tag => tag.tagName === 'DIV' &&
+        getComputedStyle(tag).pointerEvents === 'none' &&
+        tag.getBoundingClientRect().top >= (document.querySelector('.picked')?.getBoundingClientRect().bottom ?? 0))`);
+    const neutral = JSON.stringify(await js(readings));
+    await click('.transport button[aria-label="Play"]');
+    await wait(`JSON.stringify(${readings}) !== ${JSON.stringify(neutral)} && ${timecode} > '00:00.100'`);
+    await click('.transport button[aria-label="Pause"]');
+    await screenshot("studio-motor-angles");
+    const paused = await js(timecode);
+    await click(".toolbar .hardware-btn");
+    await wait(`document.querySelector('${showMotors}:disabled') &&
+      document.querySelectorAll('.servo-overlay[data-mode=hardware] button.servo-tag').length === 21 &&
+      !document.querySelector('.servo-tag output') && ${timecode} === ${JSON.stringify(paused)}`);
+    await click(".toolbar .hardware-btn");
+    await wait(`${readings}.length === 21 && document.querySelector('${showMotors}').ariaPressed === 'true' &&
+      ${timecode} === ${JSON.stringify(paused)}`);
+    const scrub = await js(`(() => {
+      const ruler = document.querySelector('.ruler').getBoundingClientRect();
+      const pixels = Number(document.querySelector('.zoom input').value);
+      return {x: Math.round(ruler.left + 1.8 * pixels), y: Math.round(ruler.top + ruler.height / 2)};
+    })()`);
+    await wait(`document.elementFromPoint(${scrub.x}, ${scrub.y})?.closest('.ruler')`);
+    press(scrub);
+    release(scrub.x, scrub.y);
+    await wait(`${timecode} >= '00:01.775' && ${timecode} <= '00:01.825'`);
+    const [minute, seconds] = String(await js(timecode)).split(":").map(Number);
+    const applied = defaults();
+    const shown = compileTimeline(project, applied)((minute * 60 + seconds) * 1000);
+    const want = Object.fromEntries(applied.servos.map(s => [s.id, angle(s, shown[s.dof]) + "°"]));
+    await wait(`(() => {
+      const expected = ${JSON.stringify(want)};
+      return [...document.querySelectorAll('.servo-overlay[data-mode=studio] .servo-tag')].every(tag =>
+        tag.querySelector('output')?.textContent === expected[tag.dataset.servoId]);
+    })()`);
+    await click(showMotors);
+    await wait("!document.querySelector('.servo-overlay')");
+    await click('button[title="Stop and rewind"]');
+    await click('.timeline-item[aria-label="Follow the Sound · Eyes"]');
     const [demoWidth, demoHeight] = win.getSize();
     for (const [width, height] of [[1500, 960], win.getMinimumSize()]) {
       win.setSize(width, height);
@@ -164,23 +238,77 @@ export async function exercise(
         const row = document.querySelector('.properties');
         const steps = row.querySelectorAll('.prop-step input');
         const gaps = row.querySelectorAll('.prop-gap input');
-        return steps.length === 4 && gaps.length === 3 &&
-          getComputedStyle(steps[0]).backgroundColor !== getComputedStyle(gaps[0]).backgroundColor &&
-          row.querySelector('.prop-total + button')?.textContent.includes('删除') &&
+        const start = row.querySelector('.prop-start input');
+        if (!start || steps.length !== 4 || gaps.length !== 3) return false;
+        const styles = [start, steps[0], gaps[0]].map(el => getComputedStyle(el));
+        return new Set(styles.map(s => s.backgroundColor)).size === 3 &&
+          styles.every(s => s.height === styles[0].height && s.fontSize === styles[0].fontSize &&
+            s.fontWeight === styles[0].fontWeight && s.borderRadius === styles[0].borderRadius) &&
+          row.querySelector('.prop-total + button')?.ariaLabel === 'Delete' &&
           row.scrollWidth <= row.clientWidth && row.getBoundingClientRect().bottom <= innerHeight;
       })()`);
       await screenshot(`four-steps-${width}x${height}`);
     }
     win.setSize(demoWidth, demoHeight);
     await afterPaint();
-    const sibling = path.join(path.dirname(files.project), DEMO_AUDIO);
-    await fs.copyFile(files.audio, sibling, fs.constants.COPYFILE_EXCL);
-    try {
-      const local = await js("window.studio.openProject().then(file => file.audio?.path)");
-      if (local !== sibling) throw Error("未优先读取工程目录中的音频");
-    } finally {
-      await fs.unlink(sibling);
+    const pan = ".timeline-pan";
+    const position = "document.querySelector('.timeline-scroll').scrollLeft";
+    const zoom = "Number(document.querySelector('.zoom input').value)";
+    await wait(`document.querySelector('${pan}').valueAsNumber === ${position} && document.querySelector('${pan}').max > 100`);
+    const browseEnd: number = await js(`Number(document.querySelector('${pan}').max)`);
+    const rulerStart: number = await js("document.querySelector('.ruler-label').getBoundingClientRect().left");
+    const beforePan = await js(`[${zoom}, ${timecode}, document.querySelector('.prop-start input').value]`);
+    for (const left of [Math.round(browseEnd / 2), browseEnd, 0]) {
+      await enterValue(pan, String(left));
+      await wait(`${position} === ${left} && document.querySelector('${pan}').valueAsNumber === ${left}`);
+      if (!await js(`JSON.stringify([${zoom}, ${timecode}, document.querySelector('.prop-start input').value]) ===
+        ${JSON.stringify(JSON.stringify(beforePan))} && document.querySelector('.ruler-label').getBoundingClientRect().left === ${rulerStart}`))
+        throw Error("横向滑块改变了缩放、播放位置或当前动作");
     }
+    const nearEdge = await js(`(() => {
+      const ruler = document.querySelector('.ruler').getBoundingClientRect();
+      const view = document.querySelector('.timeline-scroll').clientWidth - 112;
+      return {x: Math.round(ruler.left + view * .76 - 12), y: Math.round(ruler.top + ruler.height / 2)};
+    })()`);
+    await wait(`document.elementFromPoint(${nearEdge.x}, ${nearEdge.y})?.closest('.ruler')`);
+    press(nearEdge);
+    release(nearEdge.x, nearEdge.y);
+    await wait(`${timecode} > '00:02.000'`);
+    await afterPaint();
+    await click('.transport button[aria-label="Play"]');
+    await wait(`document.querySelector('.transport button[aria-label="Pause"]') &&
+      ${position} > 12 && document.querySelector('${pan}').valueAsNumber === ${position}`);
+    await screenshot("timeline-follow");
+    await enterValue(pan, String(browseEnd));
+    await wait(`${position} === ${browseEnd}`);
+    const movingAt = await js(timecode);
+    await wait(`${timecode} > ${JSON.stringify(movingAt)}`);
+    if (await js(position) !== browseEnd) throw Error("播放跟随抢回了手动时间轴视野");
+    await click('.transport button[aria-label="Pause"]');
+    await wait(`${position} === ${browseEnd}`);
+    await click('.transport button[aria-label="Play"]');
+    await wait(`${position} < ${browseEnd}`);
+    await click('.transport button[aria-label="Pause"]');
+    await click('button[title="Stop and rewind"]');
+    await enterValue(pan, "0");
+    await wait(loaded);
+    await click(".toast button");
+    await selectCard("Sly Grin");
+    await wait(`${activeCard("Sly Grin")} && ${actionPreview} && !document.querySelector('.toast') &&
+      Array.from(${libraryCard("Sly Grin")}.querySelectorAll('.clip-rail span'), band => band.title).join(',') === 'Lips,Cheeks'`);
+    await screenshot("action-swatches");
+    await enterValue('input[aria-label="Action name"]', "Sly Grin draft");
+    await wait(`${editorName} === 'Sly Grin draft'`);
+    await selectCard("Sly Grin");
+    await wait(`${editorName} === 'Sly Grin draft' && !document.querySelector('.toast')`);
+    menu("undo");
+    await wait(`${editorName} === 'Sly Grin'`);
+    for (const audioPath of [DEMO_AUDIO, sibling, "C:\\旧工程\\" + DEMO_AUDIO]) {
+      await fs.writeFile(files.project, JSON.stringify({ ...project, audioPath }));
+      const local = await js("window.studio.openProject().then(file => file.audio?.path)");
+      if (local !== sibling) throw Error("未读取工程目录中的音频");
+    }
+    await fs.unlink(sibling);
     const missing = path.join(path.dirname(files.project), "missing", DEMO_AUDIO);
     await fs.writeFile(files.project, JSON.stringify({ ...project, audioPath: missing }));
     if (await js("window.studio.openProject().then(file => !!file.audio)"))
@@ -194,7 +322,8 @@ export async function exercise(
     await click(".toast button");
   }
   await checkDemo();
-  const libraryTimings = Object.fromEntries(newProject().clips.map(c => [c.name, [c.steps.length, c.durationMs]]));
+  const libraryTimings = Object.fromEntries(projectWithPresets().clips.map(c =>
+    [c.name, [c.steps.length, c.durationMs, clipTracks(c).map(t => groupNames[t])]]));
   await wait(`(() => {
     const expected = ${JSON.stringify(libraryTimings)};
     const cards = Array.from(document.querySelectorAll('.library-clip'));
@@ -202,14 +331,25 @@ export async function exercise(
       const title = card.querySelector('b');
       if (!title) return false;
       const badge = title.nextElementSibling;
-      const [count, duration] = expected[title.textContent] ?? [];
-      return badge?.matches('.clip-steps') && badge.textContent === count + '段' &&
+      const [count, duration, parts] = expected[title.textContent] ?? [];
+      const swatches = [...card.querySelectorAll('.module-badge')];
+      const rail = [...card.querySelectorAll('.clip-rail > span')];
+      const face = card.querySelector('[role=button]');
+      const remove = card.querySelector('.library-actions button[aria-label=Delete]');
+      return badge?.matches('.clip-steps') && badge.textContent === String(count) &&
+        badge.title === count + (count === 1 ? ' step' : ' steps') &&
         badge.nextElementSibling?.matches('.clip-dur') && badge.nextElementSibling.textContent === duration + 'ms' &&
-        (count > 1 ? card.querySelector('.clip-play')?.textContent === '播放' : !card.querySelector('.clip-play'));
+        !card.querySelector('.clip-play') && face.tabIndex === 0 && face.title === 'Preview offline' &&
+        getComputedStyle(badge).color === swatches[0].style.backgroundColor &&
+        getComputedStyle(badge).borderTopWidth === '1px' && getComputedStyle(badge).backgroundColor !== 'rgba(0, 0, 0, 0)' &&
+        remove?.textContent === '' && JSON.stringify(swatches.map(s => s.ariaLabel)) === JSON.stringify(parts) &&
+        rail.length === swatches.length && rail.every((band, i) => swatches[i].textContent === '' &&
+          band.style.backgroundColor === swatches[i].style.backgroundColor &&
+          Math.abs(band.offsetHeight - rail[0].offsetHeight) <= 1);
     });
   })()`);
   await wait(`Array.from(document.querySelectorAll('.track-row .lane-label'), l => l.textContent.trim()).join(',') ===
-    '眼球,眼皮,眉毛,下颌,嘴唇,嘴角,舌头'`);
+    'Eyes,Lids,Brows,Jaw,Lips,Cheeks,Tongue'`);
   await wait("document.querySelectorAll('.lane-label button, .fold-arrow').length === 0");
   await js(`{
     window.smokeCanvas = document.querySelector('.viewport canvas');
@@ -233,11 +373,19 @@ export async function exercise(
     void 0;
   }`);
   const hardwareToggle = ".toolbar .hardware-btn";
-  const jogSelector = ".servo-inspector input[type=range]";
   const applyButton = ".hardware-footer .accent";
-  const capture = ".rh-calibration-field button";
-  const profileInputs = ".rh-calibration-field input[type=number]";
-  const setChoice = (selector: string, value: number) => js(`{
+  const discardButton = ".hardware-footer > button:not([class])";
+  type ReferenceTarget = "min" | "home" | "max";
+  const targetButton = (key: ReferenceTarget) => `.rh-reference-targets [data-reference-target="${key}"]`;
+  const dialButton = (key: ReferenceTarget, step: number) => `${targetButton(key)} + .rh-dial-actions [data-step="${step}"]`;
+  const turn = (key: ReferenceTarget, step: -1 | 1) => click(dialButton(key, step));
+  const dialValue = (key: ReferenceTarget) => `Number(document.querySelector('${targetButton(key)}').ariaValueNow)`;
+  const modelTarget = "document.querySelector('.viewport').dataset.calibrationTarget";
+  async function selectReference(key: ReferenceTarget) {
+    if (await js(modelTarget) !== key) await click(targetButton(key));
+    await wait(`${modelTarget} === '${key}' && document.querySelector('${targetButton(key)}').dataset.active === 'true'`);
+  }
+  const setChoice = (selector: string, value: number | "swap") => js(`{
     const select = document.querySelector(${JSON.stringify(selector)});
     select.value = '${value}';
     select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -254,18 +402,27 @@ export async function exercise(
       ['.connection', '.hardware-footer', '.rh-motors-scroll', '.servo-inspector'].every(s =>
         el(s).scrollWidth <= el(s).clientWidth + 1) &&
       !el('.drawer-tabs, .hw-bench, .hw-close, .rh-calibration-heading nav') && document.querySelectorAll('.motor').length === 21 &&
-      [2, 3].includes(document.querySelectorAll('.rh-calibration-field button').length) &&
+      el('.rh-motors-heading').textContent === 'Motor Map' && !el('.rh-motors-heading small') &&
+      [...document.querySelectorAll('.motor select')].every(select =>
+        select.offsetWidth >= (select.ariaLabel.endsWith(' CH') ? 60 : 48)) &&
+      document.querySelectorAll('.rh-motors-note').length === 21 &&
+      [...document.querySelectorAll('.rh-motors-note')].every(model => /^(SG90|MG90S|MG996R)$/.test(model.textContent)) &&
+      document.querySelectorAll('.rh-dial-face[role=spinbutton]').length === 3 &&
       v.left === dock.left && v.right === dock.right && v.bottom === dock.top &&
       panel.left === v.right && panel.top === v.top && panel.bottom === dock.bottom && panel.right === innerWidth &&
       el('.servo-inspector').scrollHeight <= el('.servo-inspector').clientHeight &&
       el('.viewport').contains(document.elementFromPoint(v.left + v.width / 2, v.top + v.height / 2)) &&
       el('.servo-overlay') && getComputedStyle(el('.servo-overlay')).opacity === '1' && getComputedStyle(el('.hardware-panel')).opacity === '1' &&
+      [...document.querySelectorAll('.servo-tag')].every(tag => !tag.querySelector('output') &&
+        !/[°]|Unknown/.test(tag.textContent) && tag.querySelector('span').scrollWidth <= tag.querySelector('span').clientWidth &&
+        /^B[01]·CH\\d+$/.test(tag.querySelector('code').textContent.trim())) &&
       document.querySelectorAll('.servo-overlay:not([inert]) .servo-tag').length === 21 &&
       document.querySelectorAll('.servo-overlay circle[cy]').length === 21 &&
+      getComputedStyle(el('.servo-overlay g[data-active=true] line')).strokeWidth === '2.8px' &&
+      getComputedStyle(el('.servo-overlay g[data-active=false] line')).strokeWidth === '1.6px' &&
       tags.every((a, i) => a.left >= v.left && a.right <= v.right && a.top >= v.top && a.bottom <= v.bottom &&
         tags.slice(i + 1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) &&
-      !/点击时间轴中的动作块|Nano A4 接 SDA/.test(document.body.innerText) &&
-      !el('.motor input[type=range], .motor input[type=number]');
+      !el('.motor input[type=range]') && document.querySelectorAll('.motor input[type=number]').length === 57;
   })()`;
   const studioLayout = `document.querySelector('.workspace').dataset.mode === 'studio' &&
     document.querySelector('.hardware-btn').ariaPressed === 'false' && !document.querySelector('.servo-overlay') &&
@@ -308,7 +465,7 @@ export async function exercise(
           document.elementFromPoint(r.left + 28, y) === panel);
     })()`);
     if (JSON.stringify(before) !== JSON.stringify(await layoutRects(controls))) throw Error("串口日志挤动了工作区");
-    if (empty) await wait("document.querySelector('.logs pre').textContent === '暂无收发记录'");
+    if (empty) await wait("document.querySelector('.logs pre').textContent === 'No messages'");
     else {
       await js(`{
         const panel = document.querySelector('.logs pre');
@@ -323,29 +480,28 @@ export async function exercise(
     await click(".logs summary");
     await wait("!document.querySelector('details.logs').open");
   }
-  async function checkExpansion(label: string, jaw: boolean) {
-    const toggle = ".rh-calibration-modes input";
-    const selectors = [...anchors, ".viewport canvas", ".servo-inspector", toggle,
-      ".rh-calibration-step button:first-child", ".rh-calibration-step button:last-child"];
+  async function checkDials(label: string, jaw: boolean) {
+    const selectors = [...anchors, ".viewport canvas", ".servo-inspector", ".rh-calibration-heading",
+      targetButton("min"), targetButton("home"), targetButton("max"), dialButton("min", -1)];
     if (jaw) selectors.push(".rh-calibration-modes select");
     const before = await layoutRects(selectors);
-    await click(toggle);
-    await wait(`document.querySelector('${toggle}').checked && (() => {
-      const row = document.querySelector('.rh-calibration-modes');
-      const [label, message, jaw] = Array.from(row.children);
-      const a = label.getBoundingClientRect(), b = message.getBoundingClientRect();
-      return !!message.textContent && a.right < b.left && b.top < a.bottom && b.bottom > a.top &&
-        (!jaw || b.right < jaw.getBoundingClientRect().left) &&
-        message.scrollWidth <= message.clientWidth && row.scrollWidth <= row.clientWidth;
+    await selectReference("min");
+    await wait(`(() => {
+      const faces = [...document.querySelectorAll('.rh-dial-face')];
+      return !document.querySelector('.rh-record-target, .rh-calibration-step, .servo-inspector input[type=range], .rh-calibration-modes input[type=checkbox]') &&
+        document.querySelectorAll('.rh-dial-actions button').length === 6 &&
+        [...faces, ...document.querySelectorAll('.rh-calibration-heading, .rh-dial, .rh-dial-face strong, .rh-dial-actions button')]
+          .every(field => field.scrollWidth <= field.clientWidth + 1 && field.scrollHeight <= field.clientHeight + 1) &&
+        faces.every(face => Math.abs(face.offsetWidth - faces[0].offsetWidth) <= 1 && face.ariaValueNow !== null);
     })()`);
     await afterPaint();
     const after = await layoutRects(selectors);
     if (JSON.stringify(before) !== JSON.stringify(after))
-      throw Error("切换扩程时模型或校准区移动 " + JSON.stringify({ label, before, after }));
+      throw Error("Selecting a dial displaced the model or controls: " + label);
     measurements.push({ label, before, after });
     await screenshot(label);
-    await click(toggle);
-    await wait(`!document.querySelector('${toggle}').checked && ${hardwareLayout}`);
+    await click(targetButton("min"));
+    await wait(`!${modelTarget} && ${hardwareLayout}`);
   }
   for (const [width, height] of sizes) {
     win.setSize(width, height);
@@ -380,21 +536,24 @@ export async function exercise(
       return !!scroll && scroll.scrollHeight <= scroll.clientHeight && bar?.height === 40 && bar.bottom <= innerHeight;
     })()`);
     await js("window.smokeMeasureLayout()");
-    await click('.timeline-item[aria-label="向左看 · 眼球"]');
+    await click('.timeline-item[aria-label="Look Left · Eyes"]');
     await wait("!!document.querySelector('.properties:not(.empty)') && window.smokeLayoutStable()");
-    await click('button[title="新建动作"]');
-    await click('button[title="停止并归零"]');
+    await click('button[title="New action"]');
+    await click('button[title="Stop and rewind"]');
     await wait("document.querySelector('.properties.empty')?.textContent === '' && window.smokeLayoutStable()");
     const toolbar = await layoutRects(anchors);
     await openServoInspector();
+    await wait(englishUI);
     if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(anchors))) throw Error("进入硬件后串口状态移位");
     await screenshot(`hardware-${width}x${height}`);
     if (height === 720) await checkLogs("logs-empty-minimum", true);
     if (height === 960 || height === 720) {
-      await checkExpansion(`expanded-${width}x${height}`, false);
+      await click('.motor[data-servo-id="brow_l_head"] button');
+      await wait("document.querySelector('.servo-inspector header code').textContent === 'brow_l_head'");
+      await checkDials(`dials-${width}x${height}`, false);
       await click('.motor[data-servo-id="JL"] button');
       await wait("!!document.querySelector('.rh-calibration-modes select')");
-      await checkExpansion(`jaw-expanded-${width}x${height}`, true);
+      await checkDials(`jaw-dials-${width}x${height}`, true);
     }
     await closeServoInspector();
     if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(anchors))) throw Error("离开硬件后串口状态移位");
@@ -430,12 +589,15 @@ export async function exercise(
       window.smokeLayoutStable()`);
     if (await js(timecode) !== before) throw Error("按下动作块时提前改变了播放位置");
     win.webContents.sendInputEvent({ type: "mouseUp", button: "left", ...point });
-    const endMs = await js(`${timingInput("开始 (ms)")}.valueAsNumber + ${totalMs}`);
+    const endMs = await js(`${timingInput("Start (ms)")}.valueAsNumber + ${totalMs}`);
     await wait(`${hasPlayhead} && ${timecode} === '${new Date(endMs).toISOString().slice(14, 23)}'`);
   }
   const { profile: displayProfile }: ProfileData = await js("window.studio.profile('load')");
   const servoTag = (id: string) => `document.querySelector('.servo-tag[data-servo-id="${id}"]')`;
-  const servoOutput = (id: string) => `${servoTag(id)}?.querySelector('output')?.textContent`;
+  const servoOutput = (id: string) => `(() => {
+    const tag = ${servoTag(id)};
+    if (tag) return tag.dataset.commandAngle === undefined ? 'Unknown' : tag.dataset.commandAngle + '°';
+  })()`;
   function displayed(id: string, value: number) {
     const servo = displayProfile.servos.find(s => s.id === id)!;
     return `${servoOutput(id)} === '${angle(servo, value)}°'`;
@@ -448,14 +610,15 @@ export async function exercise(
   async function selectGazeServo() {
     await js(`${servoTag("gaze_lr")}.click()`);
     await wait(`document.querySelector('.servo-inspector header code')?.textContent === 'gaze_lr' &&
-      document.querySelector('.servo-inspector header h3')?.textContent === '眼球左右'`);
+      document.querySelector('.servo-inspector header h3')?.textContent === 'Eye Pan'`);
   }
   const row = (id: string) => `.motor[data-servo-id="${id}"]`;
+  const tableAngle = (id: string, key: ReferenceTarget) => row(id) + ` [data-anchor=${key}] input`;
+  const tableAngles = (id: string) => `Array.from(document.querySelectorAll('${row(id)} .rh-motors-angle'),
+    cell => cell.querySelector('input')?.value ?? cell.textContent).join(',')`;
   const selection = (id: string) => `document.querySelector('.servo-inspector header code')?.textContent === '${id}' &&
     document.querySelector('.servo-tag[data-active=true]')?.dataset.servoId === '${id}' &&
     document.querySelector('.motor[data-focused=true]')?.dataset.servoId === '${id}'`;
-  const clickDock = (name: string) => js(`Array.from(document.querySelectorAll('.servo-inspector button'))
-    .find(b => b.textContent.trim() === ${JSON.stringify(name)}).click()`);
   const keyAt = (selector: string, key: string) => js(`{
     const el = document.querySelector(${JSON.stringify(selector)});
     el.focus();
@@ -471,13 +634,65 @@ export async function exercise(
       await click(row(id) + " .rh-motors-select");
       const motor = displayProfile.servos.find(s => s.id === id)!;
       const key = naturalAnchor(motor);
-      const same = key === "min" ? "同最小" : "同最大";
+      const same = key === "min" ? "= Min" : "= Max";
       await wait(`${selection(id)} &&
-        document.querySelectorAll('${capture}').length === ${key === "home" ? 3 : 2} &&
-        document.querySelector('${row(id)} [data-anchor=home]').textContent === '${key === "home" ? defaultAngle(motor) : same}'`);
+        document.querySelectorAll('.rh-dial-face[role=spinbutton]').length === 3 &&
+        ${key === "home"
+          ? `document.querySelector('${tableAngle(id, "home")}').valueAsNumber === ${defaultAngle(motor)}`
+          : `document.querySelector('${row(id)} [data-anchor=home]').textContent === '${same}'`}`);
     }
+    await click(row("brow_r_tail") + " button");
+    await wait(selection("brow_r_tail"));
+    await selectReference("min");
+    await wait(`document.querySelector('${targetButton("min")} small').textContent === 'Up' &&
+      ${dialValue("min")} === 70 && ${dialValue("home")} === 90 && ${dialValue("max")} === 110`);
+    await click(".toast button");
+    await screenshot("calibration-reference");
+    await click(targetButton("min"));
+    await wait(`!${modelTarget}`);
+
+    // An unarmed wheel, momentum and a horizontal gesture cannot edit another dial.
+    const wheel = (key: ReferenceTarget, dy: number, dx = 0) => js(`{
+      const dial = document.querySelector('${targetButton(key)}');
+      dial.dispatchEvent(new WheelEvent("wheel", {deltaY:${dy}, deltaX:${dx}, bubbles:true, cancelable:true}));
+    }`);
+    await wheel("min", -200);
+    await wait(`${dialValue("min")} === 70 && !${modelTarget}`);
+    const facePoint = await js(`(() => {
+      const r = document.querySelector('${targetButton("min")} strong').getBoundingClientRect();
+      return {x:Math.round(r.left+r.width/2), y:Math.round(r.top+r.height/2)};
+    })()`);
+    press(facePoint);
+    await wait(`${modelTarget} === 'min' && ${dialValue("min")} === 70`);
+    dragTo(facePoint.x, facePoint.y + 12);
+    await wait(`${dialValue("min")} === 69`);
+    release(facePoint.x, facePoint.y + 12);
+    await wait(`document.querySelector('${tableAngle("brow_r_tail", "min")}').value === '69' && ${modelTarget} === 'min'`);
+    for (const type of ["keyDown", "keyUp"] as const) win.webContents.sendInputEvent({ type, keyCode: "Up" });
+    await wait(`${dialValue("min")} === 70`);
+    await new Promise(r => setTimeout(r, 205));
+    await wheel("min", -12);
+    await wheel("min", -22);
+    await wheel("min", -600);
+    await wheel("home", -650);
+    await wait(`${dialValue("min")} === 71 && ${dialValue("home")} === 90 && ${modelTarget} === 'min'`);
+    await new Promise(r => setTimeout(r, 205));
+    await wheel("min", 100, 200);
+    await wait(`${dialValue("min")} === 71`);
+    await turn("min", -1);
+    await wait(`${dialValue("min")} === 70 && document.querySelector('${applyButton}').disabled`);
+
+    await click(row("lid_tl") + " button");
+    await wait(selection("lid_tl"));
+    await selectReference("home");
+    await turn("home", -1);
+    await wait(`document.querySelector('${tableAngle("lid_tl", "max")}').value === '119' &&
+      ${dialValue("home")} === 119 && ${dialValue("max")} === 119 && ${modelTarget} === 'home'`);
+    await click(discardButton);
+    await wait(`document.querySelector('${tableAngle("lid_tl", "max")}').value === '120'`);
+    await selectReference("max");
     await click(row("gaze_ud") + " button");
-    await wait(selection("gaze_ud"));
+    await wait(`${selection("gaze_ud")} && !${modelTarget}`);
     const face = await js(`(() => {
       const r = document.querySelector('.viewport canvas').getBoundingClientRect();
       return {x: Math.round(r.left + r.width / 2 - 140), y: Math.round(r.top + r.height / 2 - 95), width: 280, height: 190};
@@ -486,105 +701,92 @@ export async function exercise(
       await afterPaint();
       return (await win.webContents.capturePage(face)).toBitmap();
     };
-    await enterValue(jogSelector, "68");
-    await wait(`${servoOutput("gaze_ud")} === '68°'`);
+    await selectReference("min");
+    await wait(`${dialValue("min")} === 68`);
     await new Promise(resolve => setTimeout(resolve, 250));
     const low = await geometry();
-    await enterValue(jogSelector, "74");
-    await wait(`${servoOutput("gaze_ud")} === '74°'`);
-    if (low.equals(await geometry())) throw Error("眼球标定前未随 68° 到 74° 变化");
-    await clickDock("设为最小");
-    await wait(`document.querySelector('${jogSelector}').min === '74'`);
-    if (!low.equals(await geometry())) throw Error("新最小位未在应用前复现原三维极限");
-    await click(".hardware-footer > button:not([class])");
+    await selectReference("home");
+    if (low.equals(await geometry())) throw Error("Min and Home show the same eye pose");
+    await selectReference("min");
+    for (let n = 69; n <= 74; n++) {
+      await turn("min", 1);
+      await wait(`${dialValue("min")} === ${n} && ${modelTarget} === 'min'`);
+    }
+    await wait(`document.querySelector('${tableAngle("gaze_ud", "min")}').value === '74'`);
+    if (!low.equals(await geometry())) throw Error("Adjusting Min moved the fixed reference");
+    await click(discardButton);
     await selectGazeServo();
-    await enterValue(jogSelector, "119");
-    for (const [i, value] of [122, 140, 160].entries())
-      await enterValue(`.rh-calibration-field:nth-child(${i + 1}) input`, String(value));
-    const slider = `document.querySelector('${jogSelector}')`;
-    await wait(`${slider}.min === '122' && ${slider}.max === '160' && ${slider}.valueAsNumber >= 122 &&
-      ${servoOutput("gaze_lr")} === ${slider}.value + '°' &&
-      document.querySelector('.rh-calibration-target output').textContent === ${slider}.value + '°'`);
-    await enterValue(jogSelector, "140");
-    await clickDock("+1°");
-    await wait(`${slider}.value === '141' && ${servoOutput("gaze_lr")} === '141°'`);
-    await click(".hardware-footer > button:not([class])");
-    await wait(`${slider}.min === '60' && ${slider}.max === '120' && ${slider}.valueAsNumber <= 120`);
+    for (const [key, value] of [["min", 122], ["home", 140], ["max", 160]] as const)
+      await enterValue(tableAngle(servo.id, key), String(value));
+    await wait(`${dialValue("min")} === 122 && ${dialValue("home")} === 140 && ${dialValue("max")} === 160`);
+    await turn("home", 1);
+    await wait(`${dialValue("home")} === 141 && ${modelTarget} === 'home'`);
+    await click(discardButton);
+    await wait(`${dialValue("min")} === 60 && ${dialValue("max")} === 120 && !${modelTarget}`);
     const xray = "document.querySelector('.view-actions button[aria-pressed]').ariaPressed";
     const initial = await js(xray);
     await keyAt(hardwareToggle, "x");
     await wait(`${xray} !== '${initial}'`);
-    await keyAt(jogSelector, "x");
-    await keyAt(jogSelector, "Escape");
+    await keyAt(targetButton("min"), "x");
+    await keyAt(targetButton("min"), "Escape");
     await wait(`${xray} !== '${initial}' && ${selection("gaze_lr")}`);
     await keyAt(hardwareToggle, "x");
     await keyAt(hardwareToggle, "i");
     await wait(`${xray} === '${initial}' && ${hardwareLayout}`);
-
-    const wide = ".rh-calibration-modes input[type=checkbox]";
-    await click(wide);
-    await wait(`document.querySelector('${wide}').checked &&
-      document.querySelector('${jogSelector}').max === '180'`);
-    await enterValue(jogSelector, "180");
-    await wait(`${servoOutput(servo.id)} === '180°'`);
-    await clickDock("设为最大");
+    for (const [key, step, near, boundary] of [["min", -1, 1, 0], ["max", 1, 179, 180]] as const) {
+      await enterValue(tableAngle(servo.id, key), String(near));
+      await turn(key, step);
+      await wait(`${dialValue(key)} === ${boundary} && document.querySelector('${dialButton(key, step)}').disabled`);
+    }
     await click(row("lid_tl") + " button");
     await selectGazeServo();
-    await wait(`document.querySelectorAll('${profileInputs}')[2].valueAsNumber === 180 &&
-      !document.querySelector('${wide}').checked && document.querySelector('${jogSelector}').max === '180'`);
-    await enterValue(jogSelector, String(servo.min + 2));
-    await clickDock("−1°");
-    await wait(`${servoOutput(servo.id)} === '${servo.min + 1}°'`);
-    await clickDock("设为最小");
-    await enterValue(jogSelector, String(servo.mid));
-    await clickDock("+1°");
-    await clickDock("设为默认位");
-    await enterValue(jogSelector, String(servo.max - 1));
-    await clickDock("设为最大");
-    const fields = `Array.from(document.querySelectorAll('${row(servo.id)} .rh-motors-angle'), el => Number(el.textContent))`;
+    await wait(`${dialValue("min")} === 0 && ${dialValue("max")} === 180 && !${modelTarget}`);
+    await click(discardButton);
+    await turn("min", 1);
+    await turn("home", 1);
+    await turn("max", -1);
+    const fields = tableAngles(servo.id);
     const captured = [servo.min + 1, servo.mid + 1, servo.max - 1];
-    await wait(`String(${fields}) === '${captured}' && document.querySelector('${jogSelector}').min === '${servo.min + 1}'`);
-    await click(".hw-files button[title^=导出]");
-    await wait("document.querySelector('.toast')?.textContent.includes('已导出接线档案')");
+    await wait(`String(${fields}) === '${captured}' && ${dialValue("min")} === ${servo.min + 1}`);
+    await click(".hw-files button[title^=Export]");
+    await wait("document.querySelector('.toast')?.textContent.includes('Profile exported')");
     const exported = JSON.parse(await fs.readFile(files.profile, "utf8"));
     if (defaultAngle(exported.servos[idx]) !== captured[1]) throw Error("导出遗漏校准草稿");
     await click(".hardware-footer > button:not([class])");
     await wait(`String(${fields}) === '${[servo.min, servo.mid, servo.max]}'`);
-    await click(".hw-files button[title^=导入]");
+    await click(".hw-files button[title^=Import]");
     await wait(`String(${fields}) === '${captured}' && !document.querySelector('${applyButton}').disabled`);
     await click(applyButton);
-    await wait(`document.querySelector('${jogSelector}').min === '${servo.min + 1}'`);
+    await wait(`${dialValue("min")} === ${servo.min + 1} &&
+      !document.querySelector('.hw-draft-status[data-dirty=true]') && !document.querySelector('${tableAngle(servo.id, "min")}').disabled`);
+    await selectReference("home");
     await closeServoInspector();
     await openServoInspector();
     await selectGazeServo();
-    await wait(`String(${fields}) === '${captured}' && document.querySelector('${applyButton}').disabled`);
-    for (const [i, value] of [servo.min, servo.mid, servo.max].entries())
-      await enterValue(`.rh-calibration-field:nth-child(${i + 1}) input`, String(value));
+    await wait(`String(${fields}) === '${captured}' && !${modelTarget} && document.querySelector('${applyButton}').disabled`);
+    for (const [key, value] of [["min", servo.min], ["home", servo.mid], ["max", servo.max]] as const)
+      await enterValue(tableAngle(servo.id, key), String(value));
     await click(applyButton);
-    await wait(`document.querySelector('${jogSelector}').min === '${servo.min}' &&
+    await wait(`${dialValue("min")} === ${servo.min} &&
       String(${fields}) === '${[servo.min, servo.mid, servo.max]}'`);
   }
   async function checkJogViews(restoredView: string, how: CloseMethod) {
     await wait(restoredView);
     const clock = await js(timecode);
     await openServoInspector();
-    const allAngles = "Array.from(document.querySelectorAll('.servo-tag output'), el => el.textContent).join(',')";
+    const allAngles = "Array.from(document.querySelectorAll('.servo-tag'), el => el.dataset.commandAngle).join(',')";
     const original = await js(allAngles);
     await selectGazeServo();
     menu("calibrate");
     await wait(selection("gaze_lr"));
-    const jogAngle = await js(`(() => { const s = document.querySelector('${jogSelector}');
-      return s.value === s.min ? s.max : s.min; })()`);
-    await enterValue(jogSelector, jogAngle);
-    await wait(`!${hasPlayhead} && ${servoOutput("gaze_lr")} === '${jogAngle}°' &&
-      document.querySelector('.rh-calibration-target output').textContent === '${jogAngle}°'`);
+    await selectReference("min");
+    await wait(`!${hasPlayhead} && ${modelTarget} === 'min'`);
     await click(row("gaze_ud"));
-    await wait(selection("gaze_ud"));
-    const tableTarget = await js(`(() => { const s = document.querySelector('${jogSelector}');
-      return s.value === s.min ? s.max : s.min; })()`);
-    await enterValue(jogSelector, tableTarget);
-    await wait(`${selection("gaze_ud")} && document.querySelector('${jogSelector}').value === '${tableTarget}' &&
-      ${servoOutput("gaze_ud")} === '${tableTarget}°'`);
+    await wait(`${selection("gaze_ud")} && !${modelTarget}`);
+    await turn("max", 1);
+    await wait(`${modelTarget} === 'max' && ${dialValue("max")} === 113`);
+    await click(discardButton);
+    await wait(`!${modelTarget} && ${dialValue("max")} === 112`);
     await closeServoInspector(how);
     await wait(`${restoredView} && ${timecode} === ${JSON.stringify(clock)}`);
     await openServoInspector();
@@ -612,9 +814,9 @@ export async function exercise(
       await wait(`${picked} === '${groupNames[g]}' && document.querySelector('${toggle(g)}')?.ariaExpanded === 'true'`);
     }
     await click(toggle("jaw"));
-    const jawValue = "document.querySelector('input[aria-label=下颌开合]')?.valueAsNumber";
-    const included = "document.querySelector('[aria-label=包含下颌]')?.checked";
-    await wait(`${picked} === '下颌' && ${jawValue} === 0 && ${included} === false`);
+    const jawValue = "document.querySelector('input[aria-label=\"Jaw Open\"]')?.valueAsNumber";
+    const included = "document.querySelector('[aria-label=\"Include Jaw\"]')?.checked";
+    await wait(`${picked} === 'Jaw' && ${jawValue} === 0 && ${included} === false`);
     // In the reset front view this ray hits the visible lower gum, below the lips.
     const point = await js(`(() => {
       const r = document.querySelector('.render-host canvas').getBoundingClientRect();
@@ -648,7 +850,7 @@ export async function exercise(
 
     press(point);
     release(point.x, point.y);
-    await wait(`${picked} === '下颌' && ${jawValue} === 0`);
+    await wait(`${picked} === 'Jaw' && ${jawValue} === 0`);
     await hoverGrab(point);
     press(point);
     await wait(`${cursor} === 'grabbing'`);
@@ -660,7 +862,7 @@ export async function exercise(
     dragTo(point.x, point.y + 26);
     await wait(`${jawValue} > ${firstValue} && ${cursor} === 'grabbing'`);
     release(point.x, point.y + 26);
-    await wait(`!!document.querySelector('.render-host:not([data-part-cursor=grabbing])') && ${picked} === '下颌'`);
+    await wait(`!!document.querySelector('.render-host:not([data-part-cursor=grabbing])') && ${picked} === 'Jaw'`);
     await openServoInspector();
     await wait(`${servoOutput("JL")} && !(${displayed("JL", 0)}) && ${jawTravel} > ${restHeight} + 1`);
     await closeServoInspector();
@@ -671,7 +873,7 @@ export async function exercise(
       Math.abs(${jawTravel} - ${restHeight}) < .25`);
     await closeServoInspector();
 
-    const percent = '.editor-pane .fine-row input[aria-label="下颌开合百分比"]';
+    const percent = '.editor-pane .fine-row input[aria-label="Jaw Open percent"]';
     const field = `document.querySelector('${percent}')`;
     await js(`${field}.focus()`);
     for (const digits of ["1", "10", "100"]) {
@@ -709,37 +911,37 @@ export async function exercise(
   }
   // Check the actual IPC flag, including a cancelled project change while a
   // displaced draft is recoverable. Undoing the edit must clear it again.
-  await click('button[title="新建动作"]');
-  await enterValue('input[aria-label=动作名称]', "切换前的动作草稿");
-  await selectCard("闭眼");
-  await wait(`${editorName} === '闭眼' && document.title.includes(' *')`);
+  await click('button[title="New action"]');
+  await enterValue('input[aria-label="Action name"]', "Draft before switching");
+  await selectCard("Close Eyes");
+  await wait(`${editorName} === 'Close Eyes' && document.title.includes(' *')`);
   await afterPaint();
   if (!isDirty()) throw Error("切换动作后主进程丢失未保存草稿标志");
   files.allowDiscard = false;
   menu("new");
   await afterPaint();
-  if (files.discardRequests !== 1 || !await js(`${editorName} === '闭眼'`))
+  if (files.discardRequests !== 1 || !await js(`${editorName} === 'Close Eyes'`))
     throw Error("未确认即丢弃了未保存动作草稿");
   files.allowDiscard = true;
   menu("undo");
-  await wait(`${editorName} === '切换前的动作草稿'`);
+  await wait(`${editorName} === 'Draft before switching'`);
   menu("undo");
   await wait(`${editorName} === '' && !document.title.includes(' *')`);
   await afterPaint();
   if (isDirty()) throw Error("撤销未保存编辑后仍报告草稿");
   menu("redo");
-  await wait(`${editorName} === '切换前的动作草稿'`);
+  await wait(`${editorName} === 'Draft before switching'`);
   menu("redo");
-  await wait(`${editorName} === '闭眼' && document.title.includes(' *')`);
+  await wait(`${editorName} === 'Close Eyes' && document.title.includes(' *')`);
   menu("undo");
-  await wait(`${editorName} === '切换前的动作草稿'`);
+  await wait(`${editorName} === 'Draft before switching'`);
   menu("undo");
   await wait(`${editorName} === '' && !document.title.includes(' *')`);
-  await click('button[title="新建动作"]');
-  await click('button[title="停止并归零"]');
+  await click('button[title="New action"]');
+  await click('button[title="Stop and rewind"]');
   await wait(hasPlayhead);
   await checkJawEdits();
-  await click('button[title="新建动作"]');
+  await click('button[title="New action"]');
   const editorField = (name: string) => `.editor input[aria-label="${name}"]`;
   const editorMs = (name: string) => `document.querySelector('${editorField(name)}')?.valueAsNumber`;
   const timingFits = `(() => {
@@ -748,24 +950,53 @@ export async function exercise(
     return Math.abs(row.getBoundingClientRect().right - labels.at(-1)?.getBoundingClientRect().right) < 1 &&
       labels.every(label => label.scrollWidth <= label.clientWidth && label.querySelector('input')?.clientWidth > 0);
   })()`;
-  const noEditorTotal = `!document.querySelector('${editorField("默认总时长")}, ${editorField("默认时长")}')`;
-  await wait(`${noEditorTotal} && ${noSpeedControls} && ${editorMs("本段时长")} === 500 && ${timingFits} &&
-    !document.querySelector('.editor .step-rhythm, ${editorField("段前停顿")}')`);
-  await wait(`document.querySelector('.gaze-box [aria-label=视线摇杆]') &&
-    document.querySelector('.gaze-box b')?.textContent === '视线方向' &&
-    document.querySelector('.gaze-box button')?.textContent === '居中' && !document.querySelector('.chips')`);
-  await commitNumber(editorField("本段时长"), 100);
-  await wait(`${editorMs("本段时长")} === 100`);
+  const noEditorTotal = `!document.querySelector('${editorField("Default total")}, ${editorField("Default duration")}')`;
+  await wait(`${noEditorTotal} && ${noSpeedControls} && ${editorMs("Duration")} === 500 && ${timingFits} &&
+    !document.querySelector('${editorField("Gap")}')`);
+  const singleStep = `document.querySelectorAll('.editor .step-rhythm button').length === 1 &&
+    document.querySelector('.editor .step-rhythm button').style.width === '100%' &&
+    document.querySelector('.editor .step-rhythm button').ariaPressed === 'true' &&
+    document.querySelector('.editor .step-strip .remove-step:disabled')`;
+  await wait(singleStep);
+  const segmentSelectors = [".editor .step-rhythm", ".editor .remove-step"];
+  const singleStepLayout = await layoutRects(segmentSelectors);
+  await selectCard("Look Left");
+  await wait(`${singleStep} && ${editorName} === 'Look Left' && ${actionPreview}`);
+  await js(`${libraryCard("Look Left")}.querySelector('[role=button]').focus()`);
+  for (const keyCode of ["Enter", "Space"]) {
+    await wait(`!(${actionPreview})`);
+    for (const type of ["keyDown", "keyUp"] as const) win.webContents.sendInputEvent({ type, keyCode });
+    await wait(`${actionPreview} && !${hasPlayhead} && ${singleStep}`);
+  }
+  await wait(`!(${actionPreview})`);
+  await click(".toast button");
+  await screenshot("editor-single-step");
+  await click('button[title="New action"]');
+  await wait(`${singleStep} && ${editorName} === ''`);
+  await click(".step-strip .remove-step");
+  await wait(singleStep);
   await click(".step-strip .add-step");
-  await wait(`${noEditorTotal} && ${noSpeedControls} && ${editorMs("本段时长")} === 100 && ${editorMs("段前停顿")} === 50 && ${timingFits}`);
-  await enterValue(editorField("动作名称"), "两段视线");
+  await wait(`document.querySelectorAll('.editor .step-rhythm button').length === 2 &&
+    !document.querySelector('.editor .step-strip .remove-step').disabled`);
+  if (JSON.stringify(await layoutRects(segmentSelectors)) !== JSON.stringify(singleStepLayout))
+    throw Error("增加第二段时移动了时间条或删除按钮");
+  await click(".step-strip .remove-step");
+  await wait(singleStep);
+  await wait(`document.querySelector('.gaze-box [aria-label="Gaze pad"]') &&
+    document.querySelector('.gaze-box b')?.textContent === 'Gaze' &&
+    document.querySelector('.gaze-box button')?.textContent === 'Center' && !document.querySelector('.chips')`);
+  await commitNumber(editorField("Duration"), 100);
+  await wait(`${editorMs("Duration")} === 100`);
+  await click(".step-strip .add-step");
+  await wait(`${noEditorTotal} && ${noSpeedControls} && ${editorMs("Duration")} === 100 && ${editorMs("Gap")} === 50 && ${timingFits}`);
+  await enterValue(editorField("Action name"), "Two-Step Gaze");
   await click(".clip-save .accent");
-  const rhythmCard = libraryCard("两段视线");
+  const rhythmCard = libraryCard("Two-Step Gaze");
   const cardDuration = `${rhythmCard}?.querySelector('.clip-title .clip-dur')?.textContent`;
-  await wait(`${cardDuration} === '250ms' && ${rhythmCard}?.querySelector('.clip-steps')?.textContent === '2段'`);
-  await commitNumber(editorField("本段时长"), 140, true);
-  await commitNumber(editorField("段前停顿"), 30);
-  const editedRhythm = `${editorName} === '两段视线' && ${editorMs("本段时长")} === 140 && ${editorMs("段前停顿")} === 30`;
+  await wait(`${cardDuration} === '250ms' && ${rhythmCard}?.querySelector('.clip-steps')?.title === '2 steps'`);
+  await commitNumber(editorField("Duration"), 140, true);
+  await commitNumber(editorField("Gap"), 30);
+  const editedRhythm = `${editorName} === 'Two-Step Gaze' && ${editorMs("Duration")} === 140 && ${editorMs("Gap")} === 30`;
   await wait(`${editedRhythm} && ${cardDuration} === '250ms'`);
   await click(".clip-save .accent");
   await wait(`${editedRhythm} && ${cardDuration} === '270ms'`);
@@ -783,53 +1014,41 @@ export async function exercise(
     await wait(`document.querySelectorAll('.step-strip [aria-pressed]').length === ${n}`);
   }
   await wait(`${editedRhythm} && ${noEditorTotal}`);
-  await click('.transport button[aria-label="播放"]');
-  await wait(`${hasPlayhead} && !!document.querySelector('.transport button[aria-label=暂停]')`);
-  const blinkCard = libraryCard("双眼眨眼");
-  await js(`{
-    const card = ${blinkCard};
-    window.smokeClipStarted = false;
-    const observer = new MutationObserver(() => {
-      if (card.querySelector('.clip-play.playing')?.textContent === '停止' &&
-          !${hasPlayhead} && document.querySelector('.transport button[aria-label=播放]')) {
-        window.smokeClipStarted = true;
-        observer.disconnect();
-      }
-    });
-    observer.observe(card, { subtree:true, attributes:true, childList:true, characterData:true });
-    card.querySelector('.clip-play').click();
-  }`);
-  await wait(`window.smokeClipStarted && ${libraryView("双眼眨眼", "lids")} &&
-    ${blinkCard}?.querySelector('.clip-play')?.textContent === '播放'`);
+  await click('.transport button[aria-label="Play"]');
+  await wait(`${hasPlayhead} && !!document.querySelector('.transport button[aria-label=Pause]')`);
+  const blinkCard = libraryCard("Blink");
+  await selectCard("Blink");
+  await wait(`${actionPreview} && ${libraryView("Blink", "lids")} && !${blinkCard}.querySelector('.clip-play')`);
+  await wait(`!(${actionPreview}) && ${libraryView("Blink", "lids")}`);
   await checkPose(["lid_tl", 1]);
   await wait(`document.querySelector('[data-group=lids] .check input[type=checkbox]')?.parentElement?.textContent.trim() ===
-    '眼皮随视线上下微动' && !document.querySelector('.chips')`);
+    'Follow gaze' && !document.querySelector('.chips')`);
   menu("undo");
   await wait(`${editedRhythm} && !${hasPlayhead}`);
-  await click('button[title="新建动作"]');
-  await click('button[title="停止并归零"]');
+  await click('button[title="New action"]');
+  await click('button[title="Stop and rewind"]');
   await wait(hasPlayhead);
   await checkPose(["brow_l_head", .5]);
-  await clickAction("brows", "惊讶抬头", "惊讶抬头", "左眉头", 1);
+  await clickAction("brows", "Startled", "Startled", "L Inner Brow", 1);
   await checkPose(["brow_l_head", 1], ["JL", 0]);
-  await enterValue('input[aria-label=动作名称]', '保留的草稿');
-  await clickAction("gaze", "惊讶抬头", "保留的草稿", "上下视线", 1);
-  await commitNumber(editorField("本段时长"), 620);
-  await wait(`${editorName} === '保留的草稿' && ${editorMs("本段时长")} === 620`);
-  await clickAction("jaw", "大笑", "大笑", "下颌开合", .9);
+  await enterValue('input[aria-label="Action name"]', 'Preserved draft');
+  await clickAction("gaze", "Startled", "Preserved draft", "Eye Tilt", 1);
+  await commitNumber(editorField("Duration"), 620);
+  await wait(`${editorName} === 'Preserved draft' && ${editorMs("Duration")} === 620`);
+  await clickAction("jaw", "Laugh", "Laugh", "Jaw Open", .9);
   await checkPose(["JL", .9], ["brow_l_head", 1]);
-  await wait("document.querySelector('.toast')?.textContent.includes('撤销可恢复先前草稿')");
-  await enterValue('input[aria-label=下颌开合]', '0.4');
-  const liveLaugh = `${hasPlayhead} && document.querySelector('input[aria-label=下颌开合]').valueAsNumber === .4`;
+  await wait("document.querySelector('.toast')?.textContent.includes('Undo to restore it')");
+  await enterValue('input[aria-label="Jaw Open"]', '0.4');
+  const liveLaugh = `${hasPlayhead} && document.querySelector('input[aria-label="Jaw Open"]').valueAsNumber === .4`;
   await checkPose(["JL", .4], ["brow_l_head", 1]);
   await checkJogViews(liveLaugh, "Escape");
   menu("undo");
   await wait(hasPlayhead);
   await checkPose(["JL", .9], ["brow_l_head", 1]);
   menu("undo");
-  await wait(`!${hasPlayhead} && ${editorName} === '保留的草稿' && ${editorMs("本段时长")} === 620`);
+  await wait(`!${hasPlayhead} && ${editorName} === 'Preserved draft' && ${editorMs("Duration")} === 620`);
   menu("redo");
-  await wait(`!${hasPlayhead} && ${editorName} === '大笑'`);
+  await wait(`!${hasPlayhead} && ${editorName} === 'Laugh'`);
   const emptyPoint = await js(`(() => {
     document.querySelector('.timeline-scroll').scrollLeft = 0;
     const r = document.querySelector('[data-track="brows"]').getBoundingClientRect();
@@ -838,65 +1057,65 @@ export async function exercise(
   press(emptyPoint);
   win.webContents.sendInputEvent({ type: "mouseUp", button: "left", ...emptyPoint });
   await wait("!!document.querySelector('.properties.empty') && window.smokeLayoutStable()");
-  await clickAction("jaw", "大笑", "大笑", "下颌开合", .9);
+  await clickAction("jaw", "Laugh", "Laugh", "Jaw Open", .9);
   const laughTime = `${timecode} === '00:04.250'`;
   const timelineLaugh = `${hasPlayhead} && ${laughTime} &&
     Math.abs(document.querySelector('.playhead')?.getBoundingClientRect().left -
-      document.querySelector('.timeline-item[aria-label="大笑 · 下颌"]')?.getBoundingClientRect().right) < 1`;
+      document.querySelector('.timeline-item[aria-label="Laugh · Jaw"]')?.getBoundingClientRect().right) < 1`;
   await wait(timelineLaugh);
   await checkPose(["JL", .9], ["brow_l_head", 1]);
-  const closedView = libraryView("闭眼", "lids");
-  const closedCard = libraryCard("闭眼");
-  const closedBlock = "document.querySelector('.timeline-item[aria-label=\"闭眼 · 眼皮\"]')";
-  await js(`${closedCard}.querySelector('button[title=加入时间轴]').click()`);
-  await wait(`${closedBlock} && ${activeCard("大笑")} && ${editorName} === '大笑'`);
+  const closedView = libraryView("Close Eyes", "lids");
+  const closedCard = libraryCard("Close Eyes");
+  const closedBlock = "document.querySelector('.timeline-item[aria-label=\"Close Eyes · Lids\"]')";
+  await js(`${closedCard}.querySelector('button[title="Add to Timeline"]').click()`);
+  await wait(`!(${actionPreview}) && ${closedBlock} && ${activeCard("Laugh")} && ${editorName} === 'Laugh'`);
   menu("undo");
   await wait(`!${closedBlock} && ${timelineLaugh}`);
-  await js(`${closedCard}.querySelector('button[title=删除]').click()`);
-  await wait(`!${closedCard} && ${activeCard("大笑")} && ${editorName} === '大笑'`);
+  await js(`${closedCard}.querySelector('button[aria-label=Delete]').click()`);
+  await wait(`!(${actionPreview}) && !${closedCard} && ${activeCard("Laugh")} && ${editorName} === 'Laugh'`);
   menu("undo");
   await wait(`${closedCard} && ${timelineLaugh}`);
-  await click('button[title="停止并归零"]');
-  await click('button[aria-label="播放"]');
-  await wait(`${hasPlayhead} && !!document.querySelector('button[aria-label=暂停]')`);
-  await selectCard("闭眼");
+  await click('button[title="Stop and rewind"]');
+  await click('.transport button[aria-label="Play"]');
+  await wait(`${hasPlayhead} && !!document.querySelector('.transport button[aria-label=Pause]')`);
+  await selectCard("Close Eyes");
   await afterPaint();
   if (!(await js(closedView))) throw Error("选择闭眼后未立即显示独立目标姿态");
   const stoppedAt = await js(timecode);
   await new Promise(r => setTimeout(r, 1300));
   if (!stoppedAt || !(await js(`${closedView} && ${timecode} === ${JSON.stringify(stoppedAt)}`)))
     throw Error("浏览动作时模型或时间轴仍在移动");
-  const staticLaugh = libraryView("大笑", "jaw");
+  const staticLaugh = libraryView("Laugh", "jaw");
   await checkPose(["lid_tl", 0], ["JL", 0]);
-  await selectCard("大笑");
+  await selectCard("Laugh");
   await afterPaint();
   if (!(await js(staticLaugh)))
     throw Error("动作库的大笑未显示独立目标姿态");
-  await commitNumber(editorField("下颌开合百分比"), 59.6);
-  const editedLaugh = `${staticLaugh} && document.querySelector('input[aria-label=下颌开合]').valueAsNumber === .6`;
+  await commitNumber(editorField("Jaw Open percent"), 59.6);
+  const editedLaugh = `${staticLaugh} && document.querySelector('input[aria-label="Jaw Open"]').valueAsNumber === .6`;
   await checkPose(["JL", .6], ["brow_l_head", .5]);
   await wait(editedLaugh);
   await click(".clip-save .accent");
-  await wait(`${editedLaugh} && document.querySelector('.toast')?.textContent.includes('已保存「大笑」')`);
+  await wait(`${editedLaugh} && document.querySelector('.toast')?.textContent.includes('Saved Laugh')`);
   menu("undo");
   await wait(staticLaugh);
   await checkPose(["JL", .9], ["brow_l_head", .5]);
   await js(`{
-    const filter = document.querySelector('select[aria-label=轨道分类]');
+    const filter = document.querySelector('select[aria-label="Filter actions by part"]');
     filter.value = 'lids';
     filter.dispatchEvent(new Event('change', {bubbles:true}));
   }`);
-  await wait(`!${libraryCard("大笑")}`);
-  await clickAction("jaw", "大笑", "大笑", "下颌开合", .9);
+  await wait(`!${libraryCard("Laugh")}`);
+  await clickAction("jaw", "Laugh", "Laugh", "Jaw Open", .9);
   await wait(timelineLaugh);
-  await click('button[title="新建动作"]');
+  await click('button[title="New action"]');
   await wait(`!${hasPlayhead} && !document.querySelector('.library-clip.active, .timeline-item.selected') &&
-    document.querySelector('[data-group=gaze].open [aria-label=包含眼球]')?.checked`);
+    document.querySelector('[data-group=gaze].open [aria-label="Include Eyes"]')?.checked`);
   await checkPose(["gaze_lr", .5], ["JL", 0], ["brow_l_head", .5]);
-  await enterValue('input[aria-label=左右视线]', '0.75');
-  const editedGaze = `!${hasPlayhead} && ${editorName} === '' && document.querySelector('input[aria-label=左右视线]').valueAsNumber === .75`;
+  await enterValue('input[aria-label="Eye Pan"]', '0.75');
+  const editedGaze = `!${hasPlayhead} && ${editorName} === '' && document.querySelector('input[aria-label="Eye Pan"]').valueAsNumber === .75`;
   await wait(editedGaze);
-  await click('button[title="新建动作"]');
+  await click('button[title="New action"]');
   await wait(`!${hasPlayhead}`);
   await checkPose(["gaze_lr", .5]);
   menu("undo");
@@ -906,18 +1125,18 @@ export async function exercise(
     target.focus();
     target.dispatchEvent(new KeyboardEvent('keydown', {key:' ', code:'Space', bubbles:true, cancelable:true}));
   }`);
-  await wait(`${closedView} && ${laughTime} && document.querySelector('.toast')?.textContent.includes('撤销可恢复先前草稿')`);
+  await wait(`${closedView} && ${laughTime} && document.querySelector('.toast')?.textContent.includes('Undo to restore it')`);
   await checkJogViews(closedView, "toolbar");
   menu("undo");
   await wait(editedGaze);
-  await click('button[aria-label="播放"]');
-  await wait(`${hasPlayhead} && !!document.querySelector('button[aria-label=暂停]')`);
-  await click('button[title="停止并归零"]');
+  await click('.transport button[aria-label="Play"]');
+  await wait(`${hasPlayhead} && !!document.querySelector('.transport button[aria-label=Pause]')`);
+  await click('button[title="Stop and rewind"]');
   await wait(`${hasPlayhead} && ${timecode} === '00:00.000'`);
   await click('[data-group="brows"] .mechanism-toggle');
   await wait("document.querySelectorAll('[data-group=brows] input[type=range]').length === 4 && !document.querySelector('.chips')");
-  await enterValue('input[aria-label="左眉头"]', '1');
-  await wait("document.querySelector('[aria-label=包含眉毛]')?.checked");
+  await enterValue('input[aria-label="L Inner Brow"]', '1');
+  await wait("document.querySelector('[aria-label=\"Include Brows\"]')?.checked");
   await wait(
     `${noSpeedControls} &&
       !document.querySelector('.editor .duration-field') && !document.querySelector('.editor .min-duration') &&
@@ -925,16 +1144,18 @@ export async function exercise(
   );
   await click(".rest-selected");
   await wait(
-    "Number(document.querySelector('[aria-label=左眉头]')?.value) === 0.5 && document.querySelectorAll('.summary-heading .module-badge').length === 2",
+    "Number(document.querySelector('[aria-label=\"L Inner Brow\"]')?.value) === 0.5 && document.querySelectorAll('.summary-heading .module-badge').length === 2",
   );
   menu("undo");
   await wait(
-    "Number(document.querySelector('[aria-label=左眉头]')?.value) === 1",
+    "Number(document.querySelector('[aria-label=\"L Inner Brow\"]')?.value) === 1",
   );
-  await enterValue('input[aria-label=动作名称]', '扫视挑眉');
+  await enterValue('input[aria-label="Action name"]', 'Look and Raise Brows');
   await click(".clip-save .accent");
-  const card = libraryCard("扫视挑眉");
-  await wait(card + "?.querySelectorAll('.module-badge').length === 2");
+  const card = libraryCard("Look and Raise Brows");
+  await wait(`Array.from(document.querySelectorAll('.summary-heading .module-badge'),
+    s => s.ariaLabel + ':' + s.textContent).join(',') === 'Eyes:,Brows:' &&
+    Array.from(${card}.querySelectorAll('.clip-rail span'), s => s.title).join(',') === 'Eyes,Brows'`);
   const count = await js("document.querySelectorAll('.timeline-item').length");
   // Drop onto the jaw lane. Both destination lanes should light up and receive the action.
   const bounds = await js(`(() => {
@@ -959,7 +1180,7 @@ export async function exercise(
     "document.querySelectorAll('.drop-allowed').length === 2 && document.querySelectorAll('.track-lane')[3]?.classList.contains('drop-allowed') === false",
   );
   await js("window.smokeDrop()");
-  const blocks = `Array.from(document.querySelectorAll('.timeline-item[aria-label^="扫视挑眉 · "]'))`;
+  const blocks = `Array.from(document.querySelectorAll('.timeline-item[aria-label^="Look and Raise Brows · "]'))`;
   const bothBlocks = (condition: string) => `((items) => items.length === 2 && items.every(i => ${condition}))(${blocks})`;
   await wait(`${hasPlayhead} && ${blocks}.length === 2`);
   const left = await js(blocks + "[0].style.left");
@@ -989,10 +1210,10 @@ export async function exercise(
   await wait(bothBlocks(`i.style.left === ${JSON.stringify(left)}`));
   menu("redo");
   await wait(bothBlocks(`i.style.left !== ${JSON.stringify(left)}`));
-  const firstStep = timingInput("第1段时长");
+  const firstStep = timingInput("Step 1 duration");
   const warningAfterDelete = (message: string, withRepair = false) => `(() => {
     const warning = document.querySelector('.properties > button + .min-duration[role=status]');
-    return warning?.previousElementSibling?.textContent.trim() === '删除' &&
+    return warning?.previousElementSibling?.ariaLabel === 'Delete' &&
       warning.textContent.startsWith(${JSON.stringify(message)}) &&
       ${withRepair
         ? "warning.nextElementSibling?.matches('button.repair-duration:last-child')"
@@ -1005,7 +1226,7 @@ export async function exercise(
   const minMs = Number(await js(firstStep + ".min"));
   if (!(minMs > 1 && minMs < 500))
     throw Error("并联动作的物理下限无效");
-  await commitNumber(timingSelector("第1段时长"), 600);
+  await commitNumber(timingSelector("Step 1 duration"), 600);
   await wait(`${totalMs} === 600 && ${firstStep}?.valueAsNumber === 600`);
   menu("undo");
   await wait(`${totalMs} === 500 && ${firstStep}?.valueAsNumber === 500`);
@@ -1020,7 +1241,7 @@ export async function exercise(
     x: edge.x - 100,
     y: edge.y,
   });
-  const atMinMs = warningAfterDelete(`⚠ 已达物理最快耗时 ${minMs}ms`);
+  const atMinMs = warningAfterDelete(`⚠ Minimum ${minMs}ms`);
   await wait(`${totalMs} === ${minMs} && ${firstStep}?.valueAsNumber === ${minMs} && ${atMinMs} &&
     !!document.querySelector('.timeline-item.ghost')`);
   win.webContents.sendInputEvent({
@@ -1033,22 +1254,22 @@ export async function exercise(
     `${totalMs} === ${minMs} && ${atMinMs} &&
       ${bothBlocks("!i.classList.contains('ghost') && !i.classList.contains('too-fast')")}`,
   );
-  await commitNumber(timingSelector("第1段时长"), 1);
+  await commitNumber(timingSelector("Step 1 duration"), 1);
   await wait(
     `${totalMs} === ${minMs} && ${firstStep}?.valueAsNumber === ${minMs} &&
-      document.querySelector('.toast')?.textContent.includes('最短需 ${minMs} ms')`,
+      document.querySelector('.toast')?.textContent.includes('needs at least ${minMs} ms')`,
   );
   await js("window.smokeMeasureLayout()");
   await click('[data-group="gaze"] .mechanism-toggle[aria-expanded="false"]');
-  await wait(`${editorName} === '扫视挑眉' && document.querySelector('${editorField("左右视线")}')?.valueAsNumber === 0.75`);
-  await enterValue(editorField("左右视线"), "1");
+  await wait(`${editorName} === 'Look and Raise Brows' && document.querySelector('${editorField("Eye Pan")}')?.valueAsNumber === 0.75`);
+  await enterValue(editorField("Eye Pan"), "1");
   await click(".clip-save .accent");
   await wait(
     `${totalMs} === ${minMs} && Number(${firstStep}?.min) > ${minMs} &&
       ${bothBlocks("i.matches('.timeline-item.selected.too-fast')")} && window.smokeLayoutStable()`,
   );
   const fixedMs = Number(await js(firstStep + ".min"));
-  await wait(warningAfterDelete(`⚠ 最短 ≥ ${fixedMs}ms`, true));
+  await wait(warningAfterDelete(`⚠ Duration ≥ ${fixedMs} ms`, true));
   async function checkRepairLayout() {
     for (const [width, height] of sizes) {
       win.setSize(width, height);
@@ -1064,18 +1285,97 @@ export async function exercise(
   await wait(
     `${totalMs} === ${fixedMs} && ${firstStep}?.valueAsNumber === ${fixedMs} &&
       !document.querySelector('.timeline-item.selected.too-fast, .properties .repair-duration') &&
-      ${warningAfterDelete(`⚠ 已达物理最快耗时 ${fixedMs}ms`)}`,
+      ${warningAfterDelete(`⚠ Minimum ${fixedMs}ms`)}`,
   );
   await checkRepairLayout();
   menu("calibrate");
   await wait(`!${hasPlayhead} && ${hardwareLayout} &&
-    Array.from(document.querySelectorAll('.rh-motors thead th')).some(el => el.textContent === '默认位°') &&
-    !!document.querySelector('.rh-calibration-field')`);
-  const ch = row("lid_bl") + " select[aria-label$=通道]";
-  await setChoice(ch, 0);
+    Array.from(document.querySelectorAll('.rh-motors thead th')).some(el => el.textContent === 'Home°') &&
+    !!document.querySelector('.rh-reference-targets')`);
   const conflicts = "document.querySelectorAll('.motor[data-conflict=true]').length";
-  await wait(`${conflicts} === 2 && document.querySelector('${applyButton}').disabled`);
-  await click(".hw-error button");
+  const channel = (id: string) => row(id) + " select[aria-label$=CH]";
+  const outlined = "Array.from(document.querySelectorAll('.motor[aria-invalid=true]'), row => row.dataset.servoId).sort().join(',')";
+  const redFrame = `(() => {
+    const red = style => style.includes('rgb(224, 120, 114)');
+    return [...document.querySelectorAll('.motor')].every(row =>
+      [...row.cells].every(cell => red(getComputedStyle(cell).boxShadow) ===
+        (row.ariaInvalid === 'true' && cell.scope !== 'rowgroup')) &&
+      [...row.querySelectorAll('select')].every(field => !red(getComputedStyle(field).borderColor)));
+  })()`;
+  const mappingLayout = () => js(`Array.from(document.querySelectorAll('.rh-motors-heading, .rh-motors thead, .motor'), el => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    const top = el.matches('.motor') ? document.querySelector('.rh-motors-scroll').scrollTop : 0;
+    return [x, y + top, width, height];
+  })`);
+  const jawBoard = row("JL") + " select[aria-label$=Board]";
+  await js(`{
+    const field = document.querySelector('${jawBoard}');
+    field.focus();
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+  }`);
+  await wait(selection("JL"));
+  await wait(`document.querySelector('.rh-motors-jaw [data-jaw-link=linked]') &&
+    document.querySelector('${row("JR")}').dataset.linked === 'true' &&
+    document.querySelector('${row("JR")} button').ariaPressed === 'false'`);
+  await click(".toast button");
+  await screenshot("mapping-jaw-linked");
+  const jawSelector = ".rh-calibration-modes select";
+  await js(`{
+    const field = document.querySelector('${jawSelector}');
+    field.value = 'single';
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  }`);
+  await wait(`document.querySelector('.rh-motors-jaw [data-jaw-link=single]') &&
+    !document.querySelector('.motor[data-linked=true]') && ${selection("JL")}`);
+  await screenshot("mapping-jaw-single");
+  await js(`{
+    const field = document.querySelector('${jawSelector}');
+    field.value = 'linked';
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+  }`);
+  await wait("!!document.querySelector('.rh-motors-jaw [data-jaw-link=linked]')");
+  const tableBefore = await mappingLayout();
+  await setChoice(jawBoard, 0);
+  await wait(`${outlined} === 'JL,lid_tl' && ${redFrame} && !document.querySelector('.hw-error') &&
+    document.querySelector('${applyButton}').disabled &&
+    [...document.querySelectorAll('.rh-motors-note')].every(note => /^(SG90|MG90S|MG996R)$/.test(note.textContent))`);
+  if (JSON.stringify(await mappingLayout()) !== JSON.stringify(tableBefore)) throw Error("冲突出现时电机表移位");
+  await wait(`document.querySelector('${row("tongue_ud")}').getBoundingClientRect().bottom <=
+    document.querySelector('.rh-motors-scroll').getBoundingClientRect().bottom + 1`);
+  await click(".toast button");
+  await screenshot("mapping-conflict");
+  const [mapMinWidth, mapMinHeight] = win.getMinimumSize();
+  win.setSize(mapMinWidth, mapMinHeight);
+  await afterPaint();
+  await js("document.querySelector('.rh-motors-scroll').scrollTop = 48");
+  await wait(`${outlined} === 'JL,lid_tl' && ${redFrame} && ${hardwareLayout} &&
+    document.querySelector('.rh-motors-scroll').scrollTop > 0`);
+  await screenshot("mapping-conflict-minimum");
+  await js("const map = document.querySelector('.rh-motors-scroll'); map.scrollTop = map.scrollHeight; void 0");
+  await wait(`(() => {
+    const map = document.querySelector('.rh-motors-scroll');
+    const ch = document.querySelector('${channel("tongue_ud")}');
+    const rect = ch.getBoundingClientRect(), visible = map.getBoundingClientRect();
+    return ch.selectedOptions[0].textContent === 'CH10' && ch.offsetWidth >= 60 &&
+      rect.bottom <= visible.bottom && rect.right <= visible.right;
+  })()`);
+  await screenshot("mapping-compact-ch10");
+  win.setSize(originalWidth, originalHeight);
+  await afterPaint();
+  await setChoice(jawBoard, 1);
+  await wait(`${outlined} === '' && ${redFrame}`);
+  const ch = channel("lid_bl");
+  await setChoice(ch, 0);
+  await setChoice(channel("lid_tr"), 0);
+  await setChoice(channel("gaze_lr"), 4);
+  await wait(`${outlined} === 'gaze_lr,gaze_ud,lid_bl,lid_tl,lid_tr' && ${redFrame} &&
+    !document.querySelector('${ch} option[value=swap]') &&
+    document.querySelector('${channel("gaze_lr")} option[value=swap]')`);
+  await setChoice(channel("gaze_lr"), "swap");
+  await wait(`${outlined} === 'lid_bl,lid_tl,lid_tr'`);
+  await setChoice(channel("lid_tr"), 2);
+  await wait(`${conflicts} === 2 && document.querySelector('${ch} option[value=swap]')`);
+  await setChoice(ch, "swap");
   await wait(`${conflicts} === 0 && ${servoTag("lid_tl")}.querySelector('code').textContent === 'B0·CH1'`);
   await setChoice(ch, 1);
   await wait(`${conflicts} === 2`);
@@ -1083,7 +1383,7 @@ export async function exercise(
     window.smokeDiscardPrompt = message; return false;
   }; void 0`);
   await click(hardwareToggle);
-  await wait(`window.smokeDiscardPrompt.includes('硬件配置') && ${conflicts} === 2`);
+  await wait(`window.smokeDiscardPrompt.includes('hardware changes') && ${conflicts} === 2`);
   await js("window.confirm = () => true; void 0");
   await closeServoInspector();
   await js("window.confirm = window.smokeConfirm; delete window.smokeConfirm; void 0");
@@ -1091,20 +1391,20 @@ export async function exercise(
   await wait(
     "document.querySelector('.wave-file polygon')?.getAttribute('points')?.length>4000",
   );
-  await click('button[aria-label="播放"]');
+  await click('.transport button[aria-label="Play"]');
   await wait(`${timecode} > '00:00.040'`);
-  await click('button[aria-label="暂停"]');
-  await click('button[title="停止并归零"]');
+  await click('.transport button[aria-label="Pause"]');
+  await click('button[title="Stop and rewind"]');
   menu("save");
   await wait(
-    "document.querySelector('.toast')?.textContent.includes('工程已保存')",
+    "document.querySelector('.toast')?.textContent.includes('Project saved')",
   );
   const saved = validateProject(
     JSON.parse(await fs.readFile(files.project, "utf8")),
   );
-  if (saved.audioPath !== files.audio || saved.items.length !== count + 2)
+  if (saved.audioPath !== path.basename(files.audio) || saved.items.length !== count + 2)
     throw Error("工程往返内容不一致");
-  const action = saved.clips.find((c) => c.name === "扫视挑眉");
+  const action = saved.clips.find((c) => c.name === "Look and Raise Brows");
   const placed = saved.items.filter((i) => i.clipId === action?.id);
   if (
     !action ||
@@ -1123,10 +1423,10 @@ export async function exercise(
     const clip = saved.clips.find(c => c.name === name)!;
     return saved.items.find(i => i.clipId === clip.id && i.track === "gaze")!;
   };
-  const look = gazeItem("向右看"), surprise = gazeItem("惊讶抬头");
+  const look = gazeItem("Look Right"), surprise = gazeItem("Startled");
   const entryStart = surprise.startMs - look.durationMs;
   const exitStart = surprise.startMs + surprise.durationMs;
-  const lookSelector = '.timeline-item[aria-label="向右看 · 眼球"]';
+  const lookSelector = '.timeline-item[aria-label="Look Right · Eyes"]';
   async function pressTarget(selector: string) {
     const point = await js(`(() => {
       const target = document.querySelector(${JSON.stringify(selector)});
@@ -1146,9 +1446,9 @@ export async function exercise(
   }
   const grab = await pressTarget(lookSelector);
   const xAtStart = (ms: number) => grab.x + Math.round((ms - look.startMs) * grab.zoom / 1000);
-  const startField = `${timingInput("开始 (ms)")}?.valueAsNumber`;
+  const startField = `${timingInput("Start (ms)")}?.valueAsNumber`;
   const guideLeft = "document.querySelector('.snap-guide')?.getBoundingClientRect().left";
-  const obstacleRect = `document.querySelector('.timeline-item[aria-label="惊讶抬头 · 眼球"]')?.getBoundingClientRect()`;
+  const obstacleRect = `document.querySelector('.timeline-item[aria-label="Startled · Eyes"]')?.getBoundingClientRect()`;
   const guideAt = (edge: "left" | "right") => `Math.abs(${guideLeft} - ${obstacleRect}?.${edge}) < 1`;
   dragTo(xAtStart(entryStart) - 4, grab.y);
   await wait(`${startField} === ${entryStart} && ${guideAt("left")}`);
@@ -1167,7 +1467,7 @@ export async function exercise(
       dragTo(point.x - 4, point.y);
       await wait(`${startField} === ${exitStart} && ${guideAt("right")} && !document.querySelector('.timeline-item.ghost')`);
       release(point.x - 4, point.y);
-      await wait(`${settled} && !document.querySelector('.toast')?.textContent.includes('重叠')`);
+      await wait(`${settled} && !document.querySelector('.toast')?.textContent.includes('overlapping')`);
     } catch (cause) {
       const state = await js(`({
         startField: ${startField} ?? null,
@@ -1182,11 +1482,11 @@ export async function exercise(
   menu("undo");
   await wait(`${startField} === ${look.startMs} && ${settled}`);
 
-  const blink = saved.clips.find(c => c.name === "双眼眨眼")!;
+  const blink = saved.clips.find(c => c.name === "Blink")!;
   const blinkItem = saved.items.find(i => i.clipId === blink.id && i.track === "lids")!;
-  const blinkSelector = '.timeline-item[aria-label="双眼眨眼 · 眼皮"]';
+  const blinkSelector = '.timeline-item[aria-label="Blink · Lids"]';
   const blinkBlock = `document.querySelector('${blinkSelector}')`;
-  const secondStep = timingInput("第2段时长"), gap = timingInput("第2段前停顿");
+  const secondStep = timingInput("Step 2 duration"), gap = timingInput("Gap before Step 2");
   const zoomBefore = await js("document.querySelector('.zoom input').value");
   await enterValue(".zoom input", "200");
   await click(blinkSelector);
@@ -1194,8 +1494,8 @@ export async function exercise(
     ${gap}?.valueAsNumber === 60 && ${totalMs} === 220 &&
     !document.querySelector('.properties .min-duration') && window.smokeLayoutStable()`;
   await wait(`${defaultBlink} &&
-    Array.from(document.querySelectorAll('.properties input[aria-label^="第"]'), el => el.ariaLabel).join(',') ===
-      '第1段时长,第2段前停顿,第2段时长' && ${blinkBlock}?.querySelectorAll('.step-divider').length === 2 &&
+    Array.from(document.querySelectorAll('.properties .prop-step input, .properties .prop-gap input'), el => el.ariaLabel).join(',') ===
+      'Step 1 duration,Gap before Step 2,Step 2 duration' && ${blinkBlock}?.querySelectorAll('.step-divider').length === 2 &&
     !!${blinkBlock}?.querySelector('.step-gap')`);
   const firstMin = Number(await js(firstStep + ".min"));
   const secondMin = Number(await js(secondStep + ".min"));
@@ -1204,25 +1504,25 @@ export async function exercise(
   dragTo(seam.x - 3, seam.y);
   await afterPaint();
   dragTo(seam.x - 18, seam.y);
-  const hit = warningAfterDelete(`⚠ 第1段已达最快 ${firstMin}ms`);
+  const hit = warningAfterDelete(`⚠ Step 1 minimum ${firstMin}ms`);
   await wait(`${firstStep}?.valueAsNumber === ${firstMin} && ${gap}?.valueAsNumber === ${140 - firstMin} &&
     ${totalMs} === 220 && ${hit} && !!document.querySelector('.timeline-item.ghost')`);
   release(seam.x - 18, seam.y);
   await wait(`${hit} && ${settled} && ${gap}?.valueAsNumber === ${140 - firstMin} && ${totalMs} === 220`);
   menu("undo");
   await wait(defaultBlink);
-  await commitNumber(timingSelector("第1段时长"), 1, true);
+  await commitNumber(timingSelector("Step 1 duration"), 1, true);
   await wait(`${hit} && ${firstStep}?.valueAsNumber === ${firstMin} && ${totalMs} === ${140 + firstMin} &&
-    ${gap}?.valueAsNumber === 60 && document.querySelector('.toast')?.textContent.includes('第1段最短需 ${firstMin} ms')`);
+    ${gap}?.valueAsNumber === 60 && document.querySelector('.toast')?.textContent.includes('Step 1 needs at least ${firstMin} ms')`);
   await click('.step-strip button[aria-pressed]');
   const firstEnd = new Date(blinkItem.startMs + firstMin).toISOString().slice(14, 23);
   await wait(`${hasPlayhead} && ${timecode} === '${firstEnd}'`);
-  await commitNumber(timingSelector("第2段前停顿"), -20);
+  await commitNumber(timingSelector("Gap before Step 2"), -20);
   await wait(`${gap}?.valueAsNumber === 0 && ${totalMs} === ${firstMin + 80} &&
     !!${blinkBlock}?.querySelector('[data-divider=joint]') && !${blinkBlock}?.querySelector('.step-gap')`);
-  await commitNumber(timingSelector("第2段时长"), 1);
+  await commitNumber(timingSelector("Step 2 duration"), 1);
   await wait(`${secondStep}?.valueAsNumber === ${secondMin} && ${totalMs} === ${firstMin + secondMin} &&
-    document.querySelector('.toast')?.textContent.includes('第2段最短需 ${secondMin} ms')`);
+    document.querySelector('.toast')?.textContent.includes('Step 2 needs at least ${secondMin} ms')`);
   menu("undo");
   await wait(`${secondStep}?.valueAsNumber === 80 && ${gap}?.valueAsNumber === 0 && ${totalMs} === ${firstMin + 80}`);
   menu("undo");
@@ -1245,11 +1545,11 @@ export async function exercise(
   await wait(`${startField} === ${blinkItem.startMs} && ${settled}`);
   await enterValue(".zoom input", zoomBefore);
 
-  await click('button[title="新建动作"]');
+  await click('button[title="New action"]');
   await wait(`!${hasPlayhead}`);
   menu("new");
   await wait(`${hasPlayhead} && document.querySelectorAll('.timeline-item').length===0`);
-  await click('button[title="新建动作"]');
+  await click('button[title="New action"]');
   await wait(`!${hasPlayhead}`);
   menu("open");
   await wait(
@@ -1257,10 +1557,10 @@ export async function exercise(
       (count + 2) +
       " && !!document.querySelector('.wave-file')",
   );
-  await click('button[aria-label="播放"]');
-  await wait("!!document.querySelector('button[aria-label=暂停]')");
+  await click('.transport button[aria-label="Play"]');
+  await wait("!!document.querySelector('.transport button[aria-label=Pause]')");
   menu("exportArduino");
-  await wait("document.querySelector('dialog.arduino-export')?.open && !!document.querySelector('button[aria-label=播放]')");
+  await wait("document.querySelector('dialog.arduino-export')?.open && !!document.querySelector('.transport button[aria-label=Play]')");
   await click("dialog.arduino-export summary");
   await wait(
     "document.querySelector('dialog.arduino-export pre')?.textContent.includes('PROGMEM')",
@@ -1269,25 +1569,25 @@ export async function exercise(
   await wait(
     "document.querySelector('dialog.arduino-export pre')?.textContent.includes('PONG,B0:')",
   );
-  await click('button[aria-label="关闭导出窗口"]');
+  await click('button[aria-label="Close"]');
   await wait("!document.querySelector('dialog.arduino-export')");
   await js(
-    "Array.from(document.querySelectorAll('.view-actions button')).find(b=>b.textContent.includes('外壳透视')).click()",
+    "Array.from(document.querySelectorAll('.view-actions button')).find(b=>b.textContent.includes('X-Ray')).click()",
   );
   await openServoInspector();
   await wait(
-    "Array.from(document.querySelectorAll('.view-actions button[aria-pressed=true]')).some(b => b.textContent.includes('外壳透视'))",
+    "Array.from(document.querySelectorAll('.view-actions button[aria-pressed=true]')).some(b => b.textContent.includes('X-Ray'))",
   );
   await selectGazeServo();
   await wait(
-    `!document.querySelector('.servo-inspector .shaft-spec, .servo-inspector .shaft-note') &&
-      Array.from(document.querySelectorAll('.servo-inspector .rh-calibration-field input[type=number]'), el =>
-        el.ariaLabel).join(',') === '最小角度,默认位角度,最大角度' &&
+    `!document.querySelector('.servo-inspector .shaft-spec, .servo-inspector .shaft-note, .servo-inspector input[type=number]') &&
+      Array.from(document.querySelectorAll('.rh-dial-face span'), el =>
+        el.textContent).join(',') === 'Min,Home,Max' &&
       !document.querySelector('.servo-inspector').textContent.includes('mid°')`,
   );
   await wait(
-    `document.querySelector('.rh-calibration-endpoint')?.textContent.includes('60°–120°') &&
-      document.querySelector('${jogSelector}').min === '60' && document.querySelector('${jogSelector}').max === '120'`,
+    `document.querySelector('.rh-calibration-endpoint')?.textContent.includes('B0 0x40 CH5') &&
+      ${dialValue("min")} === 60 && ${dialValue("max")} === 120`,
   );
   await new Promise((r) => setTimeout(r, 150));
   const servoPng = await win.webContents.capturePage();
@@ -1299,10 +1599,10 @@ export async function exercise(
   await closeServoInspector();
   await checkJogViews(hasPlayhead, "toolbar");
   // Capture the linked expression at its timeline endpoint, with and without the shell.
-  await click('.timeline-item[aria-label="大笑 · 下颌"]');
-  await wait(`${hasPlayhead} && ${laughTime} && ${activeCard("大笑")}`);
+  await click('.timeline-item[aria-label="Laugh · Jaw"]');
+  await wait(`${hasPlayhead} && ${laughTime} && ${activeCard("Laugh")}`);
   await js(
-    "Array.from(document.querySelectorAll('.view-actions button')).find(b => b.textContent.includes('重置视角')).click()",
+    "Array.from(document.querySelectorAll('.view-actions button')).find(b => b.textContent.includes('Reset View')).click()",
   );
   await new Promise((r) => setTimeout(r, 150));
   const laughXrayPng = await win.webContents.capturePage();
@@ -1311,7 +1611,7 @@ export async function exercise(
     laughXrayPng.toPNG(),
   );
   await js(
-    "Array.from(document.querySelectorAll('.view-actions button')).find(b=>b.textContent.includes('外壳透视')).click()",
+    "Array.from(document.querySelectorAll('.view-actions button')).find(b=>b.textContent.includes('X-Ray')).click()",
   );
   await new Promise((r) => setTimeout(r, 250));
   const laughFrontPng = await win.webContents.capturePage();
@@ -1329,8 +1629,13 @@ export async function exercise(
     const r = document.querySelector('.ruler').getBoundingClientRect();
     return {x:Math.round(r.left + x), y:Math.round(r.top + r.height / 2)};
   })()`);
+  await wait(`document.elementFromPoint(${blinkPoint.x}, ${blinkPoint.y})?.closest('.ruler')`);
   press(blinkPoint);
   win.webContents.sendInputEvent({ type: "mouseUp", button: "left", ...blinkPoint });
+  await wait(`(() => {
+    const [minutes, seconds] = ${timecode}.split(':').map(Number);
+    return Math.abs((minutes * 60 + seconds) * 1000 - ${blinkTime}) < 16;
+  })()`);
   await openServoInspector();
   await wait(displayed("lid_tl", 0) + " && " + displayed("lid_br", 0));
   await closeServoInspector();
@@ -1339,8 +1644,8 @@ export async function exercise(
     path.join(path.dirname(files.project), "..", "smoke-blink-closed.png"),
     blinkPng.toPNG(),
   );
-  await click('.timeline-item[aria-label="惊讶抬头 · 眉毛"]');
-  await wait(`${hasPlayhead} && ${activeCard("惊讶抬头")}`);
+  await click('.timeline-item[aria-label="Startled · Brows"]');
+  await wait(`${hasPlayhead} && ${activeCard("Startled")}`);
   await new Promise((r) => setTimeout(r, 150));
   const surprisedPng = await win.webContents.capturePage();
   await fs.writeFile(
@@ -1373,12 +1678,15 @@ export async function exercise(
   }
   async function checkGaze() {
     files.project = path.join(path.dirname(files.project), "视线闭环.json");
+    const projectName = "旧工程 · 视线排练";
+    const projectField = 'input[aria-label="Project name"]';
+    const projectTitle = `document.querySelector('${projectField}')?.value === ${JSON.stringify(projectName)}`;
     menu("new");
     await wait("!document.querySelector('.timeline-item, .wave-file')");
-    await click('button[title="新建动作"]');
-    await enterValue(editorField("动作名称"), "视线闭环");
-    await commitNumber(editorField("本段时长"), 1600);
-    await wait(`${editorMs("本段时长")} === 1600`);
+    await click('button[title="New action"]');
+    await enterValue(editorField("Action name"), "视线闭环");
+    await commitNumber(editorField("Duration"), 1600);
+    await wait(`${editorMs("Duration")} === 1600`);
     await drawStroke();
     await wait(`${previewing} && document.querySelector('.sync input').disabled`);
     const face = await js(`(() => {
@@ -1392,7 +1700,7 @@ export async function exercise(
     await screenshot("gaze-preview");
     await wait(`!(${previewing}) && !document.querySelector('.sync input').checked`);
     menu("undo");
-    await wait(`!${trace} && ${editorName} === "视线闭环" && ${editorMs("本段时长")} === 1600`);
+    await wait(`!${trace} && ${editorName} === "视线闭环" && ${editorMs("Duration")} === 1600`);
     menu("redo");
     await wait(`!!${trace}`);
     await click(".gaze-actions button:first-child");
@@ -1401,15 +1709,21 @@ export async function exercise(
     await wait(`!!${trace}`);
     await click(".clip-save .accent");
     await wait(`!!${libraryCard("视线闭环")}`);
-    await js(`${libraryCard("视线闭环")}.querySelector('button[title="加入时间轴"]').click()`);
+    await selectCard("视线闭环");
+    await wait(`${actionPreview} && !${hasPlayhead} && !!${trace}`);
+    await wait(`!(${actionPreview}) && !document.querySelector('.sync input').checked`);
+    await js(`${libraryCard("视线闭环")}.querySelector('button[title="Add to Timeline"]').click()`);
     await wait("document.querySelectorAll('.timeline-item').length === 1");
     await click(".toast button");
+    await enterValue(projectField, projectName);
+    await js(`document.querySelector('${projectField}').dispatchEvent(new FocusEvent('focusout', { bubbles: true }))`);
+    await wait(projectTitle);
     menu("save");
-    await wait("document.querySelector('.toast')?.textContent.includes('工程已保存')");
+    await wait("document.querySelector('.toast')?.textContent.includes('Project saved')");
     const doc = validateProject(JSON.parse(await fs.readFile(files.project, "utf8")));
     const clip = doc.clips.find(c => c.name === "视线闭环");
     const pathPoints = clip?.steps[0].gazePath;
-    if (!pathPoints || pathPoints.length <= 5 || pathPoints.length > 64 || clip?.steps.length !== 1 ||
+    if (doc.name !== projectName || !pathPoints || pathPoints.length <= 5 || pathPoints.length > 64 || clip?.steps.length !== 1 ||
       pathPoints[0].x !== pathPoints.at(-1)!.x || pathPoints[0].y !== pathPoints.at(-1)!.y)
       throw Error("闭环未作为一段保存在工程中");
     menu("new");
@@ -1417,12 +1731,13 @@ export async function exercise(
     menu("open");
     await wait("document.querySelectorAll('.timeline-item').length === 1");
     await click(".timeline-item");
-    await wait(`!!${trace} && ${totalMs} === 1600`);
+    await wait(`${projectTitle} && !!${trace} && ${totalMs} === 1600 &&
+      ${editorName} === "视线闭环" && document.querySelector('.timeline-item').ariaLabel === '视线闭环 · Eyes'`);
     menu("exportArduino");
     await wait("document.querySelector('dialog.arduino-export')?.open");
     await click("dialog.arduino-export summary");
     await wait("document.querySelector('dialog.arduino-export pre')?.textContent.includes('PROGMEM')");
-    await click('button[aria-label="关闭导出窗口"]');
+    await click('button[aria-label="Close"]');
   }
   const virtual = process.env.ROBOTHEAD_TEST_PTY;
   if (virtual) {
@@ -1437,8 +1752,9 @@ export async function exercise(
       port.value = ${JSON.stringify(virtual)};
       port.dispatchEvent(new Event('change', { bubbles:true }));
     }`);
+    await click(".toast button");
     await click(".connection .accent");
-    await wait("document.querySelector('.port-pill')?.textContent === '串口已连接' && !!document.querySelector('.toolbar .emergency-stop')");
+    await wait("document.querySelector('.port-pill')?.textContent === 'Connected' && !!document.querySelector('.toolbar .emergency-stop')");
     const [minWidth, minHeight] = win.getMinimumSize();
     win.setSize(minWidth, minHeight);
     await afterPaint();
@@ -1450,7 +1766,11 @@ export async function exercise(
 
     const pingButton = "Array.from(document.querySelectorAll('.connection button')).find(b => b.textContent.trim() === 'PING')";
     const firstTarget = '.rh-first-position input';
-    const stepReady = "!document.querySelector('.rh-calibration-step button:first-child')?.disabled && !!document.querySelector('.rh-calibration-step')";
+    const stepReady = "document.querySelector('.servo-inspector').ariaBusy === 'false' && !!document.querySelector('.rh-dial-actions button:enabled')";
+    const motionLocked = "!document.querySelector('.rh-dial-actions button:enabled, .rh-align button:enabled')";
+    const unknown = "(!document.querySelector('.rh-confirmation output') || document.querySelector('.rh-confirmation output').textContent === 'Unknown')";
+    const target = "document.querySelector('.rh-calibration-endpoint').textContent";
+    const idle = "document.querySelector('.servo-inspector').ariaBusy === 'false'";
     const position = (confirm: boolean) => js(`{
       const old = window.confirm;
       window.confirm = message => { window.smokePosition = message; return ${confirm}; };
@@ -1459,73 +1779,96 @@ export async function exercise(
     }`);
     await click(row("JL") + " button");
     await wait(`${selection("JL")} && !document.querySelector('${firstTarget}') &&
-      document.querySelector('.rh-calibration-notice').textContent.includes('解除机械联接')`);
+      document.querySelector('.rh-calibration-notice').textContent.includes('Disconnect linkage') &&
+      document.querySelector('.rh-motors-jaw [data-jaw-link=calibration]') && !document.querySelector('.motor[data-linked=true]')`);
     await click(row("gaze_ud") + " button");
     await wait(`${selection("gaze_ud")} && document.querySelector('${firstTarget}')?.value === '' &&
       document.querySelector('.rh-first-position button').disabled &&
-      ${servoOutput("gaze_ud")} === '未知' && !document.querySelector('.rh-calibration-step')`);
+      ${servoOutput("gaze_ud")} === 'Unknown' && ${motionLocked}`);
+    await selectReference("min");
+    await wait(`${servoOutput("gaze_ud")} === 'Unknown' && ${motionLocked} && ${dialValue("min")} === 68`);
+    await screenshot("calibration-reference-unconfirmed");
     await enterValue(firstTarget, "75");
     await position(false);
     await wait(`window.smokePosition.includes('B0 CH4') && window.smokePosition.includes('75°') &&
       document.querySelector('${firstTarget}').value === '75'`);
     await screenshot("hardware-first-target");
     await position(true);
-    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '75°'`);
-    await clickDock("−1°");
-    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '74°'`);
-    await clickDock("设为最小");
-    await wait(`document.querySelector('${row("gaze_ud")} [data-anchor=min]').textContent === '74' &&
+    await wait(`${servoOutput("gaze_ud")} === 'Unknown' && ${motionLocked}`);
+    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '75°' && ${dialValue("min")} === 68`);
+    await turn("min", 1); // cannot move away while aligning
+    await turn("min", -1);
+    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '74°' && ${modelTarget} === 'min' &&
+      ${dialValue("min")} === 68 && document.querySelector('.rh-align button')?.textContent === 'Use 74°'`);
+    await screenshot("hardware-align");
+    await click(".rh-align button");
+    await wait(`${dialValue("min")} === 74 && !document.querySelector('.rh-align')`);
+    await turn("min", -1);
+    await wait(`!(${idle}) && ${motionLocked} && ${dialValue("min")} === 74`);
+    await turn("min", -1); // never queued while the first step is awaiting its receipt
+    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '73°' && ${dialValue("min")} === 73`);
+    await turn("min", 1);
+    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '74°' && ${dialValue("min")} === 74 &&
+      document.querySelector('${tableAngle("gaze_ud", "min")}').value === '74' &&
       !document.querySelector('${applyButton}').disabled`);
-    await afterPaint();
     await screenshot("hardware-calibration-74");
-    await click(".hardware-footer > button:not([class])");
+    await click(discardButton);
     await js(`${pingButton}.click()`);
-    await wait(`!${pingButton}.disabled && ${stepReady} && ${servoOutput("gaze_ud")} === '74°'`);
-    await clickDock("+1°");
-    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '75°'`);
+    await wait(`!${pingButton}.disabled && ${stepReady} && ${servoOutput("gaze_ud")} === '74°' && ${dialValue("min")} === 68`);
     await click(row("gaze_lr") + " button");
-    await wait(`document.querySelector('${firstTarget}')?.value === '' && ${servoOutput("gaze_lr")} === '未知'`);
+    await wait(`document.querySelector('${firstTarget}')?.value === '' && ${servoOutput("gaze_lr")} === 'Unknown'`);
     await enterValue(firstTarget, "100");
     await position(true);
     await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '100°'`);
-    await clickDock("设为最小");
-    await wait(`${stepReady} && document.querySelector('.hw-error') &&
-      document.querySelector('${applyButton}').disabled && document.querySelector('.hw-files button[title^=导出]').disabled`);
-    await clickDock("+1°");
-    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '101°'`);
-    await clickDock("设为默认位");
-    await wait(`!document.querySelector('.hw-error') && !document.querySelector('${applyButton}').disabled`);
-    await clickDock("+1°");
-    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '102°'`);
-    await clickDock("设为最大");
-    await wait(`Array.from(document.querySelectorAll('${row("gaze_lr")} .rh-motors-angle'),
-      cell => cell.textContent).join(',') === '100,101,102' &&
-      document.querySelector('.rh-calibration-endpoint').textContent.includes('60°–120°')`);
-    await click(".hardware-footer > button:not([class])");
+    await selectReference("home");
+    await click(".rh-align button");
+    await wait(`${dialValue("home")} === 100`);
+    await turn("home", 1);
+    await wait(`!(${idle}) && ${motionLocked}`);
+    await selectReference("max");
+    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '101°' && ${modelTarget} === 'max' &&
+      ${dialValue("home")} === 100 && ${dialValue("max")} === 120`);
+    await click(".rh-align button");
+    await wait(`${dialValue("max")} === 101`);
+    await turn("max", 1);
+    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '102°' && ${dialValue("max")} === 102`);
+    await selectReference("home");
+    await turn("home", -1);
+    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '101°' && ${dialValue("home")} === 100`);
+    await turn("home", -1);
+    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '100°' && ${dialValue("home")} === 100`);
+    await turn("home", 1);
+    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '101°' && ${dialValue("home")} === 101 &&
+      document.querySelector('${dialButton("home", 1)}').disabled`);
+    await enterValue(tableAngle("gaze_lr", "min"), "101");
+    await wait(`document.querySelector('${row("gaze_lr")}').ariaInvalid === 'true' && ${motionLocked} &&
+      !document.querySelector('.hw-error') && document.querySelector('${applyButton}').disabled &&
+      document.querySelector('.hw-files button[title^=Export]').disabled`);
+    await enterValue(tableAngle("gaze_lr", "min"), "100");
+    await wait(`${stepReady} && ${tableAngles("gaze_lr")} === '100,101,102'`);
+    await click(discardButton);
     await click(row("gaze_ud") + " button");
-    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '75°'`);
+    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '74°'`);
     await click(".toolbar .emergency-stop");
     await js(`${servoTag("lid_tl")}.click()`);
-    await wait(`!document.querySelector('${jogSelector}') &&
-      document.querySelector('.rh-calibration-target output')?.textContent === '未知' &&
-      Array.from(document.querySelectorAll('${capture}, .rh-calibration-step button')).every(b => b.disabled)`);
+    await wait(`${unknown} && ${motionLocked}`);
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('OK:STOP')",
     );
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('PONG,B0:1,B1:1,STOP:1,PWM:500-2500')",
     );
-    const homeButton = "Array.from(document.querySelectorAll('.connection button')).find(b => b.textContent.includes('回默认位'))";
+    const homeButton = "Array.from(document.querySelectorAll('.connection button')).find(b => b.textContent.includes('Go Home'))";
     const home = () => js(`${homeButton}.click()`);
     await home();
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('ERR:I2C,B1')",
     );
     await wait(`${homeButton}?.disabled === true &&
-      Array.from(document.querySelectorAll('.rh-calibration-step button')).every(b => b.disabled) &&
+      ${motionLocked} &&
       !document.querySelector('.connection input[type=checkbox]')`);
     await home();
-    await clickDock("−1°");
+    await turn("home", -1);
     const litBoards = "document.querySelectorAll('.hw-address[data-ping-ok=true]').length";
     await wait(`${litBoards} === 0 && !${pingButton}.disabled`);
     await js(`${pingButton}.click()`);
@@ -1541,19 +1884,20 @@ export async function exercise(
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('OK:READY')",
     );
-    await wait(`!document.querySelector('.rh-calibration-step button').disabled && ${servoOutput("lid_tl")} === '120°'`);
-    await clickDock("−1°");
-    await wait(`${servoOutput("lid_tl")} === '119°'`);
-    await clickDock("+1°");
-    await wait(`${servoOutput("lid_tl")} === '120°' &&
+    await wait(`${stepReady} && ${servoOutput("lid_tl")} === '120°'`);
+    await turn("home", -1);
+    await wait(`${stepReady} && ${servoOutput("lid_tl")} === '119°' && ${dialValue("home")} === 119 && ${dialValue("max")} === 119`);
+    await turn("max", 1);
+    await wait(`${stepReady} && ${servoOutput("lid_tl")} === '120°' && ${dialValue("home")} === 120 &&
       document.querySelector('.logs pre').textContent.includes('J,0,0,120')`);
-    const canStep = "!document.querySelector('.rh-calibration-step button').disabled";
-    const motionLocked = `Array.from(document.querySelectorAll('${capture}, .rh-calibration-step button')).every(b => b.disabled)`;
-    const unknown = "(!document.querySelector('.rh-calibration-target output') || document.querySelector('.rh-calibration-target output').textContent === '未知')";
-    const target = "document.querySelector('.rh-calibration-endpoint').textContent";
-    await wait(canStep);
+    const canStep = stepReady;
     await click(row("JL") + " button");
     await wait(`${selection("JL")} && ${canStep}`);
+    await turn("home", -1);
+    await wait(`${stepReady} && ${servoOutput("JL")} === '89°' && ${servoOutput("JR")} === '91°' &&
+      ${dialValue("max")} === 89 && ${dialValue("home")} === 89`);
+    await turn("home", 1);
+    await wait(`${stepReady} && ${servoOutput("JL")} === '90°' && ${servoOutput("JR")} === '90°'`);
     const jawMode = (mode: "single" | "linked") => js(`{
       const select = document.querySelector('.rh-calibration-modes select');
       const confirm = window.confirm;
@@ -1565,56 +1909,80 @@ export async function exercise(
     }`);
     await jawMode("single");
     for (const degrees of [89, 88]) {
-      await clickDock("−1°");
+      await turn("home", -1);
       await wait(`${servoOutput("JL")} === '${degrees}°' && ${canStep}`);
     }
     await jawMode("linked");
-    await wait(`${motionLocked} && document.querySelector('.rh-calibration-notice').textContent.includes('未对齐')`);
-    await clickDock("−1°");
+    await wait(`${motionLocked} && document.querySelector('.rh-calibration-notice').textContent.includes('not aligned')`);
+    await turn("home", -1);
+    await click(discardButton);
+    await wait(`${dialValue("max")} === 90 && ${servoOutput("JL")} === '88°' && ${motionLocked}`);
+    await closeServoInspector();
+    await wait("document.querySelector('.sync input').disabled && document.querySelector('.sync').title.includes('Jaw not aligned')");
+    await openServoInspector();
     await click(row("gaze_lr") + " button");
     await click(row("lid_tl") + " button");
     await wait(`${selection("lid_tl")} && ${canStep}`);
     const reverse = row("lid_tl") + " input[type=checkbox]";
     await click(reverse);
     await wait(`${motionLocked} && ${homeButton}.disabled &&
-      document.querySelector('${row("lid_tl")} [data-anchor=home]').textContent === '同最小' &&
-      document.querySelector('.rh-calibration-field[data-anchor=min]').textContent.includes('默认')`);
+      document.querySelector('${row("lid_tl")} [data-anchor=home]').textContent === '= Min' &&
+      document.querySelector('${targetButton("min")} small').textContent ===
+        document.querySelector('${targetButton("home")} small').textContent`);
     await click(reverse);
     const b1 = '.hw-address[data-board="1"] input';
     await enterValue(b1, "40");
-    await wait(`${motionLocked} && document.querySelector('${applyButton}').disabled`);
+    await wait(`${motionLocked} && document.querySelector('${applyButton}').disabled &&
+      document.querySelector('.hw-error').textContent.includes('need different I²C addresses')`);
     await enterValue(b1, "0x42");
     await js(`${pingButton}.click()`);
     await wait(`!${pingButton}.disabled && ${litBoards} === 0`);
-    await setChoice(row("lid_tl") + " select[aria-label$=驱动板]", 1);
+    await setChoice(row("lid_tl") + " select[aria-label$=Board]", 1);
     await wait(`${conflicts} === 2 && ${motionLocked} && document.querySelector('${applyButton}').disabled`);
-    await setChoice(row("lid_tl") + " select[aria-label$=通道]", 15);
+    await setChoice(row("lid_tl") + " select[aria-label$=CH]", 15);
     await wait(`${conflicts} === 0 && ${motionLocked} && ${unknown} &&
       ${target}.includes('B0 0x40 CH0') && ${servoTag("lid_tl")}.querySelector('code').textContent === 'B1·CH15'`);
-    await enterValue(".rh-calibration-field[data-anchor=max] input", "101");
+    await enterValue(tableAngle("lid_tl", "max"), "101");
     await click(applyButton);
     await wait(`${target}.includes('B1 0x42 CH15') && ${unknown} && ${motionLocked} &&
       !${homeButton}.disabled && document.querySelector('.logs pre').textContent.includes('ADDR,40,42')`);
     await home();
     await wait(`${servoOutput("lid_tl")} === '101°' && ${canStep}`);
-    await clickDock("−1°");
+    await turn("home", -1);
     await wait(`${servoOutput("lid_tl")} === '100°' && ${canStep} &&
       document.querySelector('.logs pre').textContent.includes('J,1,15,100')`);
-    await clickDock("设为最大");
     await wait(`!document.querySelector('${applyButton}').disabled`);
     await click(applyButton);
-    await wait(`${target}.includes('90°–100°') && ${canStep} &&
-      document.querySelector('.rh-calibration-step button:last-child').disabled`);
+    await wait(`${dialValue("max")} === 100 && ${canStep} && document.querySelector('${applyButton}').disabled`);
     await click(".toast button");
     await screenshot("hardware-virtual-calibration");
     await checkLogs("logs-virtual-connected");
-    await click(".rh-calibration-modes input");
-    await clickDock("+1°");
-    await wait(`${servoOutput("lid_tl")} === '101°' && ${canStep} &&
+    await turn("max", 1);
+    await wait(`${servoOutput("lid_tl")} === '101°' && ${canStep} && ${dialValue("max")} === 101 &&
       document.querySelector('.logs pre').textContent.includes('J,1,15,101')`);
-    await click(".rh-calibration-modes input");
-    await wait(`${motionLocked} && document.querySelector('.rh-calibration-notice').textContent.includes('超限')`);
-    await click(".hw-files button[title^=恢复]");
+    await click(discardButton);
+    await wait(`${dialValue("max")} === 100 && ${servoOutput("lid_tl")} === '101°'`);
+    await click(row("gaze_lr") + " button");
+    await closeServoInspector();
+    await wait("document.querySelector('.sync input').disabled && document.querySelector('.sync').title.includes('outside limits')");
+    await click(".sync input");
+    const remapped: ProfileData = await js("window.studio.profile('load')");
+    const atRest = frames(remapped.profile, rest);
+    if (!await js(`window.studio.send(${JSON.stringify(atRest)}).then(() => false, e => String(e).includes('outside limits'))`))
+      throw Error("越界时主进程仍允许整帧输出");
+    await wait("!document.querySelector('.sync input').checked");
+    await openServoInspector();
+    await click(row("lid_tl") + " button");
+    await wait(`${selection("lid_tl")} && ${servoOutput("lid_tl")} === '101°' && ${canStep}`);
+    await turn("max", -1);
+    await wait(`${servoOutput("lid_tl")} === '100°' && ${canStep} && ${dialValue("max")} === 100 &&
+      document.querySelector('${applyButton}').disabled`);
+    await closeServoInspector();
+    await wait("!document.querySelector('.sync input').disabled && !document.querySelector('.sync input').checked");
+    await openServoInspector();
+    await click(row("lid_tl") + " button");
+    await wait(selection("lid_tl"));
+    await click(".hw-files button[title^=Load]");
     await wait(`!document.querySelector('${applyButton}').disabled && ${motionLocked}`);
     await click(applyButton);
     await wait(`${target}.includes('B0 0x40 CH0') && ${unknown} && ${motionLocked} && !${homeButton}.disabled`);
@@ -1624,7 +1992,7 @@ export async function exercise(
     const toolbar = await layoutRects(connectedAnchors);
     await closeServoInspector();
     if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(connectedAnchors))) throw Error("已连接时顶栏移位");
-    await click('button[title="停止并归零"]');
+    await click('button[title="Stop and rewind"]');
     const { profile }: ProfileData = await js("window.studio.profile('load')");
     const poseAt = compileTimeline(saved);
     const duration = Math.max(2000, ...saved.items.map(i => i.startMs + i.durationMs));
@@ -1635,13 +2003,23 @@ export async function exercise(
     await js(`window.smokeOffFrames = window.studio.commanded(a => {
       window.smokeAtEnd = Object.entries(${JSON.stringify(commandedAngles(last))}).every(([key, value]) => a[key] === value);
     }); void 0`);
+    await click(".view-actions .motor-display");
+    await wait("document.querySelectorAll('.servo-overlay[data-mode=studio] .servo-tag output').length === 21");
     await click(".sync input");
-    await click('button[aria-label="播放"]');
-    await wait("!!document.querySelector('button[aria-label=暂停]')");
-    await wait("!!document.querySelector('button[aria-label=播放]')", Math.ceil(duration / 50) + 80);
+    await click('.transport button[aria-label="Play"]');
+    await wait("!!document.querySelector('.transport button[aria-label=Pause]')");
+    await wait("!!document.querySelector('.transport button[aria-label=Play]')", Math.ceil(duration / 50) + 80);
     await wait("window.smokeAtEnd === true");
+    await click(".view-actions .motor-display");
     await js("window.smokeOffFrames()");
     await js('window.studio.send(["PING"])');
+    await selectCard("Look Left");
+    await wait(`${actionPreview} && !document.querySelector('.sync input').checked && !${hasPlayhead}`);
+    await selectCard("Look Left");
+    await selectCard("Blink");
+    await wait(`${actionPreview} && ${activeCard("Blink")}`);
+    await wait(`!(${actionPreview}) && !document.querySelector('.sync input').checked`);
+    await selectCard("Look Left");
     await drawStroke();
     await wait(`!(${previewing}) && !document.querySelector('.sync input').checked`);
     menu("exportArduino");
@@ -1649,8 +2027,8 @@ export async function exercise(
     await click("dialog.arduino-export .emergency-stop");
     await js('window.studio.send(["PING"])');
     await js("window.studio.disconnect()");
-    await wait("!document.querySelector('.toolbar .emergency-stop') && document.querySelector('.port-pill')?.textContent === '串口未连接'");
-    await click('button[aria-label="关闭导出窗口"]');
+    await wait("!document.querySelector('.toolbar .emergency-stop') && document.querySelector('.port-pill')?.textContent === 'Offline'");
+    await click('button[aria-label="Close"]');
     await openServoInspector();
     win.setSize(minWidth, minHeight);
     await afterPaint();
@@ -1661,26 +2039,17 @@ export async function exercise(
   }
   await checkGaze();
   return [
-    "手绘闭环、三维离线预览、一次撤销、手调清除、保存重开与导出",
-    "逗乐示例音乐解码、播放、保存重开、同目录优先与外部路径隔离",
-    "切换动作保留未保存标记、取消新建、撤销与重做",
-    "三栏并排显示，动作库卡片立即打开独立静态姿态并隐藏播放头",
-    "四段动作的默认节奏、动作库分段播放和草稿撤销",
-    "七个编辑模块的 3D 高亮、下颌直接拖动与一次撤销",
-    "通道百分比输入、微调箭头、3D 姿态与单次撤销",
-    "时间轴分界拖动、逐段最短耗时、停顿输入与撤销",
-    "点动和硬件校准关闭后恢复原草稿或时间轴姿态",
-    "七轨与编辑模块一一对应，点选动作块定位到终点并展开对应模块",
-    "正视复位、两种模式下的外壳透视",
-    "空选、选中与修正提示共用固定 40 px 详情栏，视口与时间轴高度差 0 px",
-    "眼球与眉毛并联动作入库、跨轨拖放与联动移动",
-    "物理时长提示与双轨缩放下限",
-    "撤销重做",
-    "21 路映射",
-    "WAV 解码与波形",
-    "播放暂停归零",
-    "工程文件往返",
-    "导出 Arduino 预览",
-    "硬件配置联动 21 个舵机标注、左下校准面板和右侧映射表",
+    "Blank startup and external project with portable audio",
+    "English labels, accessible color swatches and segmented action card rails",
+    "Gaze path drawing, offline preview, undo and Arduino export",
+    "Chinese project name, action name and file path preserved on save and reopen",
+    "The Entertainer audio, playback, save, reopen and sibling audio resolution",
+    "Draft recovery, cancellation and undo/redo",
+    "Single-step and four-step editing, action playback and fixed layout",
+    "3D part picking, jaw dragging, fine input and undo",
+    "Timeline following, manual panning, snapping, timing and drag repair",
+    "All 21 command angles, independent dials, pointer, keyboard, wheel, alignment and acknowledged edits",
+    "Motor map row frames, channel swap, jaw flags and x-ray highlights",
+    "Hardware logs, profile import/export, playback position and Arduino preview",
   ];
 }

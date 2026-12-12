@@ -87,6 +87,7 @@ type Props = {
   shortcuts: boolean;
   sync: boolean;
   syncLocked?: boolean;
+  syncLockReason?: string;
   onSync: () => void;
   play: () => void;
   pause: () => void;
@@ -121,6 +122,42 @@ export function rulerWindow(
     ),
   };
 }
+// Follow the existing playback clock. Once the head reaches 76% of the
+// viewport it stays there until the final part of the project comes into view.
+export function followScroll(left: number, head: number, view: number, width: number) {
+  if (!view || width <= view) return 0;
+  const target = head < left ? head - view * .2 : Math.max(left, head - view * .76);
+  return clamp(Math.round(target), 0, width - view);
+}
+
+function RulerTicks({ scroller, view, zoom, end }: {
+  scroller: React.RefObject<HTMLDivElement | null>; view: number; zoom: number; end: number;
+}) {
+  // Only the ruler re-renders when a whole tick enters the viewport.
+  const [left, setLeft] = useState(0);
+  const { first, last, step } = rulerWindow(view, left, zoom, end);
+  useEffect(() => {
+    const el = scroller.current!;
+    const tick = zoom * step;
+    let bucket = -1;
+    function update() {
+      const next = Math.floor(el.scrollLeft / tick);
+      if (next === bucket) return;
+      bucket = next;
+      setLeft(next * tick);
+    }
+    update();
+    el.addEventListener("scroll", update);
+    return () => el.removeEventListener("scroll", update);
+  }, [scroller, zoom, step]);
+  return Array.from({ length: Math.max(0, last - first + 1) }, (_, index) => {
+    const i = first + index;
+    return <span key={i} style={{ left: i * zoom * step }}>
+      {Math.floor((i * step) / 60)}:{String((i * step) % 60).padStart(2, "0")}
+    </span>;
+  });
+}
+
 function multiTimings(clip: Clip, item: Item) {
   if (clip.steps.length <= 1) return null;
   const timings = itemStepTimings(clip, item);
@@ -136,19 +173,19 @@ function StepDividers({ clip, item }: { clip: Clip; item: Item }) {
     const end = timings[i].offsetMs + timings[i].durationMs;
     const gap = right.offsetMs - end;
     return <Fragment key={i}>{gap <= 1e-7
-      ? line("joint", i + 1, right.offsetMs, `拖动调整第${i + 1}段与第${i + 2}段分界`)
+      ? line("joint", i + 1, right.offsetMs, `Resize steps ${i + 1} and ${i + 2}`)
       : <>
           <i className="step-gap" style={{ left: percent(end), width: percent(gap) }} />
-          {line("end", i, end, `拖动调整第${i + 1}段结束时间`)}
-          {line("start", i + 1, right.offsetMs, `拖动调整第${i + 2}段开始时间`)}
+          {line("end", i, end, `Adjust end of Step ${i + 1}`)}
+          {line("start", i + 1, right.offsetMs, `Adjust start of Step ${i + 2}`)}
         </>}</Fragment>;
   });
 }
 
 type ClampedState = { minMs: number; stepIndex: number | null; bottleneck?: string };
 function atLimitMessage({ minMs, stepIndex, bottleneck }: ClampedState) {
-  const label = stepIndex === null ? "已达物理最快耗时" : `第${stepIndex + 1}段已达最快`;
-  return `⚠ ${label} ${minMs}ms` + (bottleneck ? `（${bottleneck}）` : "");
+  const label = stepIndex === null ? "Minimum" : `Step ${stepIndex + 1} minimum`;
+  return `⚠ ${label} ${minMs}ms` + (bottleneck ? ` (${bottleneck})` : "");
 }
 
 export default function Timeline({
@@ -164,6 +201,7 @@ export default function Timeline({
   shortcuts,
   sync,
   syncLocked,
+  syncLockReason,
   onSync,
   play,
   pause,
@@ -195,19 +233,13 @@ export default function Timeline({
   const lane = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const [viewWidth, setViewWidth] = useState(0);
-  const [scrollLeft, setScrollLeft] = useState(0);
+  const pan = useRef<HTMLInputElement>(null);
+  const manual = useRef(false);
+  useLayoutEffect(() => { manual.current = false; }, [playing]);
   const [dropTracks, setDropTracks] = useState<Track[]>([]);
   const labelWidth = 112;
   const clock = useRef<HTMLOutputElement>(null);
   const marker = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!paintMarker) return;
-    paintMarker.current = ms => {
-      if (clock.current) clock.current.textContent = timecode(ms);
-      if (marker.current) marker.current.style.left = labelWidth + ms * zoom / 1000 + "px";
-    };
-    return () => { paintMarker.current = null; };
-  }, [paintMarker, zoom]);
   useLayoutEffect(() => {
     const el = scroll.current!;
     const measure = () =>
@@ -225,18 +257,53 @@ export default function Timeline({
       ),
     [p.items],
   );
-  const {
-    width,
-    total,
-    step: rulerStep,
-    first: firstTick,
-    last: lastTick,
-  } = rulerWindow(
-    viewWidth,
-    scrollLeft,
-    zoom,
-    Math.max(itemsEnd, (wave?.buffer.duration ?? 0) * 1000),
-  );
+  const endMs = Math.max(itemsEnd, (wave?.buffer.duration ?? 0) * 1000);
+  const { width, total } = rulerWindow(viewWidth, 0, zoom, endMs);
+  const range = width - viewWidth;
+  // Keep the one-pixel marker visible at the exact end of an audio-only project.
+  const lastPixel = viewWidth ? width - 1 : Infinity;
+  useLayoutEffect(() => {
+    if (!paintMarker) return;
+    const el = scroll.current!;
+    paintMarker.current = ms => {
+      const x = ms * zoom / 1000;
+      if (playing && marker.current && !manual.current && range > 0) {
+        const left = el.scrollLeft;
+        const next = followScroll(left, x, viewWidth, width);
+        if (next !== left) el.scrollLeft = next;
+      }
+      if (clock.current) clock.current.textContent = timecode(ms);
+      if (marker.current) marker.current.style.left = labelWidth + Math.min(x, lastPixel) + "px";
+    };
+    return () => { paintMarker.current = null; };
+  }, [paintMarker, zoom, playing, viewWidth, width, range, lastPixel]);
+  useLayoutEffect(() => {
+    const el = scroll.current!, slider = pan.current!;
+    function syncPan() {
+      const left = el.scrollLeft;
+      slider.valueAsNumber = left;
+      slider.setAttribute("aria-valuetext",
+        timecode(left * 1000 / zoom) + " to " + timecode((left + viewWidth) * 1000 / zoom));
+    }
+    function wheel(e: WheelEvent) {
+      if (!range || e.ctrlKey || e.metaKey) return;
+      manual.current = true;
+      // Preserve native horizontal trackpad inertia on the scroll container.
+      if (e.currentTarget === el && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? viewWidth : 1;
+      el.scrollLeft += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * unit;
+    }
+    syncPan();
+    el.addEventListener("scroll", syncPan);
+    el.addEventListener("wheel", wheel, { passive: false });
+    slider.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      el.removeEventListener("scroll", syncPan);
+      el.removeEventListener("wheel", wheel);
+      slider.removeEventListener("wheel", wheel);
+    };
+  }, [range, viewWidth, zoom]);
   const shown = ghost ?? p;
   const visible = shown.items.find((i) => i.id === selectedId);
   const selectedKey = visible && instanceKey(visible);
@@ -262,14 +329,7 @@ export default function Timeline({
         add(
           v.itemId,
           true,
-          id +
-            " 达到 " +
-            v.limitDeg[id] +
-            "°（行程 " +
-            s.min +
-            "–" +
-            s.max +
-            "°）",
+          `${id} at ${v.limitDeg[id]}° (${s.min}–${s.max}°)`,
         );
       }
     }
@@ -324,7 +384,7 @@ export default function Timeline({
     else if (needsRepair) {
       const info = shortStep >= 0 ? stepMins[shortStep] : minimum;
       const motor = motorName(info);
-      speedMessage = `⚠ ${shortStep >= 0 ? `第${shortStep + 1}段` : ""}最短 ≥ ${info.minMs}ms` + (motor ? `（${motor}）` : "");
+      speedMessage = `⚠ ${shortStep >= 0 ? `Step ${shortStep + 1}` : "Duration"} ≥ ${info.minMs} ms` + (motor ? ` (${motor})` : "");
     } else {
       let k = timings?.findIndex((s, i) => stepMins[i].travelDeg > 0 && s.durationMs <= stepMins[i].minMs) ?? -1;
       const atFloor = minimum.travelDeg > 0 && visible.durationMs <= minimum.minMs;
@@ -392,15 +452,15 @@ export default function Timeline({
       0,
       total,
     );
-  const collisionMessage = "请检查时间范围，动作的任一轨道都不能与其他动作重叠";
+  const collisionMessage = "Check the time range and avoid overlapping actions on the same track.";
   function applyEdit(next: Project | null, warning?: string) {
     if (next && next !== p) commit(next);
-    if (!next || warning) notify([warning, !next && collisionMessage].filter(Boolean).join("。"));
+    if (!next || warning) notify([warning, !next && collisionMessage].filter(Boolean).join(". "));
   }
   function durationWarning(ms: number, info: MinDurationInfo, label: string) {
     if (ms >= info.minMs) return;
     const motor = motorName(info);
-    return (motor ? `受限于「${motor}」最大转速，` : "") + `${label}最短需 ${info.minMs} ms`;
+    return `${label} needs at least ${info.minMs} ms` + (motor ? ` (${motor})` : "");
   }
   function begin(e: React.PointerEvent<HTMLButtonElement>, item: Item) {
     e.stopPropagation();
@@ -494,36 +554,35 @@ export default function Timeline({
       <header className="transport">
         <b>
           <AudioLines size={16} />
-          编排时间轴
+          Timeline
         </b>
         <i />
         <button
           className="play"
           onClick={playing ? pause : play}
-          aria-label={playing ? "暂停" : "播放"}
+          aria-label={playing ? "Pause" : "Play"}
         >
           {playing ? <Pause size={14} /> : <Play size={14} />}{" "}
-          {playing ? "暂停" : "播放"}
+          {playing ? "Pause" : "Play"}
         </button>
-        <button onClick={zero} title="停止并归零">
-          <Square size={12} />
-          归零
+        <button onClick={zero} title="Stop and rewind" aria-label="Stop">
+          <Square size={12} fill="currentColor" />
         </button>
         <output ref={clock} className="timecode">{timecode(time)}</output>
         <i />
         <button onClick={music}>
           <Music2 size={14} />
-          导入音乐
+          Import Audio
         </button>
-        <label className="sync">
-          <input type="checkbox" checked={sync} disabled={syncLocked} onChange={onSync} />
+        <label className="sync" title={syncLockReason || undefined}>
+          <input type="checkbox" checked={sync} disabled={syncLocked} aria-description={syncLockReason || undefined} onChange={onSync} />
           <Link2 size={13} />
-          同步到实体头
+          Sync to Robot
         </label>
         <label className="zoom">
           <ZoomIn size={14} />
           <input
-            aria-label="时间轴缩放"
+            aria-label="Timeline zoom"
             type="range"
             min={28}
             max={200}
@@ -535,12 +594,15 @@ export default function Timeline({
       <div
         className="timeline-scroll"
         ref={scroll}
-        onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
+        onKeyDown={e => {
+          if (e.target === e.currentTarget && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key))
+            manual.current = true;
+        }}
       >
         <div className="timeline-grid" style={{ minWidth: width + labelWidth }}>
           <div className="lane-label ruler-label">
             <Timer size={13} />
-            时间
+            Time
           </div>
           <div
             ref={lane}
@@ -550,22 +612,11 @@ export default function Timeline({
             onPointerMove={scrubMove}
             onPointerUp={scrubEnd}
           >
-            {Array.from(
-              { length: Math.max(0, lastTick - firstTick + 1) },
-              (_, index) => {
-                const i = firstTick + index;
-                return (
-                  <span key={i} style={{ left: i * zoom * rulerStep }}>
-                    {Math.floor((i * rulerStep) / 60)}:
-                    {String((i * rulerStep) % 60).padStart(2, "0")}
-                  </span>
-                );
-              },
-            )}
+            <RulerTicks scroller={scroll} view={viewWidth} zoom={zoom} end={endMs} />
           </div>
           <div className="lane-label music-label">
             <Music2 size={13} />
-            音乐
+            Audio
           </div>
           <div
             className="wave-lane"
@@ -589,7 +640,7 @@ export default function Timeline({
                 onClick={music}
               >
                 <PlusMusic />{" "}
-                {p.audioPath ? "音乐缺失，重新选择文件" : "添加音乐波形"}
+                {p.audioPath ? "Missing audio. Relink file" : "Add audio"}
               </button>
             )}
           </div>
@@ -655,10 +706,10 @@ export default function Timeline({
                         clip.name,
                         info.modules.map((t) => trackNames[t]).join(" + "),
                         Math.round(i.durationMs) + " ms",
-                        "峰值速度 " + speedText(info.peak),
+                        "Peak " + speedText(info.peak),
                         ...(tooFast
                           ? [
-                              `物理最短需 ${floor.minMs} ms，当前 ${Math.round(i.durationMs)} ms${name ? `（受限于 ${name} ${floor.travelDeg}°）` : ""}`,
+                              `Minimum ${floor.minMs} ms${name ? ` (${name}, ${floor.travelDeg}°)` : ""}`,
                             ]
                           : []),
                         ...info.messages,
@@ -699,7 +750,7 @@ export default function Timeline({
                         else if (d.base === p) {
                           if (d.next) commit(d.next);
                           else if (d.next === null) notify(typeof d.mode === "object"
-                            ? "当前时长不足，请先修正分段或增加总时长" : collisionMessage);
+                            ? "Fix short steps or extend the action." : collisionMessage);
                         }
                         clearDrag();
                       }}
@@ -719,7 +770,7 @@ export default function Timeline({
             </div>
           ))}
           {showPlayhead && (
-            <div ref={marker} className="playhead" style={{ left: labelWidth + (time * zoom) / 1000 }}>
+            <div ref={marker} className="playhead" style={{ left: labelWidth + Math.min(time * zoom / 1000, lastPixel) }}>
               <i />
             </div>
           )}
@@ -728,57 +779,65 @@ export default function Timeline({
           )}
         </div>
       </div>
+      <input className="timeline-pan" ref={pan} type="range" aria-label="Timeline pan"
+        title="Pan timeline. Play again to resume following." min={0} max={range} defaultValue={0}
+        disabled={!range || !viewWidth}
+        style={{ "--thumb": (width ? viewWidth / width * 100 : 100) + "%" } as React.CSSProperties}
+        onPointerDown={() => { manual.current = true; }}
+        onInput={e => {
+          manual.current = true;
+          scroll.current!.scrollLeft = e.currentTarget.valueAsNumber;
+        }} />
       <div className={visible ? "properties" : "properties empty"}>
         {visible && selectedClip && summary && minimum ? <>
-          <b>{selectedClip.name}</b>
+          <b title={selectedClip.name}>{selectedClip.name}</b>
           <TrackBadges modules={summary.modules} />
-          <label>开始 (ms){" "}
-            <TimeInput label="开始 (ms)" value={visible.startMs} min={0}
+          <label className="prop-start">Start (ms){" "}
+            <TimeInput label="Start (ms)" value={visible.startMs} min={0}
               onCommit={ms => applyEdit(moveOrResizeInstance(p, visible.id, { startMs: Math.round(ms) }))} />
           </label>
           {timings ? timings.map((s, k) => {
             const info = stepMins[k];
-            const label = `第${k + 1}段`;
+            const label = `Step ${k + 1}`;
             return <Fragment key={visible.id + k}>
-              {k > 0 && <label className="prop-gap">段间
-                <TimeInput label={label + "前停顿"} min={0}
+              {k > 0 && <label className="prop-gap">Gap
+                <TimeInput label={"Gap before " + label} min={0}
                   value={Math.max(0, s.offsetMs - (timings[k - 1].offsetMs + timings[k - 1].durationMs))}
                   onCommit={ms => applyEdit(editInstanceStepGap(p, visible.id, k, ms))} />
               </label>}
               <label className="prop-step">{label}
-                <TimeInput label={label + "时长"} min={info.minMs} value={s.durationMs} onCommit={ms =>
+                <TimeInput label={label + " duration"} min={info.minMs} value={s.durationMs} onCommit={ms =>
                   applyEdit(editInstanceStepDuration(p, visible.id, k, ms, info.minMs), durationWarning(ms, info, label))} />
               </label>
             </Fragment>;
           }) : (
-            <label className="prop-step">{singleStep ? "第1段" : "时长"}
-              <TimeInput label={singleStep ? "第1段时长" : "时长 (ms)"}
+            <label className="prop-step">{singleStep ? "Step 1" : "Duration"}
+              <TimeInput label={singleStep ? "Step 1 duration" : "Duration (ms)"}
                 value={visible.durationMs} min={minimum.minMs} onCommit={ms => {
                   const durationMs = Math.max(Math.round(ms), minimum.minMs);
                   const next = durationMs === visible.durationMs ? p : moveOrResizeInstance(p, visible.id, { durationMs });
-                  applyEdit(next, durationWarning(ms, minimum, "此动作"));
+                  applyEdit(next, durationWarning(ms, minimum, "This action"));
                 }} />
             </label>
           )}
-          <span className="prop-total">总时长 <output aria-label="总时长 (ms)">{Math.round(visible.durationMs)} ms</output></span>
-          <button onClick={removeSelected}>
-            <Trash2 size={13} />
-            删除
+          <span className="prop-total">Total <output aria-label="Total (ms)">{Math.round(visible.durationMs)} ms</output></span>
+          <button onClick={removeSelected} title="Delete" aria-label="Delete">
+            <Trash2 size={14} />
           </button>
           {speedMessage && <output className="min-duration" role="status">{speedMessage}</output>}
           {!clampedState && needsRepair && (
             <button
-              className="repair-duration"
+              className="repair-duration" title="Extend short steps to the speed limit"
               onClick={() => {
                 const result = checkDurationRepair(p, visible.id, stepMins, minimum.minMs, profile);
                 if (result.reason === "follow") {
-                  notify("单独修正后仍会超速，请同时调整眼球和眼皮时长或错开动作。");
+                  notify("Still too fast. Adjust Eyes and Lids together or stagger the actions.");
                   return;
                 }
                 applyEdit(result.project);
               }}
             >
-              {timings ? "修正为最短" : `修正为最短 (${minimum.minMs}ms)`}
+              Fix Timing
             </button>
           )}
           {summary.messages.size > 0 && (
@@ -786,7 +845,7 @@ export default function Timeline({
               className="action-warning"
               title={[...summary.messages].join("\n")}
             >
-              ⚠ 行程超限 · {[...summary.messages].join(" / ")}
+              ⚠ Travel limit · {[...summary.messages].join(" / ")}
             </span>
           )}
         </> : null}

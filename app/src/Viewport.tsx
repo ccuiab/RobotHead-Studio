@@ -11,6 +11,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { angle, conflicts, endpoint, normalized, type Profile, type Servo } from "../shared/hardware";
+import type { CalibrationReference } from "./hardwareDraft";
 import {
   layoutCallouts,
   servoShaftDeltaRad,
@@ -22,6 +23,7 @@ import {
   jointsFor,
   shaftRotationAtAngle,
 } from "../shared/kinematics";
+import { createServoHighlight } from "./servoHighlight";
 import { servoSpecs } from "../shared/servoSpecs";
 import { Box, RotateCcw, Focus } from "lucide-react";
 import { type Pose, type Sparse, type Group, groupNames, gazeYaw, samePose, trackOf } from "../shared/model";
@@ -90,7 +92,18 @@ function nodesFor(root: T.Object3D) {
 function basePosition(node: T.Object3D): T.Vector3 {
   return (node.userData.base ??= node.position.clone());
 }
-export function applyPose(root: T.Object3D, p: Pose, profile?: Profile, angles?: Record<string, number>) {
+export function applyPose(root: T.Object3D, p: Pose, profile?: Profile, angles?: Record<string, number>, reference?: CalibrationReference) {
+  // The displayed target replaces just its mechanical axis. The device and
+  // the angle labels continue to use the original command values.
+  if (reference) {
+    p = { ...p, [reference.dof]: reference.value };
+    if (profile && angles) {
+      angles = { ...angles };
+      for (const servo of profile.servos) {
+        if (servo.dof === reference.dof) delete angles[endpoint(servo)];
+      }
+    }
+  }
   if (applyRigKinematics(root, p, profile, angles)) return;
   if (profile && angles) {
     p = { ...p };
@@ -347,9 +360,11 @@ interface Props {
   pose: Pose;
   playbackPose?: { current: Pose | null };
   profile: Profile;
+  profileReady: boolean;
   hardwareOpen: boolean;
   selectedServoId: string;
   angles?: Record<string, number>;
+  reference?: CalibrationReference;
   connected: boolean;
   routingDraft: Profile | null;
   shortcutsDisabled: boolean;
@@ -365,18 +380,20 @@ interface Props {
 export default function Viewport(props: Props) {
   const viewport = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
-  const tags = useRef(new Map<string, HTMLButtonElement>());
+  const tags = useRef(new Map<string, HTMLElement>());
   const leaders = useRef(new Map<string, SVGGElement>());
   const resetView = useRef<() => void>(() => {});
-  const [status, setStatus] = useState<"正在载入模型" | "模型加载失败" | null>("正在载入模型");
+  const [status, setStatus] = useState<"Loading model…" | "Model failed to load" | null>("Loading model…");
   const [xray, setXray] = useState(false);
+  const [showMotors, setShowMotors] = useState(false);
   const [fadingIds, setFadingIds] = useState(false);
-  const idsVisible = props.hardwareOpen && status === null;
+  const showAngles = !props.hardwareOpen && showMotors;
+  const idsVisible = (props.hardwareOpen || showMotors) && status === null;
   const overlaysMounted = idsVisible || fadingIds;
-  const active = overlaysMounted ? props.selectedServoId : null;
+  const active = props.hardwareOpen && overlaysMounted ? props.selectedServoId : null;
   const activeGroup = props.hardwareOpen ? null : props.activeGroup;
   const dragGroup = props.shortcutsDisabled ? null : activeGroup;
-  const state = { ...props, idsVisible, xray, active, activeGroup, dragGroup };
+  const state = { ...props, idsVisible, showAngles, xray, active, activeGroup, dragGroup };
   const live = useRef(state);
   useLayoutEffect(() => {
     live.current = state;
@@ -386,7 +403,7 @@ export default function Viewport(props: Props) {
     const shortcut = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const field = e.target instanceof HTMLElement &&
-        (e.target.isContentEditable || e.target.closest("input,select,textarea,[role=textbox]"));
+        (e.target.isContentEditable || e.target.closest("input,select,textarea,[role=textbox],[role=spinbutton]"));
       if (
         live.current.shortcutsDisabled ||
         e.defaultPrevented ||
@@ -418,7 +435,7 @@ export default function Viewport(props: Props) {
     function failed(e: unknown) {
       console.error(e);
       release();
-      setStatus("模型加载失败");
+      setStatus("Model failed to load");
     }
     try {
       const viewportEl = viewport.current!,
@@ -428,6 +445,7 @@ export default function Viewport(props: Props) {
       camera.layers.enable(1);
       const renderer = new T.WebGLRenderer({
         antialias: true,
+        stencil: true,
         alpha: true,
         powerPreference: "high-performance",
       });
@@ -531,6 +549,8 @@ export default function Viewport(props: Props) {
       cleanup.push(() => {
         if (root) disposeTree(root, originals);
       });
+      const highlight = createServoHighlight();
+      cleanup.push(highlight.dispose);
       new GLTFLoader().load(
         "./models/robot_head.glb",
         (gltf) => {
@@ -582,7 +602,7 @@ export default function Viewport(props: Props) {
         undefined,
         (e) => {
           if (!disposed) {
-            setStatus("模型加载失败");
+            setStatus("Model failed to load");
             console.error(e);
           }
         },
@@ -723,8 +743,10 @@ export default function Viewport(props: Props) {
       let lastPose: Pose | undefined,
         lastProfile: Profile | undefined,
         lastAngles: Record<string, number> | undefined,
+        lastReference: CalibrationReference | undefined,
         lastGroup: Group | null | undefined,
         lastDragGroup: Group | null | undefined;
+      let lastHardwareOpen = false;
       let lastActive: string | null | undefined,
         lastIds: boolean | undefined,
         lastRoutingDraft: Profile | null = null,
@@ -734,24 +756,30 @@ export default function Viewport(props: Props) {
       const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
       let inspectorMix = 0, mixFrom = 0, mixStarted = 0;
       const point = new T.Vector3();
-      function projectCallouts() {
+      function projectCallouts(pose: Pose) {
+        const { profile, angles, connected, routingDraft, hardwareOpen, showAngles, profileReady, activeGroup } = live.current;
         const inset = 8,
-          top = height < 400 ? 34 : 48,
+          top = showAngles && activeGroup ? 64 : height < 400 ? 34 : 48,
           bottom = height < 400 ? 42 : 52;
-        const { profile, pose, angles, connected, routingDraft } = live.current;
         const anchors = profile.servos.map((servo) => {
           const id = servo.id;
-          const output = tags.current.get(id)?.lastElementChild;
+          const tag = tags.current.get(id);
           const route = routingDraft?.servos.find(s => s.id === id);
           // Never attribute an old physical channel's acknowledgement to its new assignment.
           const changed = route && (endpoint(route) !== endpoint(servo) || route.reverse !== servo.reverse ||
             routingDraft!.addresses[route.board] !== profile.addresses[servo.board]);
-          const a = connected
-            ? changed ? undefined : angles?.[endpoint(servo)]
-            : angles?.[endpoint(servo)] ?? angle(servo, pose[servo.dof]);
-          const degrees = a === undefined ? "未知" : a + "°";
-          if (output && output.textContent !== degrees)
-            output.textContent = degrees;
+          const a = !hardwareOpen ? (profileReady ? angle(servo, pose[servo.dof]) : undefined)
+            : connected ? (changed ? undefined : angles?.[endpoint(servo)])
+              : angles?.[endpoint(servo)] ?? angle(servo, pose[servo.dof]);
+          if (tag) {
+            if (a === undefined) delete tag.dataset.commandAngle;
+            else if (tag.dataset.commandAngle !== String(a)) tag.dataset.commandAngle = String(a);
+            if (showAngles) {
+              const output = tag.lastElementChild;
+              const reading = a === undefined ? "—" : a + "°";
+              if (output && output.textContent !== reading) output.textContent = reading;
+            }
+          }
           mounts.get(id)!.mount.getWorldPosition(point).project(camera);
           return {
             id,
@@ -764,6 +792,7 @@ export default function Viewport(props: Props) {
           anchors,
           width - inset * 2,
           height - top - bottom,
+          showAngles ? 180 : 146,
         );
         for (const box of boxes) {
           const tag = tags.current.get(box.id),
@@ -827,9 +856,9 @@ export default function Viewport(props: Props) {
           camera.updateMatrixWorld();
           if (root) {
             const pose = state.playbackPose?.current ?? state.pose;
-            const poseChanged = !samePose(pose, lastPose) || state.angles !== lastAngles;
+            const poseChanged = !samePose(pose, lastPose) || state.angles !== lastAngles || state.reference !== lastReference;
             if (poseChanged || state.profile !== lastProfile) {
-              applyPose(root, pose, state.profile, state.angles);
+              applyPose(root, pose, state.profile, state.angles, state.reference);
               dirtyFrames = 2;
             }
             if (state.dragGroup !== lastDragGroup) {
@@ -851,6 +880,11 @@ export default function Viewport(props: Props) {
               };
               if (state.active) mounts.get(state.active)?.body.traverse(tint);
               else if (state.activeGroup) highlightedMeshesForGroup(root, state.activeGroup).forEach(tint);
+            }
+            if (state.active !== lastActive || state.hardwareOpen !== lastHardwareOpen) {
+              highlight.select(state.hardwareOpen && state.active ? mounts.get(state.active)?.body : undefined);
+              lastHardwareOpen = state.hardwareOpen;
+              dirtyFrames = 2;
             }
             const servo = state.profile.servos.find(
               (s) => s.id === state.active,
@@ -876,8 +910,9 @@ export default function Viewport(props: Props) {
             ) {
               dirtyFrames = 2;
               const degrees = state.angles?.[endpoint(servo)];
-              fan.needle.rotation.z = degrees === undefined ? servoShaftDeltaRad(servo, pose[servo.dof])
-                : shaftRotationAtAngle(servo, degrees);
+              const reference = state.reference?.dof === servo.dof ? state.reference.value : undefined;
+              fan.needle.rotation.z = reference !== undefined ? servoShaftDeltaRad(servo, reference)
+                : degrees === undefined ? servoShaftDeltaRad(servo, pose[servo.dof]) : shaftRotationAtAngle(servo, degrees);
               const color = state.overLimitServoIds?.includes(servo.id)
                 ? 0xef6f6c
                 : 0x8dfff4;
@@ -917,9 +952,10 @@ export default function Viewport(props: Props) {
             if (state.routingDraft !== lastRoutingDraft) dirtyFrames = 2;
             lastRoutingDraft = state.routingDraft;
             if ((state.idsVisible || inspectorMix > 0.001) && dirtyFrames > 0)
-              projectCallouts();
+              projectCallouts(pose);
             lastPose = pose;
             lastAngles = state.angles;
+            lastReference = state.reference;
             lastProfile = state.profile;
             lastGroup = state.activeGroup;
             lastActive = state.active;
@@ -950,6 +986,8 @@ export default function Viewport(props: Props) {
   const { onSelectServo } = props;
   // Camera and playback frames write to these DOM nodes without reconciling 21 buttons.
   const callouts = useMemo(() => {
+    const editable = props.hardwareOpen;
+    const Tag = editable ? "button" : "div";
     const invalid = new Set([
       ...conflicts(routes),
       ...(props.overLimitServoIds ?? []),
@@ -957,7 +995,7 @@ export default function Viewport(props: Props) {
     const boardColor = (s: Servo) =>
       invalid.has(s.id) ? "#ef6f6c" : s.board === 0 ? "#55c4d4" : "#e6a961";
     return (
-      <div className="servo-overlay" inert={!idsVisible}>
+      <div className="servo-overlay" data-mode={editable ? "hardware" : "studio"} inert={!idsVisible}>
         <svg aria-hidden="true">
           {routes.servos.map((s) => (
             <g
@@ -976,43 +1014,43 @@ export default function Viewport(props: Props) {
           ))}
         </svg>
         {routes.servos.map((s) => (
-          <button
+          <Tag
             key={s.id}
             className="servo-tag"
             data-servo-id={s.id}
             title={s.id + " · B" + s.board + " · " +
-              (Number.isFinite(routes.addresses[s.board]) ? "0x" + routes.addresses[s.board].toString(16).toUpperCase() : "地址无效") +
-              " · CH" + s.ch + (props.connected ? " · 指令角" : " · 预览角")}
-            aria-pressed={active === s.id}
+              (Number.isFinite(routes.addresses[s.board]) ? "0x" + routes.addresses[s.board].toString(16).toUpperCase() : "Invalid address") +
+              " · CH" + s.ch}
+            aria-pressed={editable ? active === s.id : undefined}
             data-active={active === s.id}
             style={{ "--board-color": boardColor(s) } as CSSProperties}
-            ref={(el) => {
+            ref={(el: HTMLElement | null) => {
               if (el) tags.current.set(s.id, el);
               else tags.current.delete(s.id);
             }}
-            onClick={() => onSelectServo(s.id)}
+            onClick={editable ? () => onSelectServo(s.id) : undefined}
           >
             <i />
             <code>
               B{s.board}·CH{s.ch}
             </code>
             <span>{shortName(s)}</span>
-            <output />
-          </button>
+            {showAngles && <output />}
+          </Tag>
         ))}
       </div>
     );
-  }, [routes, props.overLimitServoIds, props.connected, active, idsVisible, onSelectServo]);
+  }, [routes, props.overLimitServoIds, props.hardwareOpen, active, idsVisible, showAngles, onSelectServo]);
   return (
-    <section className="viewport" ref={viewport}>
+    <section className="viewport" ref={viewport} data-calibration-target={props.reference?.target}>
       <div className="viewport-stage">
         <div className="render-host" ref={host} />
         {overlaysMounted && callouts}
 
         <header className="viewtitle">
           <Box size={17} />
-          <strong>{props.hardwareOpen ? "电机定位" : "模型视口"}</strong>
-          {props.hardwareOpen && <small>{props.connected ? "串口指令角" : "离线预览角"}</small>}
+          <strong>{props.reference ? "Reference" : props.hardwareOpen ? "Motors" : "Model"}</strong>
+          {props.hardwareOpen && <small>{props.connected ? "Connected" : "Offline"}</small>}
         </header>
         {status && <div className="model-state" role="status"><i className="dot" />{status}</div>}
         {activeGroup && (
@@ -1024,10 +1062,14 @@ export default function Viewport(props: Props) {
       </div>
       <div className="view-actions">
         <button onClick={() => resetView.current()}>
-          <RotateCcw size={13} /> 重置视角
+          <RotateCcw size={13} /> Reset View
         </button>
         <button aria-pressed={xray} onClick={() => setXray((v) => !v)}>
-          外壳透视 (X)
+          X-Ray (X)
+        </button>
+        <button className="motor-display" aria-pressed={showMotors} disabled={props.hardwareOpen}
+          title="Show commanded angles for this pose" onClick={() => setShowMotors(value => !value)}>
+          Show Motors
         </button>
       </div>
     </section>

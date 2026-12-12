@@ -28,24 +28,21 @@ const state = {
   angles: {}, pose: rest, wide: false, jawLinked: true, busy: false, wiringChanged: false,
 };
 
-test("the selected motor has individual capture and stepping, and locks an unhomed serial endpoint", () => {
+test("the selected motor has three direct dials, and locks an unhomed serial endpoint", () => {
   const profile = defaults(), servo = profile.servos.find(s => s.id === "gaze_lr")!;
   const render = (port = "") => renderToStaticMarkup(createElement(ServoInspector, {
     servo, applied: servo, appliedAddress: profile.addresses[servo.board],
-    busy: false, wide: true, linked: true, control: jogControl(servo, { ...state, port, wide: true }),
-    onJog() {}, onWide() {}, onLinked() {}, onChange() {},
+    busy: false, linked: true, control: jogControl(servo, { ...state, port, wide: true }),
+    referenceTarget: "home", onReferenceTarget() {}, onStep() {}, onAdopt() {}, onLinked() {}, onPosition() {},
   }));
   const html = render();
   assert.ok(html.includes(servo.id));
-  for (const name of ["最小°", "默认位°", "最大°", "扩程 0°–180°", "当前目标",
-    "离线预览", "−1°", "+1°", "设为最小", "设为默认位", "设为最大", "已应用", "0x40"])
+  for (const name of ["Min", "Home", "Max", "Applied wiring", "0x40", "Increase Min", "Decrease Max"])
     assert.ok(html.includes(name), name);
-  assert.doesNotMatch(html, /应用并保存|打开硬件校准页|shaft-spec|shaft-note|关闭电机配置/);
+  assert.doesNotMatch(html, /Extend|Record|type="range"|Command|shaft-spec|shaft-note/);
   const unhomed = render("PTY");
-  assert.match(unhomed, /单路定位已锁定/);
-  assert.match(unhomed, /<output[^>]+>未知<\/output>/);
-  for (const name of ["−1°", "+1°", "设为最小", "设为默认位", "设为最大"])
-    assert.match(unhomed, new RegExp('<button [^>]*disabled[^>]*>' + name.replace("+", "\\+") + '</button>'), name);
+  assert.match(unhomed, /<output[^>]+>Unknown<[/]output>/);
+  assert.equal(unhomed.match(/data-step="-?1" disabled=""/g)?.length, 6);
 });
 
 test("both surfaces share confirmed endpoint, board, profile and one-degree expansion gates", async () => {
@@ -218,14 +215,14 @@ test("dock saves preserve independent table edits and imported order, and reject
   assert.deepEqual([result.min, result.max], [65, 115]);
   assert.equal(gaze.min, 60);
   gaze.min = 63;
-  assert.throws(() => rebaseCalibrationDraft(profile, table, saved), /冲突/);
+  assert.throws(() => rebaseCalibrationDraft(profile, table, saved), /Conflicting edits/);
   gaze.min = 60;
   gaze.mid = 64;
-  assert.throws(() => rebaseCalibrationDraft(profile, table, saved), /冲突/);
+  assert.throws(() => rebaseCalibrationDraft(profile, table, saved), /Conflicting edits/);
   gaze.mid = 90;
   table.servos.find(s => s.id === "gaze_ud")!.ch = 15;
   const remapped = applyServoIdEdit(profile, id, { ch: 15 }).profile!;
-  assert.throws(() => rebaseCalibrationDraft(profile, table, remapped), /冲突/);
+  assert.throws(() => rebaseCalibrationDraft(profile, table, remapped), /Conflicting edits/);
 });
 
 test("both the edited and displaced jaw servo stay on the linked board", () => {
@@ -306,7 +303,7 @@ test("real GLB face animates with a profile, including legacy assets without sha
   for (const s of defaults().servos.filter(s => s.id.startsWith("cheek_"))) {
     const note = mountFor(scene, s).info?.mountNote;
     assert.equal(note, servoSpecs[s.id].mountNote);
-    assert.match(note!, /嘴角/);
+    assert.match(note!, /cheek/);
   }
   assert.equal(scene.getObjectByName("eye_R")?.rotation.y, Math.PI / 6);
   assert.equal(

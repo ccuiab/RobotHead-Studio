@@ -32,6 +32,8 @@ if (task === "test") {
   args = ["--import", "tsx", "--test", ...tests];
 } else if (build) {
   args = [require.resolve("electron-builder/cli.js"), "--" + task];
+  // Keep the unpacked payload and NSIS intermediates out of the release folder.
+  if (task === "win") args.push("--config.directories.output=" + cache("win-portable"));
 } else {
   bin = require("electron");
   args = [".", ...(task === "smoke" ? ["--studio-smoke"] : [])];
@@ -42,4 +44,10 @@ const result = spawnSync(bin, args, {
   stdio: "inherit",
 });
 if (result.error) console.error(result.error);
+if (task === "win" && result.status === 0) {
+  const release = path.join(root, "app", "release");
+  const name = "RobotHead Studio.exe";
+  fs.mkdirSync(release, { recursive: true });
+  fs.renameSync(path.join(cache("win-portable"), name), path.join(release, name));
+}
 process.exit(result.status ?? 1);

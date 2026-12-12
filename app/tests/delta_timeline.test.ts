@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { angle, defaults } from "../shared/hardware";
-import { legacyDemonstration } from "../shared/demonstration";
+import { legacyDemonstration, projectWithPresets } from "../shared/demonstration";
 import { migrateProject } from "../shared/migration";
 import {
   MAX_CLIP_STEPS,
@@ -173,7 +173,7 @@ test("project validation rejects malformed per-instance timings and allows fract
   for (const invalid of [null, {}, [], [a], [a, b, b], [a, null], Array(2),
     [a, { ...b, offsetMs: -1 }], [a, { ...b, offsetMs: NaN }], [a, { ...b, durationMs: 0 }],
     [a, { ...b, durationMs: Infinity }], [a, { ...b, durationMs: 80.00001 }]])
-    assert.throws(() => validateProject(withTimings(invalid)), /工程格式无效/);
+    assert.throws(() => validateProject(withTimings(invalid)), /Invalid project/);
   for (const valid of [undefined, [a, b], [a, { ...b, durationMs: 80 + 1e-8 }]])
     assert.doesNotThrow(() => validateProject(withTimings(valid)));
   const rounded = validateProject(withTimings([a, { ...b, durationMs: 80 + 1e-8 }]));
@@ -564,8 +564,8 @@ test("speed warnings use the individual servo caps, actual start state and calib
 });
 
 test("exploding and rebundling a legacy blink preserves timing and holds with linear steps", () => {
-  const p = newProject(),
-    blink = p.clips.find((c) => c.name === "双眼眨眼")!;
+  const p = projectWithPresets(),
+    blink = p.clips.find((c) => c.name === "Blink")!;
   const show = insertClip(p, blink, 113);
   show.items[0].durationMs = 330;
   show.items[0].easingOverride = "easeOut";
@@ -593,8 +593,8 @@ test("exploding and rebundling a legacy blink preserves timing and holds with li
 });
 
 test("bundling selected lanes projects sparse channels and preserves each independent stretch", () => {
-  const p = newProject(),
-    laugh = p.clips.find((c) => c.name === "大笑")!;
+  const p = projectWithPresets(),
+    laugh = p.clips.find((c) => c.name === "Laugh")!;
   const show = insertClip(p, laugh, 12);
   show.items[1].startMs = 112;
   show.items[1].durationMs = 600;
@@ -651,6 +651,8 @@ test("v1 sparse keyframes and independent item fades migrate to clean, round-tri
   };
   const next = migrateProject(legacy);
   assert.equal(next.version, 2);
+  assert.equal(next.name, legacy.name);
+  assert.equal(next.clips.find(c => c.id === "c")?.name, legacy.clips[0].name);
   assert.ok(next.clips.every(c => c.steps.every(s => s.easing === "linear")));
   assert.deepEqual(validateProject(JSON.parse(JSON.stringify(next))), next);
   assert.doesNotMatch(JSON.stringify(next), /"keys"|"fadeMs"|"easingOverride"/);
@@ -679,7 +681,7 @@ test("v1 sparse keyframes and independent item fades migrate to clean, round-tri
 });
 
 test("factories, fresh drafts and additional steps all use linear timing", () => {
-  const clips = [...newProject().clips, jawBeat(), preset("", { gaze_lr: .5 }, 500), preset("往返", { gaze_lr: 1 }, 600, true)];
+  const clips = [...projectWithPresets().clips, jawBeat(), preset("", { gaze_lr: .5 }, 500), preset("往返", { gaze_lr: 1 }, 600, true)];
   for (const clip of clips) {
     assert.ok(clip.steps.every(s => s.easing === "linear"), clip.name);
     const legacy = structuredClone(clip);
@@ -689,7 +691,7 @@ test("factories, fresh drafts and additional steps all use linear timing", () =>
 });
 
 test("all factory clips and jawBeat fit at their authored durations after any other built-in clip", () => {
-  const project = newProject();
+  const project = projectWithPresets();
   project.clips.push(jawBeat());
   for (const previous of project.clips) {
     const first = insertClip(project, previous, 0);
@@ -709,8 +711,8 @@ test("all factory clips and jawBeat fit at their authored durations after any ot
 test("demonstration keeps the authored durations, has no limit violations and ends at the natural pose", () => {
   const p = validateProject(legacyDemonstration());
   for (const [name, tracks] of [
-    ["大笑", ["jaw", "lips", "cheeks"]],
-    ["全部归自然位", ["gaze", "lids", "brows", "jaw", "lips", "cheeks", "tongue"]],
+    ["Laugh", ["jaw", "lips", "cheeks"]],
+    ["Go Home", ["gaze", "lids", "brows", "jaw", "lips", "cheeks", "tongue"]],
   ] as const) {
     const clip = p.clips.find(c => c.name === name)!;
     const rows = p.items.filter(i => i.clipId === clip.id);
@@ -731,7 +733,7 @@ test("demonstration keeps the authored durations, has no limit violations and en
     );
   }
   const blink = p.items.find(
-    (i) => p.clips.find((c) => c.id === i.clipId)?.name === "双眼眨眼",
+    (i) => p.clips.find((c) => c.id === i.clipId)?.name === "Blink",
   )!;
   assert.equal(blink.durationMs, 220);
   assert.deepEqual(
@@ -739,7 +741,7 @@ test("demonstration keeps the authored durations, has no limit violations and en
       const item = p.items.find((i) => i.instanceId === id)!;
       return p.clips.find((c) => c.id === item.clipId)!.name;
     }),
-    ["向左看", "双眼眨眼", "向右看", "惊讶抬头", "大笑", "全部归自然位"],
+    ["Look Left", "Blink", "Look Right", "Startled", "Laugh", "Go Home"],
   );
   assert.deepEqual(evaluateTimeline(p, 8000), rest);
 });
@@ -1219,8 +1221,8 @@ test("clip minimum uses rounded calibrated endpoints and the limiting jaw servo"
 });
 
 test("blink and wink travel at 375 degrees/s with an 80 ms close, 60 ms hold and 80 ms open", () => {
-  for (const c of newProject().clips.filter((c) =>
-    ["双眼眨眼", "左眼 Wink"].includes(c.name),
+  for (const c of projectWithPresets().clips.filter((c) =>
+    ["Blink", "Left Wink"].includes(c.name),
   )) {
     const p = arrange([c, 0]);
     assert.equal(c.durationMs, 220);
@@ -1238,7 +1240,7 @@ test("blink and wink travel at 375 degrees/s with an 80 ms close, 60 ms hold and
     assert.equal(evaluateTimeline(p, 180).lid_tl, 0.5);
     assert.equal(
       evaluateTimeline(p, 110).lid_tr,
-      c.name === "左眼 Wink" ? 1 : 0,
+      c.name === "Left Wink" ? 1 : 0,
     );
     assert.equal(
       computeItemMinDuration(p, { ...p.items[0], durationMs: 206 }, profile)

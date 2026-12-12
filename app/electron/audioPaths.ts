@@ -20,9 +20,8 @@ export function absoluteAudioPath(projectPath: string, hint: string) {
 export function savedAudioPath(projectPath: string, audioPath: string | null) {
   if (!audioPath || !path.isAbsolute(audioPath)) return audioPath;
   const relative = path.relative(path.dirname(projectPath), audioPath);
-  // Alongside the JSON, the existing basename fallback already finds the audio.
-  // A nested asset needs a relative path to preserve its subdirectory on moves.
-  if (!relative.includes(path.sep) || relative.startsWith(".." + path.sep) || path.isAbsolute(relative))
+  // Keep adjacent and nested soundtracks portable when the project folder moves.
+  if (!relative || relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative))
     return audioPath;
   return relative.split(path.sep).join("/");
 }

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { audioCandidates, savedAudioPath } from "../electron/audioPaths";
@@ -13,15 +15,36 @@ import {
 } from "../shared/model";
 import { compileStudioTimeline } from "../src/Editor";
 
-test("portable demo reopens with an adjacent Vorbis score of the same duration", () => {
-  const project = demonstration();
-  assert.equal(newProject().audioPath, null);
+test("a new project reopens blank and rests without an action or soundtrack", () => {
+  const project = newProject();
+  assert.deepEqual(project, {
+    version: 2, name: "Untitled", follow: false, audioPath: null, clips: [], items: [],
+  });
+  assert.deepEqual(parseProjectJSON(JSON.stringify(project)), project);
+  const pose = compileStudioTimeline(project, null, defaults());
+  assert.deepEqual(pose(0), rest);
+  assert.deepEqual(pose(5000), rest);
+  assert.notEqual(project.clips, newProject().clips);
+  assert.notEqual(project.items, newProject().items);
+});
+
+test("portable demo reopens with an adjacent Vorbis score of the same duration", t => {
+  const dir = mkdtempSync(join(tmpdir(), "robothead-example-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const folder = join(dir, "外置示例 The Entertainer");
+  execFileSync(process.execPath, ["--import", "tsx", "scripts/export-entertainer.ts", folder]);
+  const path = join(folder, "entertainer.json");
+  const project = parseProjectJSON(readFileSync(path, "utf8"));
+  assert.equal(project.name, "The Entertainer");
+  for (const clip of project.clips) {
+    assert.match(clip.name, /[A-Za-z]/);
+    assert.doesNotMatch(clip.name, /\p{Script=Han}/u);
+  }
   assert.equal(project.audioPath, DEMO_AUDIO);
-  const path = join(process.cwd(), "public", "entertainer.json");
-  const saved = { ...project, audioPath: savedAudioPath(path, project.audioPath) };
-  const opened = parseProjectJSON(JSON.stringify(saved));
-  assert.deepEqual(opened, project);
-  const bytes = readFileSync(audioCandidates(path, opened.audioPath!)[0]);
+  const music = audioCandidates(path, project.audioPath!)[0];
+  assert.equal(music, join(folder, DEMO_AUDIO));
+  assert.equal(savedAudioPath(path, music), DEMO_AUDIO);
+  const bytes = readFileSync(music);
   assert.equal(bytes.toString("ascii", 0, 4), "OggS");
   assert.equal(bytes.toString("ascii", 29, 35), "vorbis");
   const rate = bytes.readUInt32LE(40);
@@ -29,7 +52,7 @@ test("portable demo reopens with an adjacent Vorbis score of the same duration",
   assert.ok(bytes[lastPage + 5] & 4);
   const frames = Number(bytes.readBigUInt64LE(lastPage + 6));
   assert.equal(frames * 1000 / rate, DEMO_DURATION_MS);
-  assert.equal(Math.max(...opened.items.map(i => i.startMs + i.durationMs)), DEMO_DURATION_MS);
+  assert.equal(Math.max(...project.items.map(i => i.startMs + i.durationMs)), DEMO_DURATION_MS);
 });
 
 test("all eight four-step phrases are placed and support normal segment and gap edits", () => {

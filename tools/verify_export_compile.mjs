@@ -27,7 +27,7 @@ const project = demonstration(),
   profile = defaults(),
   date = new Date().toISOString();
 const firmware = await readFile(
-  join(root, "firmware/robot_head_nano/robot_head_nano.ino"),
+  join(root, "app/firmware/robot_head_nano/robot_head_nano.ino"),
   "utf8",
 );
 const repo =
@@ -77,7 +77,7 @@ try {
   const gaze = remapped.servos.find((s) => s.id === "gaze_lr");
   gaze.board = 1;
   gaze.ch = 15;
-  const loop = preset("视线闭环", { gaze_lr: .75, gaze_ud: .5 }, 1000);
+  const loop = preset("Gaze loop", { gaze_lr: .75, gaze_ud: .5 }, 1000);
   loop.steps[0].gazePath = [
     { x: .75, y: .5 }, { x: .5, y: .75 }, { x: .25, y: .5 },
     { x: .5, y: .25 }, { x: .75, y: .5 },

@@ -1,4 +1,42 @@
-import { endpoint, mappingChanged, validAddress, validCalibration, validProfile, validRoute, type Profile } from "../shared/hardware";
+import { calibrationFields, endpoint, mappingChanged, validAddress, validCalibration, validProfile, validRoute, type Profile, type Servo } from "../shared/hardware";
+import { rest } from "../shared/model";
+
+export type CalibrationTarget = typeof calibrationFields[number][0];
+export interface CalibrationReference {
+  dof: Servo["dof"];
+  target: CalibrationTarget;
+  value: number;
+}
+
+export function calibrationReference(servo: Servo, target: CalibrationTarget): CalibrationReference {
+  const value = target === "home" ? rest[servo.dof] : Number((target === "max") !== servo.reverse);
+  return { dof: servo.dof, target, value };
+}
+
+export function motorDraftErrors(draft: Profile, applied: Profile, conflictIds: ReadonlySet<string>) {
+  const errors = new Map<string, string>();
+  function add(id: string, error: string) {
+    const previous = errors.get(id);
+    errors.set(id, previous ? previous + ". " + error : error);
+  }
+  for (const servo of draft.servos) {
+    if (conflictIds.has(servo.id)) add(servo.id, `B${servo.board} CH${servo.ch} in use`);
+    if (!validRoute(servo)) add(servo.id, "Invalid board or CH");
+    if (!validCalibration(servo)) add(servo.id, "Check Min, Home and Max");
+  }
+  const left = draft.servos.find(s => s.id === "JL");
+  const right = draft.servos.find(s => s.id === "JR");
+  if (left && right) {
+    const pair = [left, right];
+    const check = (field: "board" | "reverse", message: string) => {
+      const changed = pair.filter(s => s[field] !== applied.servos.find(a => a.id === s.id)?.[field]);
+      for (const s of changed.length ? changed : pair) add(s.id, message);
+    };
+    if (left.board !== right.board) check("board", "Use one board for both jaw motors");
+    if (left.reverse === right.reverse) check("reverse", "Reverse one jaw motor");
+  }
+  return errors;
+}
 
 // A recorded stop can temporarily cross the previous default. Preview valid
 // rows, but keep the complete applied calibration for each unfinished row.
@@ -25,17 +63,6 @@ export function validateDraft(draft: Profile, profile: Profile, connected: boole
   return { preview, invalid, blocked: false };
 }
 
-export function offlineTargets(profile: Profile, angles: Record<string, number>, expandedId?: string) {
-  let next = angles;
-  for (const servo of profile.servos) {
-    const key = endpoint(servo), degrees = angles[key];
-    if (servo.id === expandedId || degrees === undefined || (degrees >= servo.min && degrees <= servo.max)) continue;
-    if (next === angles) next = { ...angles };
-    delete next[key];
-  }
-  return next;
-}
-
 export function parseAddress(value: string): number {
   const hex = value.trim();
   if (!/^(?:0x)?[a-f\d]{1,2}$/i.test(hex)) return NaN;
@@ -53,9 +80,15 @@ export function swapRoute(before: Profile, draft: Profile, id: string): Profile 
   const target = draft.servos.filter(servo => endpoint(servo) === endpoint(selected));
   if (target.length !== 2 || draft.servos.some(servo => endpoint(servo) === endpoint(previous))) return null;
   const displaced = target.find(servo => servo.id !== selected.id)!;
-  return {
+  const result = {
     ...draft,
     servos: draft.servos.map(servo =>
       servo === displaced ? { ...servo, board: previous.board, ch: previous.ch } : servo),
   };
+  if (selected.dof === "jaw_open" || displaced.dof === "jaw_open") {
+    const left = result.servos.find(s => s.id === "JL");
+    const right = result.servos.find(s => s.id === "JR");
+    if (!left || !right || left.board !== right.board) return null;
+  }
+  return result;
 }

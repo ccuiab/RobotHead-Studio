@@ -99,7 +99,7 @@ export default function ExportDialog({
       const path = await window.studio.exportArduino(name, content);
       if (path) {
         close();
-        notify("已导出至 " + path);
+        notify("Saved to " + path);
       }
     } catch (e) {
       setMessage(String(e));
@@ -111,10 +111,10 @@ export default function ExportDialog({
     if (!allowed || !content) { setMessage(profileWarning); return; }
     try {
       await navigator.clipboard.writeText(content);
-      setMessage("代码已复制");
+      setMessage("Copied");
     } catch {
       setPreview(true);
-      setMessage("请在预览区选择代码并复制。");
+      setMessage("Select and copy the preview.");
     }
   }
   return (
@@ -131,26 +131,26 @@ export default function ExportDialog({
         <span className="drawer-icon">
           <Cpu size={22} />
         </span>
-        <h2 id="export-title">导出 Arduino 程序</h2>
+        <h2 id="export-title">Export Arduino Sketch</h2>
         {onStop && <EmergencyStop onStop={onStop} />}
-        <button aria-label="关闭导出窗口" onClick={close}>
+        <button aria-label="Close" title="Close" onClick={close}>
           <X size={17} />
         </button>
       </header>
       <div className="export-body">
         {!allowed && <p className="export-warning" role="alert">{profileWarning}</p>}
-        <div className="export-modes" role="group" aria-label="程序模式">
+        <div className="export-modes" role="group" aria-label="Sketch type">
           <button aria-pressed={standalone} onClick={() => selectMode(true)}>
-            脱机独立表演程序 (.ino)
+            Standalone
           </button>
           <button aria-pressed={!standalone} onClick={() => selectMode(false)}>
-            实时联机串口固件 (.ino)
+            Live Firmware
           </button>
         </div>
         {standalone ? (
           <div className="export-options">
             <label>
-              采样间隔
+              Sample interval
               <select
                 value={options.sampleMs}
                 onChange={(e) =>
@@ -168,7 +168,7 @@ export default function ExportDialog({
               </select>
             </label>
             <label>
-              启动方式
+              Start
               <select
                 value={options.startMode}
                 onChange={(e) =>
@@ -178,12 +178,12 @@ export default function ExportDialog({
                   )
                 }
               >
-                <option value="auto">上电自动播放</option>
-                <option value="trigger">D2 按钮或串口 GO 触发</option>
+                <option value="auto">Power on</option>
+                <option value="trigger">D2 button or GO</option>
               </select>
             </label>
             <label>
-              上电延时（ms）
+              Delay (ms)
               <input
                 type="number"
                 min="0"
@@ -204,35 +204,35 @@ export default function ExportDialog({
                 checked={options.loop}
                 onChange={(e) => update("loop", e.target.checked)}
               />
-              循环播放
+              Loop
             </label>
           </div>
         ) : (
           <p className="export-note">
-            烧录后在 Studio 选择 Nano 串口并连接，即可实时控制舵机。
+            After upload, close Serial Monitor and connect in Hardware.
           </p>
         )}
-        <section className="export-stats" aria-label="导出统计">
+        <section className="export-stats" aria-label="Sketch details">
           <dl>
             <div>
-              <dt>工程名</dt>
+              <dt>Project</dt>
               <dd>{project.name}</dd>
             </div>
             <div>
-              <dt>驱动板 B0 / B1</dt>
+              <dt>Boards B0 / B1</dt>
               <dd>{profile.addresses.map(hexAddress).join(" / ")}</dd>
             </div>
             {estimate && (
               <>
                 <div>
-                  <dt>演出总时长</dt>
+                  <dt>Total</dt>
                   <dd>{(estimate.totalMs / 1000).toFixed(3)} s</dd>
                 </div>
                 <div>
-                  <dt>有效事件</dt>
+                  <dt>Events</dt>
                   <dd>
-                    {estimate.channelWriteCount} 次写入 ·{" "}
-                    {estimate.eventGroupCount} 组
+                    {estimate.channelWriteCount} writes ·{" "}
+                    {estimate.eventGroupCount} groups
                   </dd>
                 </div>
               </>
@@ -240,7 +240,7 @@ export default function ExportDialog({
           </dl>
           <div className="export-flash">
             <label htmlFor="export-flash">
-              Nano Flash {standalone ? "估算" : "编译参考"}
+              Nano flash {standalone ? "(estimated)" : "(compiled)"}
             </label>
             <strong>{percent.toFixed(1)}%</strong>
             <progress
@@ -251,7 +251,7 @@ export default function ExportDialog({
             />
             <small>{flash.toLocaleString()} / 30,720 B</small>
             <small>
-              静态 SRAM {estimate?.estimatedSramBytes ?? realtimeMemory.sram} / 2,048 B
+              Static SRAM {estimate?.estimatedSramBytes ?? realtimeMemory.sram} / 2,048 B
             </small>
           </div>
         </section>
@@ -261,31 +261,28 @@ export default function ExportDialog({
           </p>
         ))}
         {standalone && !validDelay && (
-          <p className="export-warning">请输入 0 至 4294967295 的整数毫秒。</p>
+          <p className="export-warning">Use a whole-number delay from 0 to 4294967295 ms.</p>
         )}
         <details
           open={preview}
           onToggle={(e) => setPreview(e.currentTarget.open)}
         >
-          <summary>.ino 代码预览</summary>
+          <summary>Preview .ino</summary>
           {preview && (
-            <pre tabIndex={0}>{content || "请调整配置后预览程序。"}</pre>
+            <pre tabIndex={0}>{content || "Check settings to preview."}</pre>
           )}
         </details>
-        <p className="export-note">
-          程序会保存到同名草图目录，可直接在 Arduino IDE 打开。
-          {standalone && "脱机程序仅包含舵机动作。"}
-        </p>
+        {standalone && <p className="export-note">Motion only. Motors go Home on power-up.</p>}
       </div>
       <footer className="export-actions">
         <span role="status">{message}</span>
         <button disabled={!content} onClick={copy}>
           <Copy size={15} />
-          复制代码
+          Copy Code
         </button>
         <button className="accent" disabled={!content || saving} onClick={save}>
           <Download size={15} />
-          导出 Arduino 程序 (.ino)
+          Export .ino
         </button>
       </footer>
     </dialog>

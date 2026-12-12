@@ -35,14 +35,16 @@ def main():
     import tty
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--packaged", action="store_true", help="exercise the packaged arm64 macOS app in a separate test profile")
+    parser.add_argument("--app", type=Path, help="test a bundle in an isolated build directory")
     parser.add_argument("--reduce-motion", action="store_true", help="exercise macOS reduced-motion layout in the packaged app")
     args = parser.parse_args()
-    if args.reduce_motion and not args.packaged:
-        parser.error("--reduce-motion requires --packaged")
+    if (args.reduce_motion or args.app) and not args.packaged:
+        parser.error("--reduce-motion and --app require --packaged")
     cache = ROOT / ".cache" / ("studio-smoke-packaged" if args.packaged else "studio-smoke")
     command = ["node", "scripts/run.cjs", "smoke"]
     if args.packaged:
-        binary = ROOT / "app/release/mac-arm64/RobotHead Studio.app/Contents/MacOS/RobotHead Studio"
+        bundle = args.app.resolve() if args.app else ROOT / "app/release/mac-arm64/RobotHead Studio.app"
+        binary = bundle / "Contents/MacOS/RobotHead Studio"
         if not binary.is_file():
             parser.error("package the app with npm run build:mac first")
         command = [str(binary), "--studio-smoke"]
@@ -61,7 +63,7 @@ def main():
     stopped, online = True, 3
     expected = homed = attempts = pings = 0
     calibrating = False
-    requests, calibration = set(), []
+    requests, calibration, paired = set(), [], []
 
     def reply(message):
         os.write(master, (message + "\n").encode("ascii"))
@@ -70,7 +72,7 @@ def main():
     try:
         while proc.poll() is None:
             if time.monotonic() > deadline:
-                raise TimeoutError("Electron 串口验收超时")
+                raise TimeoutError("Electron serial test timed out")
             if not select.select([master], [], [], .1)[0]:
                 continue
             incoming += os.read(master, 4096)
@@ -105,6 +107,8 @@ def main():
                         calibrating = True
                     else:
                         assert calibrating
+                    if command in {"CAL,0,4,75", "CAL,0,4,73", "CAL,0,5,101"} and command not in calibration:
+                        time.sleep(0.35)  # Keep the first target unconfirmed during the renderer assertion.
                     calibration.append(command)
                     reply("OK:" + line)
                 elif line == "HOME" or line.startswith("HOME,"):
@@ -131,15 +135,19 @@ def main():
                     reply("OK:READY")
                 elif line.startswith(("F,", "J,")):
                     assert not stopped and expected & (1 << int(line[2])), line
-                    if line.startswith("F,"):
+                    if line.startswith("F,1:0=") and line.count("=") == 2:
+                        paired.append(line)
+                    elif line.startswith("F,"):
                         frames.append((time.monotonic(), line))
                     reply(f"OK:{line[0]},B{line[2]}")
                 else:
                     raise AssertionError(line)
         assert proc.returncode == 0
         assert {"PING", "ADDR,40,41", "J,0,0,120", "STOP"} <= set(lines)
-        assert calibration == ["CALBEGIN", "CAL,0,4,75", "CAL,0,4,74", "CAL,0,4,75",
-                               "CALBEGIN", "CAL,0,5,100", "CAL,0,5,101", "CAL,0,5,102"], calibration
+        assert calibration == ["CALBEGIN", "CAL,0,4,75", "CAL,0,4,74", "CAL,0,4,73", "CAL,0,4,74",
+                               "CALBEGIN", "CAL,0,5,100", "CAL,0,5,101", "CAL,0,5,102",
+                               "CAL,0,5,101", "CAL,0,5,100", "CAL,0,5,101"], calibration
+        assert paired == ["F,1:0=89,1=91", "F,1:0=90,1=90"], paired
         assert lines[:2] == ["PING", "ADDR,40,41"] and lines[2].startswith("CALBEGIN,")
         assert not any(line.startswith(("F,", "H,", "J,", "RESUME")) for line in lines[:lines.index("HOME,3")])
         assert lines.count("HOME,3") == 4 and lines.count("RESUME") == 3
@@ -147,9 +155,10 @@ def main():
             "ADDR,40,41", "ADDR,40,42", "ADDR,40,41",
         ]
         assert [line for line in lines if line.startswith("J,")] == [
-            "J,0,0,119", "J,0,0,120", "J,1,0,89", "J,1,0,88", "J,1,15,100", "J,1,15,101",
+            "J,0,0,119", "J,0,0,120", "J,1,0,89", "J,1,0,88", "J,1,15,100", "J,1,15,101", "J,1,15,100",
         ]
-        # Recording and applying a new limit emits no motion, STOP or HOME.
+        # Neither applying, discarding nor leaving Hardware emits a recovery command.
+        assert lines[lines.index("J,1,15,101") + 1] == "J,1,15,100"
         assert lines.index("J,1,15,101") == lines.index("J,1,15,100") + 1
         remap = lines.index("ADDR,40,42")
         restore = lines.index("ADDR,40,41", remap)
@@ -172,7 +181,7 @@ def main():
                 expected[15] = 101
             assert line.startswith(f"H,{board}:")
             assert dict(tuple(map(int, pair.split("="))) for pair in line[4:].split(",")) == expected
-        assert not any(line.startswith("F,") for line in lines[:restore])
+        assert [line for line in lines[:restore] if line.startswith("F,")] == paired
         # The first manual PING after the stream marks entry into offline draw.
         draw = lines.index("PING", restore)
         assert not any(line.startswith(("F,", "J,", "H,")) for line in lines[draw:])
@@ -180,7 +189,7 @@ def main():
         assert lines[failed + 1] == "PING" and stopped, lines[failed:failed + 4]
         reference = json.loads((cache / "fixtures/serial-reference.json").read_text())
         count, median, longest = verify_stream(frames, reference)
-        print(f"虚拟串口通过：每板 {count} 帧，中位间隔 {median*1000:.1f} ms，最大间隔 {longest*1000:.1f} ms")
+        print(f"Virtual serial passed. {count} frames per board, median interval {median*1000:.1f} ms, maximum {longest*1000:.1f} ms")
     finally:
         if proc.poll() is None:
             proc.terminate()

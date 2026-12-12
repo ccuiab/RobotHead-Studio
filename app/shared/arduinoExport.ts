@@ -34,16 +34,16 @@ export function encodeArduinoTimeline(
   soundtrackMs = 0,
 ) {
   profile = validProfile(profile);
-  if (![40, 50, 80, 100].includes(sampleMs)) throw Error("采样间隔无效");
+  if (![40, 50, 80, 100].includes(sampleMs)) throw Error("Invalid sample interval.");
   if (!Number.isFinite(soundtrackMs) || soundtrackMs < 0)
-    throw Error("音轨时长无效");
+    throw Error("Invalid audio duration.");
   const totalMs = Math.ceil(
     project.items.reduce(
       (end, item) => Math.max(end, item.startMs + item.durationMs),
       soundtrackMs,
     ),
   );
-  if (!Number.isSafeInteger(totalMs)) throw Error("演出总时长超出可表示范围");
+  if (!Number.isSafeInteger(totalMs)) throw Error("Show duration is out of range.");
   const channels = profile.servos.map((s) => (s.board << 4) | s.ch);
   const previous = profile.servos.map((s) => angle(s, rest[s.dof]));
   const restPose = previous.flatMap((a, i) => [channels[i], a]);
@@ -149,9 +149,9 @@ export function encodeArduinoTimeline(
   const fitsNano = estimatedFlashBytes <= maxFlashBytes;
   const warnings: string[] = [];
   if (!fitsNano)
-    warnings.push("超出 Nano 可用 Flash，请增大采样间隔或缩短演出时长。");
+    warnings.push("Not enough Nano flash. Increase the sample interval or shorten the show.");
   if (!project.items.length)
-    warnings.push("动作时间轴为空，烧录后舵机将保持自然位。");
+    warnings.push("Empty timeline. Motors will move to Home and hold.");
   const estimate = {
     totalMs,
     eventGroupCount,
@@ -180,31 +180,24 @@ export function estimateArduinoExport(
 export const hexAddress = (n: number) =>
   "0x" + n.toString(16).padStart(2, "0").toUpperCase();
 
-function sketchHeader(
-  project: Project,
-  profile: Profile,
-  exportedAt: string,
-  instructions: string,
-) {
-  // Project names are user-editable. Keep them within a single C++ comment line.
-  const clean = (s: string) =>
-    s
-      .replace(/[\u0000-\u001f\u007f\u2028\u2029\\]/g, " ")
-      .replaceAll("*/", "* /");
+function sketchHeader(profile: Profile, exportedAt: string, instructions: string) {
+  // Keep user names and paths out of generated C++ entirely.
   const mapping = profile.servos.map(
     (s) =>
-      ` * B${s.board} CH${s.ch.toString().padStart(2, "0")}  ${servoName(s)} (${s.id})  ${s.min} / ${angle(s, rest[s.dof])} / ${s.max}°  ${s.reverse ? "反向" : "正向"}`,
+      ` * B${s.board} CH${s.ch.toString().padStart(2, "0")}  ${servoName(s)} (${s.id})  ${s.min} / ${angle(s, rest[s.dof])} / ${s.max}°  ${s.reverse ? "Reverse" : "Forward"}`,
   );
   return [
-    "/* RobotHead Studio · Arduino Nano V3 (ATmega328P)",
-    " * 工程名　" + clean(project.name),
-    " * 导出时间　" + clean(exportedAt),
-    " * 驱动板　B0 / B1 = " + profile.addresses.map(hexAddress).join(" / "),
-    " * 接线　A4 → SDA，A5 → SCL。逻辑 VCC 接 5V，舵机 V+ 接独立 5–6V 大电流电源，Nano、两板及电源必须共 GND。",
-    " * 接入 V+ 前断电核对 A0 地址跳线（出厂 B0 = 0x40，B1 = 0x41）。先取下舵臂，逐路核对默认位，再安装舵臂并检查机械限位。",
-    " * 烧录　在 Arduino IDE 选择 Arduino AVR Boards → Arduino Nano、处理器 ATmega328P 和串口，然后上传。",
+    "/* RobotHead Studio - Arduino Nano V3 (ATmega328P)",
+    ...(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(exportedAt)
+      ? [" * Exported " + exportedAt] : []),
+    " * Boards B0 / B1 = " + profile.addresses.map(hexAddress).join(" / "),
+    " * A4 to SDA, A5 to SCL. Use 5 V for logic VCC and a separate high-current 5-6 V supply for servo V+.",
+    " * Connect the Nano, both boards and the servo supply to a common GND.",
+    " * Power off before checking A0 jumpers (default B0 = 0x40, B1 = 0x41).",
+    " * Remove servo horns, verify each Home angle, then fit the horns and check mechanical limits.",
+    " * Arduino IDE: select Arduino Nano (ATmega328P) and the port, then upload.",
     ...instructions.split("\n").map((line) => " * " + line),
-    " * 通道映射与指令角（最小 / 默认位（自然表情） / 最大）",
+    " * Motor Map - Min / Home / Max (degrees)",
     ...mapping,
     " */\n",
   ].join("\n");
@@ -232,17 +225,17 @@ export function generateStandaloneArduino(
     startDelayMs < 0 ||
     startDelayMs > 0xffffffff
   )
-    throw Error("启动延时须为 0 至 4294967295 的整数毫秒");
+    throw Error("Use a whole-number delay from 0 to 4294967295 ms.");
   const instructions = [
     auto
-      ? `上电回自然位，等待 ${options.startDelayMs} ms 后自动播放。`
-      : "上电回自然位，将 D2 按钮接至 GND，按下或发送 GO 启动。",
-    `采样间隔 ${options.sampleMs} ms，${options.loop ? "循环播放" : "播放一次"}。仅导出舵机动作。`,
-    "串口 115200，命令以换行结束。GO 从头播放，PAUSE 暂停或继续，STOP 急停并保持当前位置，",
-    "HOME 回自然位并解除急停，STATUS 查询状态及两板在线标志。",
+      ? `On power-up, move to Home, wait ${startDelayMs} ms, then play.`
+      : "On power-up, move to Home. Press a button wired from D2 to GND or send GO to play.",
+    `Motion only. Sample interval ${options.sampleMs} ms. ${options.loop && timeline.estimate.totalMs > 0 ? "Loop" : "Play once"}.`,
+    "Serial 115200, one command per line. GO starts from the beginning. PAUSE pauses or resumes.",
+    "STOP holds position. HOME returns to Home and clears STOP. STATUS reports playback and board readiness.",
   ].join("\n");
   return [
-    sketchHeader(project, validProfile(profile), exportedAt, instructions),
+    sketchHeader(validProfile(profile), exportedAt, instructions),
     "#include <Wire.h>",
     "#include <avr/pgmspace.h>",
     "",
@@ -251,16 +244,16 @@ export function generateStandaloneArduino(
     `const uint8_t AUTO_START PROGMEM = ${Number(auto)};`,
     `const uint8_t LOOP_SHOW PROGMEM = ${Number(options.loop && timeline.estimate.totalMs > 0)};`,
     byteTable("REST_POSE", timeline.restPose),
-    "// 首字节为采样间隔。每组先存时长字节数（高 3 位）和通道段数（低 5 位），",
-    "// 接着存 0–2 个间隔字节（小端，0 字节表示默认采样间隔）。",
-    "// 每个通道段存长度减一（高 3 位）、起始通道（低 5 位）和各通道角度。",
+    "// First byte: sample interval. Group header: delay width (high 3 bits), run count (low 5).",
+    "// Delay: 0-2 bytes, little-endian. Zero bytes means one sample interval.",
+    "// Run: length minus one (high 3 bits), first channel (low 5), then one angle per channel.",
     byteTable("EVENTS", timeline.events),
     arduinoPlayer,
   ].join("\n");
 }
 
 export function generateRealtimeArduino(
-  project: Project,
+  _project: Project,
   profile: Profile,
   firmwareSource: string,
   exportedAt: string,
@@ -268,17 +261,21 @@ export function generateRealtimeArduino(
   profile = validProfile(profile);
   const addressDeclaration = /^(\s*uint8_t\s+address\[2\]\s*=\s*)\{[^}]+\}/m;
   if (!addressDeclaration.test(firmwareSource))
-    throw Error("找不到联机固件的默认板卡地址");
+    throw Error("Board addresses missing from live firmware.");
   const firmware = firmwareSource.replace(
     addressDeclaration,
     `$1{${profile.addresses.map(hexAddress).join(", ")}}`,
   );
   return (
     sketchHeader(
-      project,
       profile,
       exportedAt,
-      "联机使用　烧录后关闭串口监视器，在 RobotHead Studio 选择串口并连接。\n串口 115200，Studio 连接后会发送当前接线档案的板卡地址。\n逐路校准　双板在线、整机锁定时，先发送 CALBEGIN,n，再发送 CAL,板号,通道,角度,n。每条请求使用新的序号 n（1–2147483647）。STOP,n 结束会话并保持当前输出，兼容 STOP。",
+      [
+        "Live firmware. Close Serial Monitor, select the Nano port in Studio and connect.",
+        "Studio sends the board addresses at 115200 baud.",
+        "With both boards online and motion locked, send CALBEGIN,n then CAL,board,ch,degrees,n.",
+        "Use a new n (1-2147483647) per request. STOP,n or STOP ends calibration and holds position.",
+      ].join("\n"),
     ) +
     "\n" +
     firmware

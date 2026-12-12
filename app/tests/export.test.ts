@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { demonstration } from "../shared/demonstration";
 import { angle, commandedAngles, defaults, endpoint, frames, type Profile, type Servo } from "../shared/hardware";
 import {
+  blinkClip,
   compileTimeline,
   dofs,
   evaluateTimeline,
@@ -27,7 +28,7 @@ const date = "2026-12-10T12:00:00Z";
 const profile = defaults();
 const firmware = readFileSync(
   new URL(
-    "../../firmware/robot_head_nano/robot_head_nano.ino",
+    "../firmware/robot_head_nano/robot_head_nano.ino",
     import.meta.url,
   ),
   "utf8",
@@ -61,7 +62,7 @@ function readGroups(bytes: number[]) {
 }
 
 function withJaw(start: number, duration: number): Project {
-  const clip = preset("下颌", { jaw_open: 1 }, duration);
+  const clip = preset("Jaw", { jaw_open: 1 }, duration);
   return insertClip({ ...newProject(), clips: [clip] }, clip, start);
 }
 
@@ -69,7 +70,7 @@ function withJaw(start: number, duration: number): Project {
 // The physical jaw pair shares a logical channel but has opposite directions.
 function checkCalibratedSweep(hardware: Profile, expected: (servo: Servo, value: number) => number) {
   const all = (value: number) => Object.fromEntries(dofs.map(d => [d, value]));
-  const clip = preset("全行程", all(0), 1200);
+  const clip = preset("Sweep", all(0), 1200);
   clip.steps = [all(0), all(1), rest].map((values, i) => ({
     ...clip.steps[0], values, offsetMs: 400 * i, durationMs: 400,
   }));
@@ -145,19 +146,19 @@ test("one-degree lid travel exports both ends while ambiguous gaze anchors block
   const hardware = defaults();
   const lid = hardware.servos.find(s => s.dof === "lid_tl")!;
   Object.assign(lid, { min: 81, max: 82, home: 82, reverse: false });
-  const clip = preset("闭眼", { lid_tl: 0 }, 100);
+  const clip = preset("Close lids", { lid_tl: 0 }, 100);
   const show = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
   const { restPose, events } = encodeArduinoTimeline(show, hardware, 50);
   assert.equal(restPose[hardware.servos.indexOf(lid) * 2 + 1], 82);
   assert.equal(readGroups(events).at(-1)!.pairs.get(lid.ch), 81);
   const gaze = hardware.servos.find(s => s.dof === "gaze_ud")!;
   Object.assign(gaze, { min: 81, max: 82, home: 81 });
-  assert.throws(() => generateStandaloneArduino(show, hardware, options, date), /行程/);
-  assert.throws(() => generateRealtimeArduino(show, hardware, firmware, date), /行程/);
+  assert.throws(() => generateStandaloneArduino(show, hardware, options, date), /gaze_ud/);
+  assert.throws(() => generateRealtimeArduino(show, hardware, firmware, date), /gaze_ud/);
 });
 
 function gazeLoop() {
-  const clip = preset("闭环", { gaze_lr: .5, gaze_ud: .5, jaw_open: .25 }, 800);
+  const clip = preset("Loop", { gaze_lr: .5, gaze_ud: .5, jaw_open: .25 }, 800);
   clip.steps[0].gazePath = [
     { x: .5, y: .5 }, { x: .75, y: .5 }, { x: .75, y: .75 },
     { x: .5, y: .75 }, { x: .5, y: .5 },
@@ -205,7 +206,7 @@ test("closed gaze preserves off-grid corners and scaled samples even when both e
 });
 
 test("gaze entry and fractional reversal are sampled before rounding to Nano milliseconds", () => {
-  const clip = preset("折返", { gaze_lr: .75, gaze_ud: .5 }, 400);
+  const clip = preset("Return", { gaze_lr: .75, gaze_ud: .5 }, 400);
   clip.steps[0].gazePath = [{ x: .75, y: .5 }, { x: .75, y: .75 }, { x: .75, y: .5 }];
   const show = insertClip({ ...newProject(), clips: [clip], follow: false }, clip, 7, 241);
   const groups = readGroups(encodeArduinoTimeline(show, profile, 100).events);
@@ -218,7 +219,7 @@ test("gaze entry and fractional reversal are sampled before rounding to Nano mil
 });
 
 test("64-point circles coalesce same-millisecond turns and count oversized shows beyond the retained bytes", () => {
-  const clip = preset("圆", { gaze_lr: .5, gaze_ud: .5 }, 1260);
+  const clip = preset("Circle", { gaze_lr: .5, gaze_ud: .5 }, 1260);
   const center = { x: .5, y: .5 };
   clip.steps[0].gazePath = Array.from({ length: 64 }, (_, i) => {
     if (!i || i === 63) return center;
@@ -244,7 +245,7 @@ test("64-point circles coalesce same-millisecond turns and count oversized shows
   const encoded = encodeArduinoTimeline(show, profile, 100);
   assert.ok(encoded.estimate.progmemBytes > encoded.estimate.maxFlashBytes);
   assert.ok(encoded.events.length <= encoded.estimate.maxFlashBytes);
-  assert.throws(() => generateStandaloneArduino(show, profile, { ...options, sampleMs: 100 }, date, encoded), /超出/);
+  assert.throws(() => generateStandaloneArduino(show, profile, { ...options, sampleMs: 100 }, date, encoded), /Not enough Nano flash/);
 });
 
 test("sampled demonstration decodes to Studio physical poses at every sample and at the off-grid end", () => {
@@ -310,18 +311,18 @@ test("sampled demonstration decodes to Studio physical poses at every sample and
 
 test("every Nano sample interval preserves the off-grid 220 ms blink and wink", () => {
   const p = newProject();
-  for (const name of ["双眼眨眼", "左眼 Wink"]) {
-    const blink = p.clips.find(c => c.name === name)!;
-    const show = insertClip(p, blink, 37);
+  for (const wink of [false, true]) {
+    const blink = blinkClip(wink);
+    const show = insertClip({ ...p, clips: [blink] }, blink, 37);
     for (const interval of [40, 50, 80, 100] as const) {
       const { events, estimate } = encodeArduinoTimeline(show, profile, interval);
       assert.equal(estimate.totalMs, 257);
       const samples = readGroups(events);
       for (const lid of profile.servos.filter(s => s.id.startsWith("lid_"))) {
-        const moves = name === "双眼眨眼" || ["lid_tl", "lid_bl"].includes(lid.id);
+        const moves = !wink || ["lid_tl", "lid_bl"].includes(lid.id);
         const at = (ms: number) => samples.filter(g => g.time <= ms && g.pairs.has(lid.ch))
           .at(-1)?.pairs.get(lid.ch) ?? angle(lid, 1);
-        assert.equal(at(117), angle(lid, moves ? 0 : 1), `${name} / ${interval} ms`);
+        assert.equal(at(117), angle(lid, moves ? 0 : 1), `${blink.name} / ${interval} ms`);
         assert.equal(at(177), at(117));
         assert.equal(at(257), angle(lid, 1));
       }
@@ -334,7 +335,7 @@ test("empty timeline emits calibrated rest and a valid zero-time terminal group"
   const compiled = encodeArduinoTimeline(project, profile, 50);
   assert.deepEqual(compiled.events, [50, 32, 0]);
   assert.equal(compiled.estimate.channelWriteCount, 0);
-  assert.ok(compiled.estimate.warnings.some((w) => w.includes("时间轴为空")));
+  assert.ok(compiled.estimate.warnings.some((w) => w.includes("Empty timeline")));
   assert.match(
     generateStandaloneArduino(
       project,
@@ -376,7 +377,7 @@ test("70 s idle, mirrored jaw at remapped channels, off-grid end and persistent 
 });
 
 test("unchanging final pose preserves silent tail and subdivides long waits", () => {
-  const clip = preset("静默", { jaw_open: rest.jaw_open }, 130001);
+  const clip = preset("Still", { jaw_open: rest.jaw_open }, 130001);
   const project = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
   const { events } = encodeArduinoTimeline(project, profile, 100);
   assert.deepEqual(
@@ -387,7 +388,7 @@ test("unchanging final pose preserves silent tail and subdivides long waits", ()
 
 test("stationary time inside a clip encodes the same as a soundtrack tail", () => {
   const end = 86_400_000;
-  const clip = preset("短动作长停留", { jaw_open: 1 }, end);
+  const clip = preset("Long hold", { jaw_open: 1 }, end);
   clip.steps[0].durationMs = 80;
   const show = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
   const held = encodeArduinoTimeline(show, profile, 40);
@@ -416,7 +417,7 @@ test("long idle estimates stay bounded and reject an unrepresentable total", () 
   assert.equal(encoded.estimate.progmemBytes, 49 + 3 * encoded.estimate.eventGroupCount);
   assert.equal(encoded.estimate.fitsNano, false);
   assert.ok(encoded.events.length <= encoded.estimate.maxFlashBytes);
-  assert.throws(() => encodeArduinoTimeline(newProject(), profile, 50, Number.MAX_VALUE), /总时长/);
+  assert.throws(() => encodeArduinoTimeline(newProject(), profile, 50, Number.MAX_VALUE), /Show duration/);
 });
 
 test("startup options select auto delay or debounced D2 with serial control in either mode", () => {
@@ -452,14 +453,14 @@ test("startup options select auto delay or debounced D2 with serial control in e
         { ...options, startDelayMs: NaN },
         date,
       ),
-    /延时/,
+    /delay/,
   );
 });
 
 test("oversized timeline has an exact byte count and blocks Nano export", () => {
-  const project = newProject();
-  const clip = project.clips.find((c) => c.name === "大笑")!;
-  const reset = project.clips.find((c) => c.name === "全部归自然位")!;
+  const clip = preset("Sweep", Object.fromEntries(dofs.map(d => [d, 1 - rest[d]])), 1200);
+  const reset = preset("Home", { ...rest }, 800);
+  const project = { ...newProject(), clips: [clip, reset] };
   const first = insertClip(insertClip(project, clip, 0), reset, clip.durationMs);
   const firstRun = encodeArduinoTimeline(first, profile, 40);
   let show = first;
@@ -482,7 +483,7 @@ test("oversized timeline has an exact byte count and blocks Nano export", () => 
   const repeatedBytes = firstRun.events.length - 1;
   assert.equal(estimate.progmemBytes, firstRun.estimate.progmemBytes + 159 * repeatedBytes);
   assert.ok(estimate.progmemBytes < 48 + 3 * estimate.eventGroupCount + 2 * estimate.channelWriteCount);
-  assert.match(estimate.warnings.join(" "), /增大采样间隔或缩短/);
+  assert.match(estimate.warnings.join(" "), /Increase the sample interval or shorten/);
   assert.throws(
     () =>
       generateStandaloneArduino(
@@ -491,7 +492,7 @@ test("oversized timeline has an exact byte count and blocks Nano export", () => 
         { ...options, sampleMs: 40 },
         date,
       ),
-    /超出/,
+    /Not enough Nano flash/,
   );
 });
 
@@ -533,7 +534,7 @@ test("a 60.5 ms peak is evaluated before rounding the event timestamp", () => {
 test("every Arduino interval samples the full linear ramp and its off-grid end, including for legacy projects", () => {
   const custom = defaults();
   custom.servos.find(s => s.id === "gaze_lr")!.max = 150;
-  const clip = preset("扫视张嘴", { gaze_lr: 1, jaw_open: 1 }, 320);
+  const clip = preset("Look and open jaw", { gaze_lr: 1, jaw_open: 1 }, 320);
   const p = insertClip({ ...newProject(), clips: [clip] }, clip, 13);
   const legacy = structuredClone(p);
   legacy.clips[0].steps[0].easing = "step";
@@ -557,7 +558,7 @@ test("every Arduino interval samples the full linear ramp and its off-grid end, 
 });
 
 test("an off-grid linear reversal preserves the partial peak of the interrupted motion", () => {
-  const clip = preset("折返", { gaze_lr: 1 }, 300);
+  const clip = preset("Return", { gaze_lr: 1 }, 300);
   clip.steps[0].durationMs = 60;
   clip.steps.push({
     offsetMs: 30, durationMs: 30, mode: "target", easing: "linear", values: { gaze_lr: .5 },
@@ -568,13 +569,20 @@ test("an off-grid linear reversal preserves the partial peak of the interrupted 
 });
 
 test("both exported sketch headers include power isolation, A0 checks and per-servo natural commands", () => {
-  const p = newProject();
-  for (const source of [generateStandaloneArduino(p, profile, options, date),
-    generateRealtimeArduino(p, profile, firmware, date)]) {
+  const p = withJaw(0, 500);
+  p.name = "中文工程 */\n#error injected";
+  p.clips[0].name = "自定义动作";
+  p.audioPath = "原文件/音乐.ogg";
+  const original = structuredClone(p);
+  const unsafeDate = "*/\n#error injected";
+  for (const source of [generateStandaloneArduino(p, profile, options, unsafeDate),
+    generateRealtimeArduino(p, profile, firmware, unsafeDate)]) {
+    assert.deepEqual(p, original);
+    assert.doesNotMatch(source, /\p{Script=Han}|#error injected|Center at 50%/u);
     const header = source.slice(0, source.indexOf("*/"));
-    for (const pattern of [/逻辑 VCC 接 5V/, /V\+ 接独立 5–6V 大电流/, /共 GND/, /断电核对 A0/,
-      /B0 = 0x40，B1 = 0x41/, /先取下舵臂.*默认位.*再安装舵臂.*限位/]) assert.match(header, pattern);
-    assert.doesNotMatch(source, /50% 中位|Center at 50%/);
+    for (const pattern of [/5 V for logic VCC/, /separate high-current 5-6 V supply for servo V\+/, /common GND/,
+      /Power off before checking A0/, /B0 = 0x40, B1 = 0x41/, /Remove servo horns.*Home angle.*fit the horns.*limits/,
+      /Motor Map - Min \/ Home \/ Max/]) assert.match(header, pattern);
     for (const s of profile.servos) {
       const home = angle(s, rest[s.dof]);
       assert.ok(header.includes(`(${s.id})  ${s.min} / ${home} / ${s.max}°`));
