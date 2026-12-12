@@ -1,0 +1,38 @@
+.gaze-actions {
+  display: flex;
+  gap: 5px;
+}
+.gaze-actions button[aria-pressed] {
+  min-width: 51px;
+}
+.gaze-actions button[aria-pressed="true"],
+.joystick[data-drawing="true"] {
+  border-color: var(--accent);
+  background-color: #1c3238;
+  color: var(--accent);
+}
+.gaze-trace {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gaze-trace circle {
+  fill: #1c232a;
+}
+.gaze-trace path {
+  stroke: #f6e4bd;
+  stroke-width: 2;
+}
+.gaze-trace + i {
+  width: 6px;
+  height: 6px;
+  box-shadow: 0 0 0 1px #1c232a;
+}

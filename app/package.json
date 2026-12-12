@@ -1,0 +1,116 @@
+{
+  "name": "robothead-studio",
+  "version": "1.2.1",
+  "description": "Motion and audio editor for RobotHead",
+  "author": "CUI Chuhan",
+  "license": "MIT",
+  "private": true,
+  "main": "dist-electron/electron/main.js",
+  "scripts": {
+    "start": "cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs start",
+    "dev": "npm run build && npm start",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.electron.json --noEmit",
+    "build:interference": "node --import tsx scripts/build-interference.ts",
+    "build": "tsc -p tsconfig.electron.json && vite build",
+    "test": "node scripts/run.cjs test",
+    "smoke": "cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs smoke",
+    "build:mac": "npm run build && node scripts/pack-model.cjs && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs mac",
+    "build:win": "npm run build && node scripts/pack-model.cjs && cross-env ELECTRON_CACHE=../.cache/electron ELECTRON_BUILDER_CACHE=../.cache/electron-builder node scripts/run.cjs win"
+  },
+  "dependencies": {
+    "serialport": "^13.0.0"
+  },
+  "devDependencies": {
+    "electron": "^39.0.0",
+    "electron-builder": "^26.0.0",
+    "cross-env": "^7.0.3",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.0",
+    "@types/node": "^22.0.0",
+    "@types/three": "~0.180.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "tsx": "^4.20.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "~0.180.0",
+    "lucide-react": "^0.468.0"
+  },
+  "build": {
+    "appId": "studio.robothead.desktop",
+    "productName": "RobotHead Studio",
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.graphics-design",
+      "identity": "-",
+      "icon": "build/icon.png",
+      "electronLanguages": [
+        "en",
+        "zh"
+      ],
+      "files": [
+        "package.json",
+        "!node_modules/@serialport/bindings-cpp/prebuilds/{android,linux,win32}-*/**/*"
+      ]
+    },
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "electronLanguages": [
+        "en-US",
+        "zh-CN",
+        "zh-TW"
+      ],
+      "files": [
+        "package.json",
+        "!node_modules/@serialport/bindings-cpp/prebuilds/{android,darwin,linux}-*/**/*",
+        "!node_modules/@serialport/bindings-cpp/prebuilds/win32-{arm64,ia32}/**/*"
+      ]
+    },
+    "npmRebuild": false,
+    "electronDownload": {
+      "cache": "../.cache/electron"
+    },
+    "extraResources": [
+      {
+        "from": "../LICENSE",
+        "to": "licenses/RobotHead-Studio.txt"
+      },
+      {
+        "from": "build/RobotHead-Model.txt",
+        "to": "licenses/RobotHead-Model.txt"
+      },
+      {
+        "from": "node_modules",
+        "to": "licenses",
+        "filter": [
+          "{lucide-react,react,react-dom,scheduler,three,serialport,debug,ms,node-addon-api,node-gyp-build}/[Ll][Ii][Cc][Ee][Nn][Ss][Ee]*",
+          "@serialport/**/LICENSE*"
+        ]
+      }
+    ],
+    "portable": {
+      "artifactName": "${productName}.${ext}",
+      "unpackDirName": true
+    }
+  }
+}

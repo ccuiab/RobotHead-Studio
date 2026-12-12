@@ -1,0 +1,2284 @@
+{
+  "version": 2,
+  "lidHome": 0.5,
+  "name": "The Entertainer",
+  "follow": false,
+  "audioPath": "robothead-entertainer.ogg",
+  "items": [
+    {
+      "id": "092c2619-3317-4cba-a0d5-440f412ed215",
+      "instanceId": "eadadc69-23f7-4a7b-b433-9ce6f2285da1",
+      "clipId": "252c5d2e-af78-4150-a54d-d526d8dd4d04",
+      "track": "gaze",
+      "startMs": 0,
+      "durationMs": 4050
+    },
+    {
+      "id": "cc6acb6e-52e9-442e-a62a-4a064ba9d15b",
+      "instanceId": "720f57a7-25a5-4dde-9c4c-2bf4252fc16c",
+      "clipId": "d64757aa-8320-4089-b2b0-048a387fb55d",
+      "track": "brows",
+      "startMs": 300,
+      "durationMs": 2250
+    },
+    {
+      "id": "98083b3b-a685-4397-867b-2da33746ce12",
+      "instanceId": "2ef33f7e-adde-4292-a597-a4cad9bce66f",
+      "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "track": "lids",
+      "startMs": 2320,
+      "durationMs": 220
+    },
+    {
+      "id": "0e2c504d-78b8-4555-bad9-ee21cd8306b3",
+      "instanceId": "ed98bcbb-42fd-4a97-acea-7f75cfef1449",
+      "clipId": "acda7e96-1e46-41a6-8da2-08e4ec12e13b",
+      "track": "brows",
+      "startMs": 3000,
+      "durationMs": 500
+    },
+    {
+      "id": "efd9ba5d-a50f-48af-a071-f3c8d6f34b0a",
+      "instanceId": "1017b7c0-8003-4057-8895-8bb2fab1819b",
+      "clipId": "c66df0c7-32d5-48a5-a894-fdf493e69e57",
+      "track": "gaze",
+      "startMs": 4050,
+      "durationMs": 750
+    },
+    {
+      "id": "5d9b5c33-02b2-49ff-b2c0-68a9b3ed683f",
+      "instanceId": "1017b7c0-8003-4057-8895-8bb2fab1819b",
+      "clipId": "c66df0c7-32d5-48a5-a894-fdf493e69e57",
+      "track": "brows",
+      "startMs": 4050,
+      "durationMs": 750
+    },
+    {
+      "id": "b4cadfaf-b4ed-4174-a878-2eef876b8e24",
+      "instanceId": "0f9630c5-fbff-428f-bda1-772ab6a6d887",
+      "clipId": "3cb4b7c6-8974-4dd8-a251-4a9da4c0e7c9",
+      "track": "lips",
+      "startMs": 4350,
+      "durationMs": 4200
+    },
+    {
+      "id": "3fe072da-3d40-4016-8b3e-ead40fcb558a",
+      "instanceId": "0f9630c5-fbff-428f-bda1-772ab6a6d887",
+      "clipId": "3cb4b7c6-8974-4dd8-a251-4a9da4c0e7c9",
+      "track": "cheeks",
+      "startMs": 4350,
+      "durationMs": 4200
+    },
+    {
+      "id": "8503f62b-5519-4795-bdb4-895d5f43f648",
+      "instanceId": "8b54dc21-fd5d-4623-a067-2150ad0ecc31",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 4650,
+      "durationMs": 1100
+    },
+    {
+      "id": "75ecec3d-f53a-4a0c-839f-bd6f5c6c1825",
+      "instanceId": "a4ec8d78-1204-4008-8bf0-d6a6a5135737",
+      "clipId": "5395121c-d6fa-4ef5-ba3a-8f52502e333e",
+      "track": "gaze",
+      "startMs": 4950,
+      "durationMs": 2250
+    },
+    {
+      "id": "3b238bab-ba32-495d-a8e3-560bd9f95fb0",
+      "instanceId": "eed0890d-e316-4e78-8a49-ba39bf6cc490",
+      "clipId": "d64757aa-8320-4089-b2b0-048a387fb55d",
+      "track": "brows",
+      "startMs": 5700,
+      "durationMs": 2250
+    },
+    {
+      "id": "da7dffcd-6da4-43f7-bd07-9c9ac344923c",
+      "instanceId": "73d97a2a-1218-4aac-8003-a6d2cb4c89e7",
+      "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "track": "lids",
+      "startMs": 5920,
+      "durationMs": 220
+    },
+    {
+      "id": "f572666b-eaf9-4860-a56a-f5fc224ab05b",
+      "instanceId": "0de1887d-85a0-45e5-88e1-8070c8400f87",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 7050,
+      "durationMs": 1100
+    },
+    {
+      "id": "8948853b-9bda-454b-9464-be43590fcf34",
+      "instanceId": "958cf098-41ac-4505-8e34-416b5eafa0ba",
+      "clipId": "3b59b592-21b5-437c-a110-95682b4e747a",
+      "track": "gaze",
+      "startMs": 7650,
+      "durationMs": 500
+    },
+    {
+      "id": "67ee6fe7-8806-42b9-a815-208fa54a20f4",
+      "instanceId": "025eff3e-7d05-4dad-8ab4-719a5a8ce316",
+      "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
+      "track": "lids",
+      "startMs": 8320,
+      "durationMs": 220
+    },
+    {
+      "id": "fc615b00-7a15-4e7c-9e3d-5ce17332a892",
+      "instanceId": "5a2bd902-cfe7-4761-9332-2e810ebdf2fa",
+      "clipId": "4f455dba-9011-49bd-bf51-bd90d5154fb1",
+      "track": "brows",
+      "startMs": 8850,
+      "durationMs": 2400
+    },
+    {
+      "id": "3d452f16-5e92-4f1a-b615-e1291dd1839f",
+      "instanceId": "cc7ece3e-0a69-4cca-9490-20323ee3328f",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 9450,
+      "durationMs": 1100
+    },
+    {
+      "id": "dca4eb58-4c4f-4eac-870d-c0b7d10ef253",
+      "instanceId": "6077fd5a-20ee-4dcc-ada5-3b9cc4d9f0ee",
+      "clipId": "dd28a79a-3379-48e0-861c-bfac5f3b319b",
+      "track": "gaze",
+      "startMs": 9600,
+      "durationMs": 500
+    },
+    {
+      "id": "92aa5e23-39cd-4b24-ae03-82c680b0894f",
+      "instanceId": "794327fb-fdba-448c-8726-c6b3e6e1fdc5",
+      "clipId": "532d791d-ee3c-4191-8219-d91b9373d22c",
+      "track": "lips",
+      "startMs": 10150,
+      "durationMs": 650
+    },
+    {
+      "id": "8d4d4d85-6761-4c43-aaa3-04ff5fec194f",
+      "instanceId": "794327fb-fdba-448c-8726-c6b3e6e1fdc5",
+      "clipId": "532d791d-ee3c-4191-8219-d91b9373d22c",
+      "track": "cheeks",
+      "startMs": 10150,
+      "durationMs": 650
+    },
+    {
+      "id": "773791e7-977d-4ae3-9308-a319c05d9b6f",
+      "instanceId": "317c2965-627f-430b-a07f-57a10287d95a",
+      "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "track": "lids",
+      "startMs": 10720,
+      "durationMs": 220
+    },
+    {
+      "id": "888df387-3d0b-4c13-b077-aa0635c110cb",
+      "instanceId": "9eeaba33-e2d7-4fdd-a614-18e105bfd9ca",
+      "clipId": "5395121c-d6fa-4ef5-ba3a-8f52502e333e",
+      "track": "gaze",
+      "startMs": 11550,
+      "durationMs": 2250
+    },
+    {
+      "id": "6e61ec23-f8cb-4b8d-8222-6065b99eaaef",
+      "instanceId": "e462b752-6c37-4574-8cf2-11f6da31fd90",
+      "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
+      "track": "jaw",
+      "startMs": 11760,
+      "durationMs": 1200
+    },
+    {
+      "id": "ca3c1046-e535-4a42-b07e-96bea72dbe7d",
+      "instanceId": "08d8dcea-e5b8-4d9a-9358-624e19dd968e",
+      "clipId": "d64757aa-8320-4089-b2b0-048a387fb55d",
+      "track": "brows",
+      "startMs": 12450,
+      "durationMs": 2250
+    },
+    {
+      "id": "d48294cb-4231-43da-89e8-54770f2ee13c",
+      "instanceId": "d5ad53ce-ecf0-4550-8603-320f5a824602",
+      "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "track": "lids",
+      "startMs": 13720,
+      "durationMs": 220
+    },
+    {
+      "id": "8275852b-2b85-4221-a854-ee49b035d74a",
+      "instanceId": "bee4b8f5-fe54-467f-8d13-046a9714dc74",
+      "clipId": "252c5d2e-af78-4150-a54d-d526d8dd4d04",
+      "track": "gaze",
+      "startMs": 14100,
+      "durationMs": 4050
+    },
+    {
+      "id": "85d8f37d-cfad-4b90-bda6-950b12e1a8b8",
+      "instanceId": "1293cc5f-a8e8-437c-a67d-4f13e5021a33",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 14250,
+      "durationMs": 1100
+    },
+    {
+      "id": "df5c5118-70ea-4e70-97ba-cf2f5c07cea3",
+      "instanceId": "1bdf2895-b1b8-4071-96b9-7b1f2a70153a",
+      "clipId": "3cb4b7c6-8974-4dd8-a251-4a9da4c0e7c9",
+      "track": "lips",
+      "startMs": 14650,
+      "durationMs": 4200
+    },
+    {
+      "id": "eae37c5a-122b-4bfc-aaf4-41404964e903",
+      "instanceId": "1bdf2895-b1b8-4071-96b9-7b1f2a70153a",
+      "clipId": "3cb4b7c6-8974-4dd8-a251-4a9da4c0e7c9",
+      "track": "cheeks",
+      "startMs": 14650,
+      "durationMs": 4200
+    },
+    {
+      "id": "fd841b0a-10a3-4a91-b1e8-995aad057ced",
+      "instanceId": "3145875a-d3fc-448e-a88d-5ac4e5d4bd98",
+      "clipId": "4f455dba-9011-49bd-bf51-bd90d5154fb1",
+      "track": "brows",
+      "startMs": 15300,
+      "durationMs": 2400
+    },
+    {
+      "id": "cdefd676-d164-4b91-b6fc-f1f276095b03",
+      "instanceId": "7fe7e586-8f3a-49ec-9f5f-77d205808727",
+      "clipId": "015190de-3041-4060-ac4c-9089adbc90e0",
+      "track": "lids",
+      "startMs": 15600,
+      "durationMs": 1800
+    },
+    {
+      "id": "8bf30144-2058-4542-bc79-f8e806ba122e",
+      "instanceId": "439211e8-259e-4dcb-83a1-5b5f2bb76a6b",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 16650,
+      "durationMs": 1100
+    },
+    {
+      "id": "0c5c9307-a30e-4b67-9661-f519b596c8f1",
+      "instanceId": "1f24d936-d610-4d90-a6b6-6938fec4bc20",
+      "clipId": "d64757aa-8320-4089-b2b0-048a387fb55d",
+      "track": "brows",
+      "startMs": 18000,
+      "durationMs": 2250
+    },
+    {
+      "id": "0cb5fba4-fb14-470c-89d4-1f618f35b1bf",
+      "instanceId": "a9d3c5b4-5466-475d-9b57-2a73cf94486d",
+      "clipId": "5395121c-d6fa-4ef5-ba3a-8f52502e333e",
+      "track": "gaze",
+      "startMs": 18450,
+      "durationMs": 2250
+    },
+    {
+      "id": "4a7b311f-7f34-4d6e-bccf-3ebe07c37c72",
+      "instanceId": "7b6e9c40-85c1-4288-a68b-0be3d30e0486",
+      "clipId": "a956ab5f-1e02-4d16-9aad-7dde8b5418ae",
+      "track": "jaw",
+      "startMs": 18900,
+      "durationMs": 1200
+    },
+    {
+      "id": "aab33fd1-1afd-4824-bfd2-31a714b13563",
+      "instanceId": "7b6e9c40-85c1-4288-a68b-0be3d30e0486",
+      "clipId": "a956ab5f-1e02-4d16-9aad-7dde8b5418ae",
+      "track": "lips",
+      "startMs": 18900,
+      "durationMs": 1200
+    },
+    {
+      "id": "0f2515a3-1fcb-4d30-b2e6-2715ed74054b",
+      "instanceId": "7b6e9c40-85c1-4288-a68b-0be3d30e0486",
+      "clipId": "a956ab5f-1e02-4d16-9aad-7dde8b5418ae",
+      "track": "cheeks",
+      "startMs": 18900,
+      "durationMs": 1200
+    },
+    {
+      "id": "7d595fd3-f8a7-450b-8f19-ea36e5def34c",
+      "instanceId": "32eaeb1c-c534-4a51-ac2e-92fd37d158c7",
+      "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
+      "track": "lids",
+      "startMs": 19120,
+      "durationMs": 220
+    },
+    {
+      "id": "7a285d18-98db-42d6-8f49-18f75830bb28",
+      "instanceId": "875e55ea-da98-4a69-ace8-9eb3643d8d54",
+      "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
+      "track": "jaw",
+      "startMs": 20160,
+      "durationMs": 1200
+    },
+    {
+      "id": "c202324f-77f0-4a4c-86fa-01f446602153",
+      "instanceId": "43334db2-2c40-4ff4-ae79-541821af6d49",
+      "clipId": "015190de-3041-4060-ac4c-9089adbc90e0",
+      "track": "lids",
+      "startMs": 20700,
+      "durationMs": 1800
+    },
+    {
+      "id": "e14a9c9d-d9ce-4bc6-ad3f-2b3b96c13408",
+      "instanceId": "077980c8-d853-40ca-a2c3-695779880e27",
+      "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
+      "track": "jaw",
+      "startMs": 21510,
+      "durationMs": 1200
+    },
+    {
+      "id": "a55adf0b-62db-4eae-a3a2-de4f325a806f",
+      "instanceId": "3d77ad6e-f71c-43e2-aa15-3c2eb018b3ed",
+      "clipId": "4f455dba-9011-49bd-bf51-bd90d5154fb1",
+      "track": "brows",
+      "startMs": 21900,
+      "durationMs": 2400
+    },
+    {
+      "id": "8728c2c8-caf4-4999-85f0-3d31d2a22c06",
+      "instanceId": "ab5c3572-d329-4359-8e01-6bf7b9ac1f27",
+      "clipId": "3b59b592-21b5-437c-a110-95682b4e747a",
+      "track": "gaze",
+      "startMs": 22650,
+      "durationMs": 500
+    },
+    {
+      "id": "d39aae6d-89ed-4a4f-ba5d-62aa01f0624d",
+      "instanceId": "6fcd38da-109b-4dba-a236-320594dc10a0",
+      "clipId": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "track": "jaw",
+      "startMs": 23100,
+      "durationMs": 600
+    },
+    {
+      "id": "b976e5bd-17ed-4b97-be92-655a785baf42",
+      "instanceId": "6fcd38da-109b-4dba-a236-320594dc10a0",
+      "clipId": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "track": "lips",
+      "startMs": 23100,
+      "durationMs": 600
+    },
+    {
+      "id": "063367c9-ee75-4644-bf12-be3684440555",
+      "instanceId": "6fcd38da-109b-4dba-a236-320594dc10a0",
+      "clipId": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "track": "cheeks",
+      "startMs": 23100,
+      "durationMs": 600
+    },
+    {
+      "id": "0df5caae-162c-4d30-989b-41ef77879742",
+      "instanceId": "f3bd4869-b8d1-4ca7-9b6f-de2cc03db589",
+      "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "track": "lids",
+      "startMs": 23320,
+      "durationMs": 220
+    },
+    {
+      "id": "e63deb39-810a-4a68-9952-73b1045e5def",
+      "instanceId": "4e8ad32e-4623-40f4-9f77-0045301c2ee2",
+      "clipId": "fd196671-0413-405a-97e2-84c6397ef992",
+      "track": "gaze",
+      "startMs": 23670,
+      "durationMs": 2430
+    },
+    {
+      "id": "8943c2ee-a0fb-493e-acf5-51dfbe31c811",
+      "instanceId": "c0242753-c28a-4657-acea-916de72e932e",
+      "clipId": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
+      "track": "jaw",
+      "startMs": 23700,
+      "durationMs": 2220
+    },
+    {
+      "id": "376b1b29-4d48-412f-bfc4-7483f0757474",
+      "instanceId": "0e3ee8a8-0bc8-4cb7-a927-9a49a22adf75",
+      "clipId": "69f31357-b5d8-4bb9-9961-b1dab59690ad",
+      "track": "lips",
+      "startMs": 24150,
+      "durationMs": 3600
+    },
+    {
+      "id": "04cebba4-b082-4c90-976a-5eb015041033",
+      "instanceId": "0e3ee8a8-0bc8-4cb7-a927-9a49a22adf75",
+      "clipId": "69f31357-b5d8-4bb9-9961-b1dab59690ad",
+      "track": "cheeks",
+      "startMs": 24150,
+      "durationMs": 3600
+    },
+    {
+      "id": "b54ad0a6-b658-416e-8e52-f8c3d4103966",
+      "instanceId": "1675e693-2bee-472d-8281-2541fda7d07d",
+      "clipId": "82aa5f1c-d552-46e2-81bc-5ad2859f9f58",
+      "track": "brows",
+      "startMs": 24300,
+      "durationMs": 2400
+    },
+    {
+      "id": "687744e0-0ae9-446b-8e33-80f6560fe5ca",
+      "instanceId": "dc5e2f83-e12d-4016-abad-2d4ed08ad323",
+      "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "track": "lids",
+      "startMs": 25320,
+      "durationMs": 220
+    },
+    {
+      "id": "104fd512-2aa7-43a9-83d4-192ea0b3c473",
+      "instanceId": "799dd91b-92a3-4e5c-9f0a-cc3a2664943b",
+      "clipId": "c4d21c41-38b0-457f-bd80-a4de9e1ca8f9",
+      "track": "gaze",
+      "startMs": 26190,
+      "durationMs": 1830
+    },
+    {
+      "id": "c66be184-e639-4f87-b44f-a89fa95196e8",
+      "instanceId": "efe78067-e7e7-45c5-b203-413988124ab9",
+      "clipId": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
+      "track": "jaw",
+      "startMs": 26250,
+      "durationMs": 2220
+    },
+    {
+      "id": "bf494d99-aea8-476d-9c9b-f96603d16b54",
+      "instanceId": "c0aee5e5-f967-4f58-8999-a6c2af56ac97",
+      "clipId": "f4d5dfbf-8e93-4b02-bdde-7c12dabef8eb",
+      "track": "lids",
+      "startMs": 26550,
+      "durationMs": 1680
+    },
+    {
+      "id": "0ed506af-d072-420a-b69a-32ad864e9776",
+      "instanceId": "0b94a9af-cd8b-4035-8c21-a85b9267af28",
+      "clipId": "4f455dba-9011-49bd-bf51-bd90d5154fb1",
+      "track": "brows",
+      "startMs": 27300,
+      "durationMs": 2400
+    },
+    {
+      "id": "352f0d29-c23d-4af0-aad7-f9fddb2ae7f2",
+      "instanceId": "59b696f5-6a05-43ba-90eb-90935a3f2f2b",
+      "clipId": "3b59b592-21b5-437c-a110-95682b4e747a",
+      "track": "gaze",
+      "startMs": 28350,
+      "durationMs": 500
+    },
+    {
+      "id": "46fb329f-4715-4405-b9e9-1d7df87f8be5",
+      "instanceId": "20553702-499e-4c2a-abcc-c4a2c9e5ca01",
+      "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
+      "track": "jaw",
+      "startMs": 28590,
+      "durationMs": 1050
+    },
+    {
+      "id": "f55e213a-b74a-40db-89fe-7beca88e8a19",
+      "instanceId": "20553702-499e-4c2a-abcc-c4a2c9e5ca01",
+      "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
+      "track": "tongue",
+      "startMs": 28590,
+      "durationMs": 1050
+    },
+    {
+      "id": "1fc4a6d0-8f06-4b78-8346-bbd24caca086",
+      "instanceId": "53aa88dc-ffd4-47d7-8e94-42bbb385baf4",
+      "clipId": "532d791d-ee3c-4191-8219-d91b9373d22c",
+      "track": "lips",
+      "startMs": 28650,
+      "durationMs": 650
+    },
+    {
+      "id": "22ba067a-bdce-4436-9ae1-9f2548d2d13d",
+      "instanceId": "53aa88dc-ffd4-47d7-8e94-42bbb385baf4",
+      "clipId": "532d791d-ee3c-4191-8219-d91b9373d22c",
+      "track": "cheeks",
+      "startMs": 28650,
+      "durationMs": 650
+    },
+    {
+      "id": "ca892c14-5a81-4a06-8ff6-1a139c8e57de",
+      "instanceId": "a317a9e5-6240-49ac-ab23-8dd63dc283c5",
+      "clipId": "82aa5f1c-d552-46e2-81bc-5ad2859f9f58",
+      "track": "brows",
+      "startMs": 29760,
+      "durationMs": 2400
+    },
+    {
+      "id": "ca811e50-556b-40e0-bd05-9fe2cd353197",
+      "instanceId": "80e5d88c-f659-4281-a650-b380d359f538",
+      "clipId": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
+      "track": "jaw",
+      "startMs": 29850,
+      "durationMs": 2220
+    },
+    {
+      "id": "125163db-12b5-48d9-801d-8cda9c8d185b",
+      "instanceId": "ea2c6f45-6bca-4ac4-99a2-1c75fe293428",
+      "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
+      "track": "lids",
+      "startMs": 29920,
+      "durationMs": 220
+    },
+    {
+      "id": "76d19cb5-78cc-49fa-bb23-7143381ae1d2",
+      "instanceId": "912a08d3-cb6b-442b-b391-fbddede83364",
+      "clipId": "fd196671-0413-405a-97e2-84c6397ef992",
+      "track": "gaze",
+      "startMs": 30450,
+      "durationMs": 2430
+    },
+    {
+      "id": "b13b55d5-6dba-4dc2-83ea-342d74124287",
+      "instanceId": "0e1e5c25-8021-4fba-9a1e-d6968fe21506",
+      "clipId": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "track": "jaw",
+      "startMs": 32100,
+      "durationMs": 600
+    },
+    {
+      "id": "f653b12b-b521-4714-9af8-5777250558ec",
+      "instanceId": "0e1e5c25-8021-4fba-9a1e-d6968fe21506",
+      "clipId": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "track": "lips",
+      "startMs": 32100,
+      "durationMs": 600
+    },
+    {
+      "id": "ca5e9ab5-5fbe-4c7b-8b8a-11cb864dc615",
+      "instanceId": "0e1e5c25-8021-4fba-9a1e-d6968fe21506",
+      "clipId": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "track": "cheeks",
+      "startMs": 32100,
+      "durationMs": 600
+    },
+    {
+      "id": "c80f91e9-630e-444c-98fe-eeb95de24d45",
+      "instanceId": "de7c3da1-34d9-41bf-9507-24e23a76d864",
+      "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "track": "lids",
+      "startMs": 32620,
+      "durationMs": 220
+    },
+    {
+      "id": "c3bcc5c3-2989-431c-9331-7224836a9497",
+      "instanceId": "5b59b507-7976-4d22-8d72-c8a471f95bd5",
+      "clipId": "c4d21c41-38b0-457f-bd80-a4de9e1ca8f9",
+      "track": "gaze",
+      "startMs": 33150,
+      "durationMs": 1830
+    },
+    {
+      "id": "a853672b-4804-411d-842b-f9efcfec83b1",
+      "instanceId": "b1927153-8ac3-4099-a40b-65ce23862850",
+      "clipId": "d64757aa-8320-4089-b2b0-048a387fb55d",
+      "track": "brows",
+      "startMs": 33300,
+      "durationMs": 2250
+    },
+    {
+      "id": "8cc51f9f-0597-4225-8fcc-1fa1c3943faa",
+      "instanceId": "7dd11f36-5468-4fd3-a543-3c686702da5b",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 33450,
+      "durationMs": 1100
+    },
+    {
+      "id": "5b14f806-fb1f-4809-b834-f4aa1587664c",
+      "instanceId": "d146e051-9c16-413f-979e-c2ae8a1edbb8",
+      "clipId": "3cb4b7c6-8974-4dd8-a251-4a9da4c0e7c9",
+      "track": "lips",
+      "startMs": 33600,
+      "durationMs": 4200
+    },
+    {
+      "id": "27dcc5fb-b902-4111-b4d1-9bc49ca314c6",
+      "instanceId": "d146e051-9c16-413f-979e-c2ae8a1edbb8",
+      "clipId": "3cb4b7c6-8974-4dd8-a251-4a9da4c0e7c9",
+      "track": "cheeks",
+      "startMs": 33600,
+      "durationMs": 4200
+    },
+    {
+      "id": "a306b036-a170-4caa-a878-e4e886749ada",
+      "instanceId": "9344c092-0c18-4b56-86bc-fe53cad9d0a2",
+      "clipId": "f4d5dfbf-8e93-4b02-bdde-7c12dabef8eb",
+      "track": "lids",
+      "startMs": 34500,
+      "durationMs": 1680
+    },
+    {
+      "id": "cddafb86-f9e8-4f8e-a2fa-9314ad3707aa",
+      "instanceId": "c4d0a589-65db-43bb-bba4-5ab6d4b334ac",
+      "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
+      "track": "jaw",
+      "startMs": 34740,
+      "durationMs": 1050
+    },
+    {
+      "id": "c4c39238-2877-4f96-b547-768f229a76b9",
+      "instanceId": "c4d0a589-65db-43bb-bba4-5ab6d4b334ac",
+      "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
+      "track": "tongue",
+      "startMs": 34740,
+      "durationMs": 1050
+    },
+    {
+      "id": "ed8413d8-775c-40d7-abe1-b3ed487efc70",
+      "instanceId": "4a0713d6-1e5c-49a7-a7bc-ac7cd99db9d7",
+      "clipId": "3b59b592-21b5-437c-a110-95682b4e747a",
+      "track": "gaze",
+      "startMs": 35400,
+      "durationMs": 500
+    },
+    {
+      "id": "da3daf8a-6e32-45b9-ad75-cb6d0e416468",
+      "instanceId": "e1fb07c0-83c8-49c4-9e08-02c6626dceab",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 35850,
+      "durationMs": 1100
+    },
+    {
+      "id": "79d73be2-70c1-4b96-b921-c20d4e18f260",
+      "instanceId": "b5219137-2c4f-4edd-bd3e-5ccc4e018865",
+      "clipId": "82aa5f1c-d552-46e2-81bc-5ad2859f9f58",
+      "track": "brows",
+      "startMs": 36150,
+      "durationMs": 2400
+    },
+    {
+      "id": "e82d9e0d-be3a-4400-bfbf-3201f3b85ce3",
+      "instanceId": "775bb0d1-d469-4f13-ba1b-fd25ae7cc3da",
+      "clipId": "345b936c-7b93-4404-8e3b-42d9c5e3652a",
+      "track": "lids",
+      "startMs": 36550,
+      "durationMs": 360
+    },
+    {
+      "id": "ab2c1e9a-b27a-4f9f-ab7d-a40262b874b0",
+      "instanceId": "a992cdf7-4b53-46d7-b1f7-efcfdfc0241f",
+      "clipId": "fd196671-0413-405a-97e2-84c6397ef992",
+      "track": "gaze",
+      "startMs": 36750,
+      "durationMs": 2430
+    },
+    {
+      "id": "a93c9d07-3004-48ed-a9bc-b964d5226372",
+      "instanceId": "b0fa2307-813c-4c28-948d-d549b1644810",
+      "clipId": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
+      "track": "jaw",
+      "startMs": 37020,
+      "durationMs": 2220
+    },
+    {
+      "id": "e98aa06f-f94f-4d6e-bbf8-ebf3d28a6181",
+      "instanceId": "17ef9f13-70fe-4587-b167-b803e1848665",
+      "clipId": "69f31357-b5d8-4bb9-9961-b1dab59690ad",
+      "track": "lips",
+      "startMs": 38250,
+      "durationMs": 3600
+    },
+    {
+      "id": "8633ac80-e849-4012-88c3-a2a9103b5641",
+      "instanceId": "17ef9f13-70fe-4587-b167-b803e1848665",
+      "clipId": "69f31357-b5d8-4bb9-9961-b1dab59690ad",
+      "track": "cheeks",
+      "startMs": 38250,
+      "durationMs": 3600
+    },
+    {
+      "id": "4065a78a-8d26-41df-8292-b4997e70a79b",
+      "instanceId": "a63b18ee-3301-4252-992a-f77fec4fb708",
+      "clipId": "015190de-3041-4060-ac4c-9089adbc90e0",
+      "track": "lids",
+      "startMs": 38700,
+      "durationMs": 1800
+    },
+    {
+      "id": "b48fcf87-0cc3-493a-969d-52d11999deb5",
+      "instanceId": "2392695c-0ad5-422f-8aaf-6d35011b274b",
+      "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
+      "track": "jaw",
+      "startMs": 39240,
+      "durationMs": 1200
+    },
+    {
+      "id": "d0cfab80-ef08-4c1c-8d75-3565090b6ce4",
+      "instanceId": "43b4a5ca-eb75-409f-8910-45fa6d80cd92",
+      "clipId": "c4d21c41-38b0-457f-bd80-a4de9e1ca8f9",
+      "track": "gaze",
+      "startMs": 39300,
+      "durationMs": 1830
+    },
+    {
+      "id": "f68fa535-c799-4274-b20f-1ab5f1f90143",
+      "instanceId": "eaf9fe7a-34c9-4c23-ba10-45943b7aeedc",
+      "clipId": "4f455dba-9011-49bd-bf51-bd90d5154fb1",
+      "track": "brows",
+      "startMs": 39750,
+      "durationMs": 2400
+    },
+    {
+      "id": "9eb03fcd-c5e7-4166-b06a-6b51734498b0",
+      "instanceId": "68f385bc-b11d-4818-bc49-54abd5dd2270",
+      "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
+      "track": "jaw",
+      "startMs": 40590,
+      "durationMs": 1050
+    },
+    {
+      "id": "e3c763b0-66b6-4919-b152-3ce8fe9866fa",
+      "instanceId": "68f385bc-b11d-4818-bc49-54abd5dd2270",
+      "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
+      "track": "tongue",
+      "startMs": 40590,
+      "durationMs": 1050
+    },
+    {
+      "id": "00d8eefe-3f63-4881-b79e-ed54a32a3714",
+      "instanceId": "7a6aeb64-c1d1-4bcd-85eb-41797f3ffbff",
+      "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "track": "lids",
+      "startMs": 41520,
+      "durationMs": 220
+    },
+    {
+      "id": "d5af45d8-5b7a-4ea4-8ed2-5dafb1b5cfa9",
+      "instanceId": "d1b58ac1-26c6-40cb-b70f-40e12d7ac953",
+      "clipId": "c66df0c7-32d5-48a5-a894-fdf493e69e57",
+      "track": "gaze",
+      "startMs": 42150,
+      "durationMs": 750
+    },
+    {
+      "id": "c2ba241a-dd7f-455e-8bb1-6f33b3e9fa50",
+      "instanceId": "d1b58ac1-26c6-40cb-b70f-40e12d7ac953",
+      "clipId": "c66df0c7-32d5-48a5-a894-fdf493e69e57",
+      "track": "brows",
+      "startMs": 42150,
+      "durationMs": 750
+    },
+    {
+      "id": "6df3d88e-91a8-4a74-be7a-4afe88996c18",
+      "instanceId": "84d05b45-02ae-4d20-b2ba-5e9abce58a71",
+      "clipId": "d64757aa-8320-4089-b2b0-048a387fb55d",
+      "track": "brows",
+      "startMs": 42900,
+      "durationMs": 2250
+    },
+    {
+      "id": "a6d09db4-b860-4f8f-9fd2-c5f68dd34a47",
+      "instanceId": "8b1fbd42-51c3-48c1-a7b0-53760504984a",
+      "clipId": "252c5d2e-af78-4150-a54d-d526d8dd4d04",
+      "track": "gaze",
+      "startMs": 42900,
+      "durationMs": 4050
+    },
+    {
+      "id": "c6a946bc-eaca-491a-bb90-5e3b943180ce",
+      "instanceId": "aba98c6a-c72f-45b0-9d61-1a8168572928",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 43050,
+      "durationMs": 1100
+    },
+    {
+      "id": "f832076a-0bfd-4c86-8f00-b218ee5ffcf7",
+      "instanceId": "f06acdeb-f92b-4bd0-8807-52d071862a0d",
+      "clipId": "3cb4b7c6-8974-4dd8-a251-4a9da4c0e7c9",
+      "track": "lips",
+      "startMs": 43200,
+      "durationMs": 4200
+    },
+    {
+      "id": "bfcf73dd-24d4-4c5f-879d-a99cbd007f74",
+      "instanceId": "f06acdeb-f92b-4bd0-8807-52d071862a0d",
+      "clipId": "3cb4b7c6-8974-4dd8-a251-4a9da4c0e7c9",
+      "track": "cheeks",
+      "startMs": 43200,
+      "durationMs": 4200
+    },
+    {
+      "id": "bd7fc9df-8020-471a-9e62-3a2f3f95f130",
+      "instanceId": "b37a801c-eefd-45e3-bd37-f8e4d1a61746",
+      "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
+      "track": "lids",
+      "startMs": 44000,
+      "durationMs": 220
+    },
+    {
+      "id": "0225f374-31d4-4eba-9b8b-a0f0387d4376",
+      "instanceId": "2b83c0ed-19a2-46aa-ae15-dbf57410e0b5",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 45450,
+      "durationMs": 1100
+    },
+    {
+      "id": "95fc5094-ce3b-48de-86b3-7e25bb706838",
+      "instanceId": "0bbf1d2c-5ca6-43e6-9b5f-d35e42821941",
+      "clipId": "82aa5f1c-d552-46e2-81bc-5ad2859f9f58",
+      "track": "brows",
+      "startMs": 45750,
+      "durationMs": 2400
+    },
+    {
+      "id": "7eb22686-79cf-416d-8b12-ccf9c13bc89c",
+      "instanceId": "ca075287-1da7-4717-afa9-258c3c80442f",
+      "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "track": "lids",
+      "startMs": 46120,
+      "durationMs": 220
+    },
+    {
+      "id": "e61e3df9-b7d8-46ea-8bff-ef2f9d20cbbf",
+      "instanceId": "85b8e6e1-77d4-484a-a0c3-36444f2b3196",
+      "clipId": "5395121c-d6fa-4ef5-ba3a-8f52502e333e",
+      "track": "gaze",
+      "startMs": 46950,
+      "durationMs": 2250
+    },
+    {
+      "id": "e9b4160c-7252-477e-aef8-1844cb847046",
+      "instanceId": "abb232bd-a1f7-4c2e-a12f-320a02e5b45f",
+      "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
+      "track": "jaw",
+      "startMs": 47760,
+      "durationMs": 1200
+    },
+    {
+      "id": "854797ff-787d-4fbc-84e2-7335170de3bf",
+      "instanceId": "b8a362f3-bfee-4c6c-b610-e083a1081088",
+      "clipId": "532d791d-ee3c-4191-8219-d91b9373d22c",
+      "track": "lips",
+      "startMs": 47850,
+      "durationMs": 650
+    },
+    {
+      "id": "3b643203-cdb3-4e33-bd98-b7877fea1cb3",
+      "instanceId": "b8a362f3-bfee-4c6c-b610-e083a1081088",
+      "clipId": "532d791d-ee3c-4191-8219-d91b9373d22c",
+      "track": "cheeks",
+      "startMs": 47850,
+      "durationMs": 650
+    },
+    {
+      "id": "29b1f622-586c-49b0-9fae-ca3edd526fb6",
+      "instanceId": "5b7f94bc-b7eb-4b1d-93e1-f531a94525da",
+      "clipId": "015190de-3041-4060-ac4c-9089adbc90e0",
+      "track": "lids",
+      "startMs": 48000,
+      "durationMs": 1800
+    },
+    {
+      "id": "6cab7d32-eec1-4249-9a01-f9ba60916a4d",
+      "instanceId": "71c34a52-0ccc-435e-86fd-c9c6975e233d",
+      "clipId": "d64757aa-8320-4089-b2b0-048a387fb55d",
+      "track": "brows",
+      "startMs": 48840,
+      "durationMs": 2250
+    },
+    {
+      "id": "d8a9e707-295a-4a68-a9d2-4388a5fb6785",
+      "instanceId": "cf61dd2a-4298-4e62-89c1-08bd5f7444ba",
+      "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
+      "track": "jaw",
+      "startMs": 49110,
+      "durationMs": 1050
+    },
+    {
+      "id": "cc699e6e-5c30-4de9-9e27-73aa4e208231",
+      "instanceId": "cf61dd2a-4298-4e62-89c1-08bd5f7444ba",
+      "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
+      "track": "tongue",
+      "startMs": 49110,
+      "durationMs": 1050
+    },
+    {
+      "id": "01f01158-f0a3-4793-99c9-7245aa109414",
+      "instanceId": "7d94d550-243e-4d55-bd1a-9317f51e41c6",
+      "clipId": "c4d21c41-38b0-457f-bd80-a4de9e1ca8f9",
+      "track": "gaze",
+      "startMs": 49350,
+      "durationMs": 1830
+    },
+    {
+      "id": "aabbf310-56c7-4321-ba3b-c54a1e3627e3",
+      "instanceId": "ab9859a5-be88-429e-aab3-6b1cb697492e",
+      "clipId": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "track": "jaw",
+      "startMs": 50400,
+      "durationMs": 600
+    },
+    {
+      "id": "647ab22b-f145-45e7-bf71-8c69dac15e52",
+      "instanceId": "ab9859a5-be88-429e-aab3-6b1cb697492e",
+      "clipId": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "track": "lips",
+      "startMs": 50400,
+      "durationMs": 600
+    },
+    {
+      "id": "0b5049ff-0bdb-4bed-8465-8572823a88d6",
+      "instanceId": "ab9859a5-be88-429e-aab3-6b1cb697492e",
+      "clipId": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "track": "cheeks",
+      "startMs": 50400,
+      "durationMs": 600
+    },
+    {
+      "id": "4ebe1f09-6c14-4844-afda-f333d6a67123",
+      "instanceId": "e34a9e2e-9bdc-446e-a38d-7a72194e2835",
+      "clipId": "345b936c-7b93-4404-8e3b-42d9c5e3652a",
+      "track": "lids",
+      "startMs": 51120,
+      "durationMs": 360
+    },
+    {
+      "id": "13e2912a-3cad-4dc1-aa2f-a9e3da87978b",
+      "instanceId": "19695e6f-7ec6-4150-b8e6-7e861000e039",
+      "clipId": "5395121c-d6fa-4ef5-ba3a-8f52502e333e",
+      "track": "gaze",
+      "startMs": 52350,
+      "durationMs": 2250
+    },
+    {
+      "id": "a4d41ed7-0733-4546-934c-75a11c1d999c",
+      "instanceId": "b8880815-1825-48e7-9ea2-654717cbb05b",
+      "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "track": "jaw",
+      "startMs": 52650,
+      "durationMs": 1100
+    },
+    {
+      "id": "322f7e7b-a3a3-4601-b66a-3859538a221f",
+      "instanceId": "695611ee-fe09-44e8-bbba-e61801177dd1",
+      "clipId": "69f31357-b5d8-4bb9-9961-b1dab59690ad",
+      "track": "lips",
+      "startMs": 52950,
+      "durationMs": 3600
+    },
+    {
+      "id": "38340a2c-0fb2-4f81-8ce9-743a4f4729d1",
+      "instanceId": "695611ee-fe09-44e8-bbba-e61801177dd1",
+      "clipId": "69f31357-b5d8-4bb9-9961-b1dab59690ad",
+      "track": "cheeks",
+      "startMs": 52950,
+      "durationMs": 3600
+    },
+    {
+      "id": "09fd765e-fbc6-44ae-b0aa-cc822d681cb6",
+      "instanceId": "bac0456d-f7c7-41e0-8361-5c46f5fc1aa9",
+      "clipId": "acda7e96-1e46-41a6-8da2-08e4ec12e13b",
+      "track": "brows",
+      "startMs": 53700,
+      "durationMs": 500
+    },
+    {
+      "id": "cb764d69-447b-48f9-b1fe-e00308bc7a0f",
+      "instanceId": "63e10826-327d-461b-8fee-dee22516190f",
+      "clipId": "c66df0c7-32d5-48a5-a894-fdf493e69e57",
+      "track": "gaze",
+      "startMs": 54600,
+      "durationMs": 750
+    },
+    {
+      "id": "9cc65e63-7c05-4327-8ace-7fb590325648",
+      "instanceId": "63e10826-327d-461b-8fee-dee22516190f",
+      "clipId": "c66df0c7-32d5-48a5-a894-fdf493e69e57",
+      "track": "brows",
+      "startMs": 54600,
+      "durationMs": 750
+    },
+    {
+      "id": "d1b44eb1-06bc-495f-8f57-668be4ace585",
+      "instanceId": "4fd84f89-0b23-4511-81bd-7a28449b63b6",
+      "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
+      "track": "jaw",
+      "startMs": 54960,
+      "durationMs": 1200
+    },
+    {
+      "id": "ed25c475-1df3-48ed-8c20-2fd32832e945",
+      "instanceId": "20d2e31c-ca62-4b96-98a3-57751a55d283",
+      "clipId": "5395121c-d6fa-4ef5-ba3a-8f52502e333e",
+      "track": "gaze",
+      "startMs": 55650,
+      "durationMs": 2250
+    },
+    {
+      "id": "060a3acb-4967-4e25-8776-c5a332fddda2",
+      "instanceId": "853895f1-b43d-4955-a725-810f9265d57d",
+      "clipId": "015190de-3041-4060-ac4c-9089adbc90e0",
+      "track": "lids",
+      "startMs": 55800,
+      "durationMs": 1800
+    },
+    {
+      "id": "b6acbc6a-1e78-4785-bb3e-bb38796007b8",
+      "instanceId": "22349b9d-a635-4f66-a08d-3bce0ac7cab1",
+      "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
+      "track": "jaw",
+      "startMs": 56160,
+      "durationMs": 1200
+    },
+    {
+      "id": "2d9fae06-96c8-4e67-9987-e64bf402fae7",
+      "instanceId": "5967d01a-5af3-4d04-87bc-b0ff6eedfc93",
+      "clipId": "532d791d-ee3c-4191-8219-d91b9373d22c",
+      "track": "lips",
+      "startMs": 57450,
+      "durationMs": 650
+    },
+    {
+      "id": "23d6a659-9617-4d28-a596-a25794d4b8c3",
+      "instanceId": "5967d01a-5af3-4d04-87bc-b0ff6eedfc93",
+      "clipId": "532d791d-ee3c-4191-8219-d91b9373d22c",
+      "track": "cheeks",
+      "startMs": 57450,
+      "durationMs": 650
+    },
+    {
+      "id": "1da285a0-6387-47c0-8bd4-1676e795aae6",
+      "instanceId": "04f4f40c-6048-479a-bbec-39d0e8d63c7c",
+      "clipId": "d64757aa-8320-4089-b2b0-048a387fb55d",
+      "track": "brows",
+      "startMs": 57900,
+      "durationMs": 2250
+    },
+    {
+      "id": "18b8f3fd-005e-471b-ab01-a5d0bb92dbb5",
+      "instanceId": "4b30f322-1a95-4507-9d0e-2b74d691ba4b",
+      "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
+      "track": "jaw",
+      "startMs": 58560,
+      "durationMs": 1200
+    },
+    {
+      "id": "b78665b2-527d-4cdd-8011-7f1506fb67f6",
+      "instanceId": "0ea3aabe-434b-4895-9f41-5db77de8935d",
+      "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
+      "track": "lids",
+      "startMs": 58720,
+      "durationMs": 220
+    },
+    {
+      "id": "5c03ba0e-6a55-4a82-ac80-723e327cdb3f",
+      "instanceId": "ba79adc3-56a3-4eb5-9294-9213a9c5e76d",
+      "clipId": "ea5dd2e1-af62-419d-8d20-0637ac372bb4",
+      "track": "gaze",
+      "startMs": 60400,
+      "durationMs": 800
+    },
+    {
+      "id": "ccb698dc-aad4-422c-94d4-38974733ec2b",
+      "instanceId": "ba79adc3-56a3-4eb5-9294-9213a9c5e76d",
+      "clipId": "ea5dd2e1-af62-419d-8d20-0637ac372bb4",
+      "track": "lids",
+      "startMs": 60400,
+      "durationMs": 800
+    },
+    {
+      "id": "b7f4f6b2-84c4-415e-ab0d-0d8a283e6f9d",
+      "instanceId": "ba79adc3-56a3-4eb5-9294-9213a9c5e76d",
+      "clipId": "ea5dd2e1-af62-419d-8d20-0637ac372bb4",
+      "track": "brows",
+      "startMs": 60400,
+      "durationMs": 800
+    },
+    {
+      "id": "02896a31-02a2-45f0-9de5-9c7f615d4dae",
+      "instanceId": "ba79adc3-56a3-4eb5-9294-9213a9c5e76d",
+      "clipId": "ea5dd2e1-af62-419d-8d20-0637ac372bb4",
+      "track": "jaw",
+      "startMs": 60400,
+      "durationMs": 800
+    },
+    {
+      "id": "e7fc8f15-2b1d-4b70-a816-c198e02b10ac",
+      "instanceId": "ba79adc3-56a3-4eb5-9294-9213a9c5e76d",
+      "clipId": "ea5dd2e1-af62-419d-8d20-0637ac372bb4",
+      "track": "lips",
+      "startMs": 60400,
+      "durationMs": 800
+    },
+    {
+      "id": "87eca39d-bfa9-4113-81b8-dd1c13684ca1",
+      "instanceId": "ba79adc3-56a3-4eb5-9294-9213a9c5e76d",
+      "clipId": "ea5dd2e1-af62-419d-8d20-0637ac372bb4",
+      "track": "cheeks",
+      "startMs": 60400,
+      "durationMs": 800
+    },
+    {
+      "id": "92d7e707-45ea-4348-bb4b-eb0f1f50c252",
+      "instanceId": "ba79adc3-56a3-4eb5-9294-9213a9c5e76d",
+      "clipId": "ea5dd2e1-af62-419d-8d20-0637ac372bb4",
+      "track": "tongue",
+      "startMs": 60400,
+      "durationMs": 800
+    }
+  ],
+  "clips": [
+    {
+      "id": "252c5d2e-af78-4150-a54d-d526d8dd4d04",
+      "name": "Follow the Sound",
+      "durationMs": 4050,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 300,
+          "values": {
+            "gaze_lr": 0.12,
+            "gaze_ud": 0.86
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1150,
+          "durationMs": 350,
+          "values": {
+            "gaze_lr": 0.87,
+            "gaze_ud": 0.6
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 2370,
+          "durationMs": 330,
+          "values": {
+            "gaze_lr": 0.34,
+            "gaze_ud": 0.16
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 3570,
+          "durationMs": 480,
+          "values": {
+            "gaze_lr": 0.5,
+            "gaze_ud": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "d64757aa-8320-4089-b2b0-048a387fb55d",
+      "name": "Brow Wave",
+      "durationMs": 2250,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 300,
+          "values": {
+            "brow_l_head": 0.8,
+            "brow_r_head": 0.5,
+            "brow_l_tail": 1,
+            "brow_r_tail": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 600,
+          "durationMs": 300,
+          "values": {
+            "brow_l_head": 0.5,
+            "brow_r_head": 0.5,
+            "brow_l_tail": 0.5,
+            "brow_r_tail": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1290,
+          "durationMs": 210,
+          "values": {
+            "brow_l_head": 0.5,
+            "brow_r_head": 0.8,
+            "brow_l_tail": 0.5,
+            "brow_r_tail": 1
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1900,
+          "durationMs": 350,
+          "values": {
+            "brow_l_head": 0.5,
+            "brow_r_head": 0.5,
+            "brow_l_tail": 0.5,
+            "brow_r_tail": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
+      "name": "Sing Along",
+      "durationMs": 1100,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 150,
+          "values": {
+            "jaw_open": 0.56
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 290,
+          "durationMs": 190,
+          "values": {
+            "jaw_open": 0.06
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 580,
+          "durationMs": 170,
+          "values": {
+            "jaw_open": 0.72
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 890,
+          "durationMs": 210,
+          "values": {
+            "jaw_open": 0.03
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "3cb4b7c6-8974-4dd8-a251-4a9da4c0e7c9",
+      "name": "Sly Grin",
+      "durationMs": 4200,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 450,
+          "values": {
+            "lip_ul": 0.8,
+            "lip_ur": 0.45,
+            "lip_ll": 0.65,
+            "lip_lr": 0.42,
+            "cheek_ul": 1,
+            "cheek_ur": 0.35,
+            "cheek_ll": 0.85,
+            "cheek_lr": 0.4
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1150,
+          "durationMs": 500,
+          "values": {
+            "lip_ul": 0.6,
+            "lip_ur": 0.6,
+            "lip_ll": 0.55,
+            "lip_lr": 0.55,
+            "cheek_ul": 1,
+            "cheek_ur": 1,
+            "cheek_ll": 0.8,
+            "cheek_lr": 0.8
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 2330,
+          "durationMs": 520,
+          "values": {
+            "lip_ul": 0.8,
+            "lip_ur": 0.8,
+            "lip_ll": 0.62,
+            "lip_lr": 0.62,
+            "cheek_ul": 0.18,
+            "cheek_ur": 0.18,
+            "cheek_ll": 0.44,
+            "cheek_lr": 0.44
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 3580,
+          "durationMs": 620,
+          "values": {
+            "lip_ul": 0.5,
+            "lip_ur": 0.5,
+            "lip_ll": 0.5,
+            "lip_lr": 0.5,
+            "cheek_ul": 0.5,
+            "cheek_ur": 0.5,
+            "cheek_ll": 0.5,
+            "cheek_lr": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "5395121c-d6fa-4ef5-ba3a-8f52502e333e",
+      "name": "Eye Roll",
+      "durationMs": 2250,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 450,
+          "values": {
+            "gaze_lr": 0.9,
+            "gaze_ud": 0.52
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 600,
+          "durationMs": 300,
+          "values": {
+            "gaze_lr": 0.55,
+            "gaze_ud": 0.93
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1130,
+          "durationMs": 370,
+          "values": {
+            "gaze_lr": 0.1,
+            "gaze_ud": 0.57
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1830,
+          "durationMs": 420,
+          "values": {
+            "gaze_lr": 0.5,
+            "gaze_ud": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "4f455dba-9011-49bd-bf51-bd90d5154fb1",
+      "name": "Hold Back a Laugh",
+      "durationMs": 2400,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 300,
+          "values": {
+            "brow_l_head": 0.12,
+            "brow_r_head": 0.12,
+            "brow_l_tail": 0.68,
+            "brow_r_tail": 0.68
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 820,
+          "durationMs": 380,
+          "values": {
+            "brow_l_head": 0.88,
+            "brow_r_head": 0.88,
+            "brow_l_tail": 0.18,
+            "brow_r_tail": 0.18
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1540,
+          "durationMs": 260,
+          "values": {
+            "brow_l_head": 1,
+            "brow_r_head": 1,
+            "brow_l_tail": 0.93,
+            "brow_r_tail": 0.93
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1990,
+          "durationMs": 410,
+          "values": {
+            "brow_l_head": 0.5,
+            "brow_r_head": 0.5,
+            "brow_l_tail": 0.5,
+            "brow_r_tail": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
+      "name": "Double Laugh",
+      "durationMs": 1200,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 240,
+          "values": {
+            "jaw_open": 0.93
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 370,
+          "durationMs": 200,
+          "values": {
+            "jaw_open": 0.19
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 650,
+          "durationMs": 190,
+          "values": {
+            "jaw_open": 0.79
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 920,
+          "durationMs": 280,
+          "values": {
+            "jaw_open": 0
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "015190de-3041-4060-ac4c-9089adbc90e0",
+      "name": "Smiling Eyes",
+      "durationMs": 1800,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 300,
+          "values": {
+            "lid_tl": 0.3,
+            "lid_bl": 0.19,
+            "lid_tr": 0.3,
+            "lid_br": 0.19
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 520,
+          "durationMs": 230,
+          "values": {
+            "lid_tl": 0.46,
+            "lid_bl": 0.4,
+            "lid_tr": 0.46,
+            "lid_br": 0.4
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 940,
+          "durationMs": 260,
+          "values": {
+            "lid_tl": 0.26,
+            "lid_bl": 0.14,
+            "lid_tr": 0.26,
+            "lid_br": 0.14
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1450,
+          "durationMs": 350,
+          "values": {
+            "lid_tl": 0.5,
+            "lid_bl": 0.5,
+            "lid_tr": 0.5,
+            "lid_br": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "82aa5f1c-d552-46e2-81bc-5ad2859f9f58",
+      "name": "Listen Closely",
+      "durationMs": 2400,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 270,
+          "values": {
+            "brow_l_head": 0.8,
+            "brow_r_head": 0.5,
+            "brow_l_tail": 1,
+            "brow_r_tail": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 690,
+          "durationMs": 370,
+          "values": {
+            "brow_l_head": 0.68,
+            "brow_r_head": 0.38,
+            "brow_l_tail": 0.83,
+            "brow_r_tail": 0.39
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1390,
+          "durationMs": 260,
+          "values": {
+            "brow_l_head": 0.5,
+            "brow_r_head": 0.8,
+            "brow_l_tail": 0.5,
+            "brow_r_tail": 1
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1960,
+          "durationMs": 440,
+          "values": {
+            "brow_l_head": 0.5,
+            "brow_r_head": 0.5,
+            "brow_l_tail": 0.5,
+            "brow_r_tail": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
+      "name": "Quiet Reply",
+      "durationMs": 2220,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 300,
+          "values": {
+            "jaw_open": 0.29
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 520,
+          "durationMs": 230,
+          "values": {
+            "jaw_open": 0.1
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 990,
+          "durationMs": 210,
+          "values": {
+            "jaw_open": 0.55
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1640,
+          "durationMs": 580,
+          "values": {
+            "jaw_open": 0.02
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
+      "name": "Tongue Accent",
+      "durationMs": 1050,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 210,
+          "values": {
+            "jaw_open": 0.72
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 270,
+          "durationMs": 150,
+          "values": {
+            "tongue_ud": 0.9
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 490,
+          "durationMs": 170,
+          "values": {
+            "tongue_ud": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 740,
+          "durationMs": 310,
+          "values": {
+            "jaw_open": 0.04
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "f4d5dfbf-8e93-4b02-bdde-7c12dabef8eb",
+      "name": "Catch the Beat",
+      "durationMs": 1680,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 180,
+          "values": {
+            "lid_tl": 0.65,
+            "lid_bl": 0.54,
+            "lid_tr": 0.65,
+            "lid_br": 0.54
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 470,
+          "durationMs": 360,
+          "values": {
+            "lid_tl": 0.47,
+            "lid_bl": 0.39,
+            "lid_tr": 0.47,
+            "lid_br": 0.39
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1060,
+          "durationMs": 170,
+          "values": {
+            "lid_tl": 0.24,
+            "lid_bl": 0.13,
+            "lid_tr": 0.51,
+            "lid_br": 0.45
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1400,
+          "durationMs": 280,
+          "values": {
+            "lid_tl": 0.5,
+            "lid_bl": 0.5,
+            "lid_tr": 0.5,
+            "lid_br": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "69f31357-b5d8-4bb9-9961-b1dab59690ad",
+      "name": "Crooked Smile",
+      "durationMs": 3600,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 530,
+          "values": {
+            "lip_ul": 0.8,
+            "lip_ur": 0.45,
+            "lip_ll": 0.65,
+            "lip_lr": 0.42,
+            "cheek_ul": 1,
+            "cheek_ur": 0.35,
+            "cheek_ll": 0.85,
+            "cheek_lr": 0.4
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 940,
+          "durationMs": 420,
+          "values": {
+            "lip_ul": 0.6,
+            "lip_ur": 0.6,
+            "lip_ll": 0.55,
+            "lip_lr": 0.55,
+            "cheek_ul": 1,
+            "cheek_ur": 1,
+            "cheek_ll": 0.8,
+            "cheek_lr": 0.8
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 1880,
+          "durationMs": 610,
+          "values": {
+            "lip_ul": 0.45,
+            "lip_ur": 0.8,
+            "lip_ll": 0.42,
+            "lip_lr": 0.65,
+            "cheek_ul": 0.35,
+            "cheek_ur": 1,
+            "cheek_ll": 0.4,
+            "cheek_lr": 0.85
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 2920,
+          "durationMs": 680,
+          "values": {
+            "lip_ul": 0.5,
+            "lip_ur": 0.5,
+            "lip_ll": 0.5,
+            "lip_lr": 0.5,
+            "cheek_ul": 0.5,
+            "cheek_ur": 0.5,
+            "cheek_ll": 0.5,
+            "cheek_lr": 0.5
+          },
+          "mode": "target",
+          "easing": "linear"
+        }
+      ]
+    },
+    {
+      "id": "fd196671-0413-405a-97e2-84c6397ef992",
+      "name": "Follow the Reed",
+      "durationMs": 2430,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 2430,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "gaze_lr": 0.73,
+            "gaze_ud": 0.41
+          },
+          "gazePath": [
+            {
+              "x": 0.09,
+              "y": 0.44
+            },
+            {
+              "x": 0.18,
+              "y": 0.62
+            },
+            {
+              "x": 0.34,
+              "y": 0.73
+            },
+            {
+              "x": 0.56,
+              "y": 0.75
+            },
+            {
+              "x": 0.72,
+              "y": 0.66
+            },
+            {
+              "x": 0.87,
+              "y": 0.45
+            },
+            {
+              "x": 0.82,
+              "y": 0.38
+            },
+            {
+              "x": 0.73,
+              "y": 0.41
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c4d21c41-38b0-457f-bd80-a4de9e1ca8f9",
+      "name": "Trace the Run",
+      "durationMs": 1830,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 1830,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "gaze_lr": 0.5,
+            "gaze_ud": 0.5
+          },
+          "gazePath": [
+            {
+              "x": 0.76,
+              "y": 0.52
+            },
+            {
+              "x": 0.64,
+              "y": 0.69
+            },
+            {
+              "x": 0.47,
+              "y": 0.74
+            },
+            {
+              "x": 0.3,
+              "y": 0.65
+            },
+            {
+              "x": 0.24,
+              "y": 0.46
+            },
+            {
+              "x": 0.34,
+              "y": 0.3
+            },
+            {
+              "x": 0.49,
+              "y": 0.29
+            },
+            {
+              "x": 0.58,
+              "y": 0.4
+            },
+            {
+              "x": 0.5,
+              "y": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "345b936c-7b93-4404-8e3b-42d9c5e3652a",
+      "name": "Right Wink",
+      "durationMs": 360,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 125.99999999999999,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lid_tr": 0,
+            "lid_br": 0
+          }
+        },
+        {
+          "offsetMs": 198.00000000000003,
+          "durationMs": 162,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lid_tr": 0.5,
+            "lid_br": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "f403aaa7-a0cb-402e-9c6d-2abd10b2801d",
+      "name": "Breathe Out",
+      "durationMs": 600,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 600,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lip_ul": 0.5,
+            "lip_ur": 0.5,
+            "lip_ll": 0.5,
+            "lip_lr": 0.5,
+            "cheek_ul": 0.5,
+            "cheek_ur": 0.5,
+            "cheek_ll": 0.5,
+            "cheek_lr": 0.5,
+            "jaw_open": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "3b59b592-21b5-437c-a110-95682b4e747a",
+      "name": "Look Left",
+      "durationMs": 500,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 500,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "gaze_lr": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "dd28a79a-3379-48e0-861c-bfac5f3b319b",
+      "name": "Look Right",
+      "durationMs": 500,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 500,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "gaze_lr": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "f86a9d64-3331-4e45-be63-6ead96d2a3a5",
+      "name": "Look Up",
+      "durationMs": 500,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 500,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "gaze_ud": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "cabe3658-75e1-4cfc-aa5f-2ec061689678",
+      "name": "Close Eyes",
+      "durationMs": 500,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 500,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lid_tl": 0,
+            "lid_bl": 0,
+            "lid_tr": 0,
+            "lid_br": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "ce7c1798-e18a-4a8e-8417-1e0c467932cf",
+      "name": "Open Eyes",
+      "durationMs": 500,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 500,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lid_tl": 0.5,
+            "lid_bl": 0.5,
+            "lid_tr": 0.5,
+            "lid_br": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "c6505e26-028b-487f-9243-3a126ea8d14d",
+      "name": "Blink",
+      "durationMs": 220,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 80,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lid_tl": 0,
+            "lid_bl": 0,
+            "lid_tr": 0,
+            "lid_br": 0
+          }
+        },
+        {
+          "offsetMs": 140,
+          "durationMs": 80,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lid_tl": 0.5,
+            "lid_bl": 0.5,
+            "lid_tr": 0.5,
+            "lid_br": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
+      "name": "Left Wink",
+      "durationMs": 220,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 80,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lid_tl": 0,
+            "lid_bl": 0
+          }
+        },
+        {
+          "offsetMs": 140,
+          "durationMs": 80,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lid_tl": 0.5,
+            "lid_bl": 0.5
+          }
+        }
+      ]
+    },
+    {
+      "id": "68b5289b-436c-4cf9-82b9-771bde03daf7",
+      "name": "Open Jaw",
+      "durationMs": 500,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 500,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "jaw_open": 0.85
+          }
+        }
+      ]
+    },
+    {
+      "id": "dd1542a2-e2e2-4157-be89-0ae9311336e7",
+      "name": "Close Jaw",
+      "durationMs": 500,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 500,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "jaw_open": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "acda7e96-1e46-41a6-8da2-08e4ec12e13b",
+      "name": "Frown",
+      "durationMs": 500,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 500,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "brow_l_head": 0.12,
+            "brow_r_head": 0.12,
+            "brow_l_tail": 0.68,
+            "brow_r_tail": 0.68
+          }
+        }
+      ]
+    },
+    {
+      "id": "532d791d-ee3c-4191-8219-d91b9373d22c",
+      "name": "Smile",
+      "durationMs": 650,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 650,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "lip_ul": 0.6,
+            "lip_ur": 0.6,
+            "lip_ll": 0.55,
+            "lip_lr": 0.55,
+            "cheek_ul": 1,
+            "cheek_ur": 1,
+            "cheek_ll": 0.8,
+            "cheek_lr": 0.8
+          }
+        }
+      ]
+    },
+    {
+      "id": "d11eea00-c87a-4179-bccb-737e6b7ac111",
+      "name": "Lift Tongue",
+      "durationMs": 500,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 500,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "tongue_ud": 0.95
+          }
+        }
+      ]
+    },
+    {
+      "id": "c66df0c7-32d5-48a5-a894-fdf493e69e57",
+      "name": "Startled",
+      "durationMs": 750,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 750,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "gaze_ud": 1,
+            "brow_l_head": 1,
+            "brow_r_head": 1,
+            "brow_l_tail": 0.93,
+            "brow_r_tail": 0.93
+          }
+        }
+      ]
+    },
+    {
+      "id": "a956ab5f-1e02-4d16-9aad-7dde8b5418ae",
+      "name": "Laugh",
+      "durationMs": 1200,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 1200,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "jaw_open": 0.9,
+            "lip_ul": 0.6,
+            "lip_ur": 0.6,
+            "lip_ll": 0.55,
+            "lip_lr": 0.55,
+            "cheek_ul": 1,
+            "cheek_ur": 1,
+            "cheek_ll": 0.8,
+            "cheek_lr": 0.8
+          }
+        }
+      ]
+    },
+    {
+      "id": "ea5dd2e1-af62-419d-8d20-0637ac372bb4",
+      "name": "Go Home",
+      "durationMs": 800,
+      "steps": [
+        {
+          "offsetMs": 0,
+          "durationMs": 800,
+          "mode": "target",
+          "easing": "linear",
+          "values": {
+            "gaze_lr": 0.5,
+            "gaze_ud": 0.5,
+            "lid_tl": 0.5,
+            "lid_bl": 0.5,
+            "lid_tr": 0.5,
+            "lid_br": 0.5,
+            "brow_l_head": 0.5,
+            "brow_r_head": 0.5,
+            "brow_l_tail": 0.5,
+            "brow_r_tail": 0.5,
+            "jaw_open": 0,
+            "lip_ul": 0.5,
+            "lip_ur": 0.5,
+            "lip_ll": 0.5,
+            "lip_lr": 0.5,
+            "cheek_ul": 0.5,
+            "cheek_ur": 0.5,
+            "cheek_ll": 0.5,
+            "cheek_lr": 0.5,
+            "tongue_ud": 0.5
+          }
+        }
+      ]
+    }
+  ]
+}

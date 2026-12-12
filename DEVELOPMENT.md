@@ -1,0 +1,92 @@
+# Developing RobotHead Studio
+
+[Overview](README.md) · [Desktop builds, examples and illustrated PDF guides](https://github.com/ccuiab/RobotHead-Studio/releases/latest)
+
+Run `node app/scripts/install.cjs` at the repository root. The installer uses the npm lockfile. From `app/`, `npm run dev` builds both processes and starts Electron. `npm start` reuses the previous build.
+
+## Code map
+
+Paths in this table are relative to [app](app/).
+
+| Files | Responsibility |
+| --- | --- |
+| `src/main.tsx`, `studioHistory.ts`, `transport.ts`, `offlinePreview.ts` | Manage the project, drafts, undo, playback, offline previews and queued USB frames. |
+| `src/Editor.tsx`, `GazePad.tsx`, `gazeStroke.ts`, `gazePreview.ts` | Edit up to four steps per action. A drawn gaze path occupies one step. |
+| `src/Timeline.tsx`, `shared/model.ts`, `migration.ts` | Place linked actions, retime steps and compile sparse axis changes. Read legacy projects and split old mouth tracks. |
+| `src/Hardware.tsx`, `MotorTable.tsx`, `ServoInspector.tsx` | Edit board routes, drive one motor at a time and preview the selected calibration target. |
+| `src/hardwareDraft.ts`, `servoCalibration.ts`, `servoLayout.ts` | Reconcile profile edits, guard jogs, swap occupied channels and position motor labels. |
+| `shared/hardware_profile.json`, `hardware.ts`, `servoSpecs.ts` | Define factory wiring, validate profiles, map normalized inputs to electrical angles and encode commands. |
+| `shared/modelTravel.ts`, `modelCalibration.ts` | Define mechanical limits and translate logical input into rotation about a fixed CAD shaft. |
+| `src/Viewport.tsx`, `modelPose.ts`, `partManipulator.ts`, `servoHighlight.ts` | Render the assembly, project drag directions and draw selected motors or contact pairs. |
+| `shared/kinematics.ts`, `elasticBrow.ts` | Solve four-bar and five-bar linkages, move nested parts and deform brows between their mounts. |
+| `scripts/cadContact.ts`, `build-interference.ts` | Test mesh intersections offline and generate `shared/interferenceTable.json`. |
+| `shared/interference.ts` | Look up contacts, find intervals and identify the actions that contributed to each pose. |
+| `electron/main.ts`, `preload.ts`, `shared/bridge.ts` | Keep files, menus and device access in the main process behind a typed bridge. |
+| `electron/audioPaths.ts`, `profileStore.ts`, `arduinoSketch.ts` | Resolve audio beside projects, store applied calibration separately and save Arduino sketches in matching folders. |
+| `electron/serialManager.ts`, `src/EmergencyStop.tsx`, [Nano firmware](app/firmware/robot_head_nano/robot_head_nano.ino) | Match replies to commands, track board state and lock motion after a stop or fault. |
+| `src/ExportDialog.tsx`, `shared/arduinoExport.ts`, `arduinoPlayer.ts` | Generate the live sketch or a standalone player with sparse changes in flash. |
+| `shared/demonstration.ts`, `scripts/export-entertainer.ts` | Recreate the example project and copy its soundtrack to a new directory. |
+
+## From action to output
+
+A saved action contains targets, durations and gaps. A placement references it on each affected track. The compiler builds one lane per axis. Targets interpolate linearly and hold until superseded. Playback, scrubbing and standalone export sample this common timeline. Live output uses the applied profile and a minimum frame interval of 40 ms.
+
+The 19 centered axes use 0.5 for Home. The jaw uses 0 and drives JL and JR in opposition. A v2 project carries `lidHome: 0.5`. Old eyelid targets and deltas are halved once. Older hardware profiles retain their stops for review. Legacy 1000–2000 µs commands convert to the 500–2500 µs scale with `round(45 + oldAngle / 2)`.
+
+Optional `cadAngles` store slider start, Home and end in that order. The 3D curve follows the short arc through Home. Reverse changes the electrical correspondence. The assembly zero stays fixed. Entering Hardware stops playback and sync, then renders Home. Only explicit motion controls can move hardware.
+
+## Default travel
+
+Each row uses input crank degrees with every other axis at Home. Lids and jaw start at closure. Other axes start at neutral. Positive means increasing slider value. The hardware panel converts these values into local shaft coordinates.
+
+| Mechanism | Axes | Minimum → maximum | First new CAD contact |
+| --- | ---: | ---: | ---: |
+| Eye pan | 1 | −46 → 40 | −52 / 44 |
+| Eye tilt | 1 | −30 → 34 | −38 / 40 |
+| Upper lids | 2 | 0 → 72 | L 79, R 80 |
+| Lower lids | 2 | 0 → 64 | 69 |
+| Inner brows | 2 | −28 → 32 | −32 / 36 |
+| Outer brows | 2 | −34 → 23 | −38 / 27 |
+| Jaw | 1 | 0 → 60 | 76 |
+| Upper lips | 2 | −20 → 39 | −25 / 43 |
+| Lower lips | 2 | −33 → 18 | −37 / 22 |
+| Upper cheeks | 2 | −21 → 12 | −25 / 15 |
+| Lower cheeks | 2 | −32 → 40 | −39 / 46 |
+| Tongue | 1 | −8 → 31 | −10 / 35 |
+
+The 1° sweeps excluded existing overlaps at Home, parts on the same rigid body, markers and locating pins. Paired limits use the earlier contact. Jaw travel stops near the lowest chin position. Verify every installed mechanism separately.
+
+The roughly 26 KB table checks upper lid against eye linkage and brow, cheek links against each other, and cheeks against both lips. Lower lip checks include jaw angle. Typical spacing is 4°, with 2° samples around cheek motion and 1° contact thresholds. The editor splits ramps at grid boundaries, gaze turns and follow transitions. It marks contributing steps, including held targets, and highlights a representative pair from the sampled boundary. Outside the table it checks the nearest boundary. Checks never rewrite a command.
+
+## Local CAD assembly
+
+The macOS and Windows releases already contain the fixed preview model. The source tree omits the original CAD and the standalone mesh. A checkout without `app/public/models/robot_head.glb` expands the editor and motor map to fill the workspace. If you have the matching GLB, place it at that path and rebuild. No runtime file picker is needed.
+
+To regenerate it, obtain the matching reference files from [Will Cogley’s archive](https://willcogley.notion.site/) under the applicable terms. Place one `Reference Assembly*.obj` and `BambuPrintfile.3mf` in `CAD/` at the repository root. The converter expects that assembly’s part names, topology and order. The 3MF supplies the tongue and lateral eye linkage.
+
+Use Python 3.12 and a meshoptimizer shared library that exports `meshopt_simplify`. Set `MESHOPTIMIZER_LIBRARY` to its absolute path if detection fails. On macOS run
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r tools/requirements.txt
+.venv/bin/python tools/convert_cad_to_glb.py
+cd app
+npm run build:interference -- --check
+npm run dev
+```
+
+The converter writes `app/public/models/robot_head.glb`. CAD coordinates become `(X, Z, -Y)`, with 100 mm per scene unit and lid cranks bound 24° from closure. If the geometry or travel changes deliberately, inspect it, regenerate with `npm run build:interference` and rerun the checks. Individual calibration edits reuse the table. Keep the [model credit](app/build/RobotHead-Model.txt) with the packaged visualization.
+
+## Example show
+
+[The Entertainer](examples/The%20Entertainer/) pairs 108 placements on seven tracks with a 61.2-second stereo score. The first two statements lead into an original reed and wood-bar exchange at 24 s. The theme returns at 43.2 s. A final wink lands at 58.8 s, then all axes return Home.
+
+To regenerate the score, run `python3 tools/render_entertainer.py` with NumPy and FFmpeg with libvorbis on PATH. Set `FFMPEG` to select another executable. From `app/`, use `node --import tsx scripts/export-entertainer.ts <new-directory>` to write the JSON and copy the soundtrack. Keep both files together. The tests compare the published project to the generator and check the audio duration, all 20 axes, contact flags, timing and Nano flash estimates.
+
+## Verify and package
+
+From `app/`, use `npm run typecheck`, `npm test`, `npm run build` and `npm run smoke`. Tests require a C++17 compiler and the Python dependencies above. Set `CXX` or `PYTHON` to override detection. The smoke test runs in a hidden window. It checks the editor, calibration layout, contact lookup, project round trips and Arduino export on both builds. The assembly adds geometry tests and 3D interaction checks. Development settings live under `.cache/studio/`. Smoke tests use isolated data.
+
+From the repository root, `python3 tools/check_virtual_serial.py` exercises the macOS app against a pseudo-terminal. With Arduino CLI and the Arduino AVR core installed in `.cache/arduino/`, run `sh tools/compile_firmware.sh` and `node tools/verify_export_compile.mjs` to compile the Nano sketches without uploading.
+
+Use `npm run build:mac` or `npm run build:win` in `app/`. The packaging scripts compact the build copy of the GLB, preserve the source model and place the desktop products in `app/release/`.

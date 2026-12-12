@@ -1,0 +1,102 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Group } from "three";
+import { commandedAngles, defaults, frames, loadProfileData } from "../shared/hardware";
+import { newProject, rest } from "../shared/model";
+import Hardware from "../src/Hardware";
+import ExportDialog from "../src/ExportDialog";
+import { castsPartShadow, watchContextRestore } from "../src/Viewport";
+import { dropPosition } from "../electron/smoke";
+
+const noop = () => {};
+const props = {
+  profile: defaults(), pose: rest, profileStatus: "ready" as const, review:null, onReview:noop,
+  boardStatus: { boards: [true, false] as [boolean, boolean], bench: false },
+  calibration: { mode: "locked" as const, revision: 0, angles: {} },
+  open:true, focusServoId:"gaze_lr", onSelectServo:noop, onEditState:noop,
+  angles:{}, emergency:true, port:"test", logs:[],
+  save:async () => {}, notify:noop,
+};
+test("one workspace exposes the connection, wiring, calibration and file actions with missing-board interlocks", () => {
+  const html = renderToStaticMarkup(createElement(Hardware, props));
+  assert.doesNotMatch(html, /\p{Script=Han}/u);
+  assert.doesNotMatch(html, /class="scrim"|aria-modal="true"|drawer-tabs|role="tab"/);
+  assert.match(html, /Turn off servo V\+.*0x41/);
+  assert.match(html, /<button disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Go Home/);
+  for (const label of ['aria-label="Port"', "Board Addresses", "Board 0 address", "Board 1 address", "Control",
+    "Serial log", "Import profile", "Export draft", "Apply and save profile", 'data-state="locked"'])
+    assert.ok(html.includes(label), label);
+  assert.equal((html.match(/data-servo-id=/g) ?? []).length, 21);
+  assert.equal((html.match(/data-reference-target="home"/g) ?? []).length, 1);
+  assert.match(html, /<output[^>]*>Unknown<\/output>/);
+  assert.equal(html.match(/data-step="-?1" disabled=""/g)?.length, 6);
+});
+
+test("hardware distinguishes simulated targets and connected acknowledgements, and never displays a measured angle", () => {
+  const offline = renderToStaticMarkup(createElement(Hardware, { ...props, port: "" }));
+  assert.match(offline, /Offline/);
+  assert.doesNotMatch(offline, /No feedback|Single board|hw-close|Previous motor|Next motor/);
+  assert.doesNotMatch(offline, /Confirmed|Measured/);
+  const online = (angles: Record<string, number>) => renderToStaticMarkup(createElement(Hardware, {
+    ...props, emergency: false, angles,
+    boardStatus: { boards: [true, true], bench: false },
+  }));
+  const home = commandedAngles(frames(props.profile, rest));
+  assert.match(online({ "0:5": 114 }), /Position unknown.*Sync locked/);
+  assert.match(online({ ...home, "0:0": 163 }), /outside limits.*Sync locked/);
+  const ready = online({ ...home, "0:5": 114 });
+  assert.match(ready, /Jog ready/);
+  assert.match(ready, /Confirmed/);
+  assert.match(ready, />114°<\/output>/);
+  assert.match(ready, /B0 0x40 CH5/);
+  assert.doesNotMatch(ready, /Measured/);
+});
+
+test("review persists visibly in calibration and recovery controls are reachable", () => {
+  const review = loadProfileData({...defaults(), version:1, pwmUs:[1000,2000]});
+  const html = renderToStaticMarkup(createElement(Hardware, {...props, review}));
+  assert.match(html, /Converted v1.*equal pulse widths/);
+  assert.match(html, /apply the profile/);
+  assert.match(html, /Load factory profile/);
+});
+
+test("a locked export dialog disables both copy and save while retaining the connected STOP", () => {
+  const render = (allowed: boolean) => renderToStaticMarkup(createElement(ExportDialog, {
+    project:newProject(), profile:defaults(), firmwareSource:"", soundtrackMs:0, allowed,
+    close:noop, notify:noop, onStop:noop,
+  }));
+  const actions = render(false).split('<footer class="export-actions">')[1];
+  assert.equal(actions.match(/disabled=""/g)?.length, 2);
+  assert.match(render(false), /Motion and Arduino export locked/);
+  assert.match(render(false), /aria-label="Emergency stop".*STOP/);
+  assert.doesNotMatch(render(true).split('<footer class="export-actions">')[1], /disabled=""/);
+});
+
+test("context restoration invalidates a static canvas until its listener is disposed", () => {
+  const canvas = new EventTarget();
+  let dirty = 0;
+  const dispose = watchContextRestore(canvas, () => dirty = 2);
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  assert.equal(dirty, 2);
+  dirty = 0;
+  dispose();
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  assert.equal(dirty, 0);
+});
+
+test("shadow policy excludes descendants of internal carriers, links, horns and servos", () => {
+  const parent = new Group(), child = new Group();
+  parent.add(child);
+  for (const name of ["carrier_brow_l", "servo_JR", "link_gaze_lr", "horn_lid_tl", "FrontPlate"]) {
+    parent.name = name;
+    assert.equal(castsPartShadow(child), name === "FrontPlate");
+  }
+});
+
+test("smoke drop tracks the measured ruler, placed clip tail and zoom including narrow tracks", () => {
+  assert.equal(dropPosition(112, 1000, 420, 100), 582);
+  assert.equal(dropPosition(-68, 1500, 840, 200), 872);
+  assert.equal(dropPosition(22, 200, 190, 220), 221);
+});

@@ -1,0 +1,15 @@
+RobotHead Studio — 3D model credit
+
+Original mechanical design by Will Cogley, DIY Robot Head for Makers.
+https://github.com/will-cogley/RobotHead
+https://www.youtube.com/@WillCogley
+https://willcogley.notion.site/
+
+The desktop preview uses a simplified, articulated GLB adapted by CUI Chuhan
+from the reference assembly and print files. It is a visualization for motion
+editing. The original fabrication files are not included.
+
+The RobotHead Studio MIT license covers the independent software and its
+documentation text. It does not license the underlying design, the converted
+mesh or images of that design. Consult the creator for reuse terms.
+RobotHead Studio is an independent project.
