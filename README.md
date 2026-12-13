@@ -2,7 +2,7 @@
 
 RobotHead Studio is an open-source motion editor for [Will Cogley’s animatronic head](https://nmrobots.com/collections/diy-tools). It coordinates 21 servos across 20 axes using a classic Arduino Nano and two PCA9685 boards. The two jaw servos move together.
 
-[Download the app](https://github.com/ccuiab/RobotHead-Studio/releases/latest) · [English guide (A4 PDF)](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Guide-en.pdf) · [Chinese guide (A4 PDF)](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Guide-zh-CN.pdf) · [Development](DEVELOPMENT.md)
+[Download the app](https://github.com/ccuiab/RobotHead-Studio/releases/latest) · [English guide](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Guide-en.pdf) · [Chinese guide](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Guide-zh-CN.pdf) · [Development](DEVELOPMENT.md)
 
 ## Try a show offline
 
