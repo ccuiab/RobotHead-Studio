@@ -33,7 +33,7 @@ function CadField({ target, label, props }: { target: CalibrationTarget; label: 
   const title = "Model only · 0° = CAD assembly · Positive about " + axis +
     (servo.dof === "jaw_open" ? " · JL and JR share one jaw" : "");
   return <div className="rh-cad" data-custom={value !== standard} title={title}>
-    <label>3D <span>{axis}</span>
+    <label>3D
       <input type="number" data-cad={target} aria-label={"3D " + label + " angle"} step="1"
         aria-valuemin={0} aria-valuemax={359} disabled={busy} value={empty ? "" : value}
         onFocus={e => { onReferenceTarget(target); e.currentTarget.select(); }}

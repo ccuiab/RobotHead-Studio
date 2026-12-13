@@ -33,7 +33,6 @@
   font-size: 12px;
   gap: 5px;
 }
-.rh-cad label span { font: 11px ui-monospace, monospace; }
 .rh-cad input {
   font: inherit;
   font-variant-numeric: tabular-nums;

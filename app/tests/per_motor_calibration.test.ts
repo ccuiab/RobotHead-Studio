@@ -30,6 +30,11 @@ function inspector(applied: Servo, patch: Partial<typeof state> = {}, draft = ap
 
 const disabled = (html: string) => html.match(/data-step="-?1" disabled=""/g)?.length ?? 0;
 
+test("3D calibration labels omit shaft directions on all three angle inputs", () => {
+  const html = inspector(profile.servos.find(s => s.id === "gaze_ud")!);
+  assert.equal(html.match(/<label>3D\s*<input[^>]*data-cad=/g)?.length, 3);
+});
+
 test("first positioning requires an explicit target and all three dials stay read-only until ACK", () => {
   const control = jogControl(servo, state);
   assert.equal(control.canPosition, true);
