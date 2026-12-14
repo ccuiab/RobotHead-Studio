@@ -5,10 +5,21 @@ export function frameThrottle<T>(send: (value: T) => void | Promise<void>) {
   let inFlight = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function schedule() {
-    if (!latest || inFlight || timer !== undefined) return;
+    if (!latest || inFlight) return;
     const wait = 40 - (performance.now() - last);
-    if (wait <= 0) flush();
-    else timer = setTimeout(flush, Math.ceil(wait));
+    if (wait <= 0) {
+      // A renderer tick can get here before a delayed timeout. Send only
+      // the newest sample, and disarm that timeout before it can fire.
+      clearTimeout(timer);
+      flush();
+    } else if (timer === undefined) {
+      // Allow one short early wake-up for coalesced browser timers. Always
+      // check the monotonic deadline again, including after an early wake.
+      timer = setTimeout(() => {
+        timer = undefined;
+        schedule();
+      }, Math.ceil(wait > 8 ? wait - 4 : wait));
+    }
   }
   function settled() {
     inFlight = false;
@@ -31,6 +42,7 @@ export function frameThrottle<T>(send: (value: T) => void | Promise<void>) {
       latest = { value };
       schedule();
     },
+    checkPending: schedule,
     cancel() {
       clearTimeout(timer);
       timer = undefined;

@@ -108,3 +108,28 @@ test("slow serial acknowledgements coalesce seeks without a catch-up burst", asy
   assert.deepEqual(sent, [[0,1], [75,3], [115,4]]);
   ack();
 });
+
+test("a delayed timer yields to a due renderer update without duplicate or early sends", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let clock = 0;
+  t.mock.method(performance, "now", () => clock);
+  const sent: number[] = [];
+  const stream = frameThrottle<number>(value => { sent.push(value); });
+  stream.push(1);
+  clock = 5;
+  stream.push(2);
+  clock = 39.9;
+  stream.checkPending();
+  assert.deepEqual(sent, [1]);
+  clock = 41;
+  stream.push(3);
+  stream.checkPending();
+  t.mock.timers.tick(100);
+  assert.deepEqual(sent, [1, 3]);
+  clock = 45;
+  stream.push(4);
+  stream.cancel();
+  clock = 125;
+  stream.checkPending();
+  assert.deepEqual(sent, [1, 3]);
+});
