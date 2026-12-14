@@ -1,15 +1,15 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, RotateCcw } from "lucide-react";
+import { useRef, useState } from "react";
+import { Minus, Plus, RotateCcw } from "lucide-react";
 import { calibrationFields, calibrationValue, endpoint, type Servo } from "../shared/hardware";
 import { cadAngle } from "../shared/modelCalibration";
 import { servoSpecs } from "../shared/servoSpecs";
 import type { CalibrationTarget } from "./hardwareDraft";
 import { shortName } from "./servoLayout";
-import { calibrationAnchors, calibrationDial, type JogControl } from "./servoCalibration";
+import { calibrationAnchors, calibrationStop, positionStep, type JogControl } from "./servoCalibration";
 
 interface Props {
   referenceTarget: CalibrationTarget | null;
-  turning?: CalibrationTarget | null;
+  referenceShown?: boolean;
   onReferenceTarget: (target: CalibrationTarget | null) => void;
   servo: Servo;
   applied: Servo;
@@ -18,7 +18,7 @@ interface Props {
   busy: boolean;
   linked: boolean;
   onLinked: (enabled: boolean) => void;
-  onStep: (target: CalibrationTarget, delta: -1 | 1) => void;
+  onStep: (delta: -1 | 1) => void;
   onAdopt: (target: CalibrationTarget) => void;
   onPosition: (degrees: number) => void;
   onCadAngle: (target: CalibrationTarget, degrees: number) => void;
@@ -65,160 +65,90 @@ function FirstPosition({ servo, onPosition, busy }: Pick<Props, "servo" | "onPos
   }
   return (
     <div className="rh-first-position">
-      <label>Start
+      <label>
         <input type="number" aria-label="First target angle" value={text} step={1} min={0} max={180}
-          disabled={busy} placeholder="°" onChange={e => setText(e.currentTarget.value)} />
+          disabled={busy} placeholder="0–180" onChange={e => setText(e.currentTarget.value)} />°
       </label>
       <button type="button" disabled={busy || !valid} onClick={position} title="Move only this motor">Move</button>
     </div>
   );
 }
 
-type Drag = { pointer: number; y: number; moved: boolean; selected: boolean };
-type DialProps = Pick<Props, "onReferenceTarget" | "onStep" | "onAdopt" | "servo" | "applied" | "control"> & {
-  target: CalibrationTarget;
-  label: string;
-  selected: boolean;
-  turning: boolean;
-};
-
-function CalibrationDial({ target, label, selected, turning, onReferenceTarget, onStep, onAdopt, servo, applied, control }: DialProps) {
-  const dial = calibrationDial(servo, target, control);
-  const { key, value, lower, upper } = dial;
-  const aligning = dial.aligning && !turning;
-  const pose = calibrationAnchors(servo).find(anchor => anchor.key === key)!.pose.replace(/^Home · /, "");
-  const surface = useRef<HTMLDivElement>(null);
-  const drag = useRef<Drag | null>(null);
-  const wheel = useRef({ time: -Infinity, total: 0, used: false });
-  const step = (delta: -1 | 1) => {
-    if (!dial.step(delta)) return;
-    if (!selected) onReferenceTarget(target);
-    onStep(target, delta);
-  };
-  const clearGesture = () => {
-    drag.current = null;
-    wheel.current.total = 0;
-    wheel.current.used = true;
-  };
-  // Consume at most one degree per wheel gesture, including inertial scroll.
-  // Retain the latch through rerenders, busy transitions and changes of target.
-  useLayoutEffect(() => {
-    const element = surface.current!;
-    function scroll(event: WheelEvent) {
-      const state = wheel.current;
-      const fresh = event.timeStamp - state.time > 180;
-      state.time = event.timeStamp;
-      if (!selected || document.activeElement !== element || event.ctrlKey || event.metaKey ||
-          event.altKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY) || drag.current) {
-        state.used = true;
-        return;
-      }
-      event.preventDefault();
-      if (fresh) { state.total = 0; state.used = false; }
-      if (state.used || control.blocked) { state.used = true; return; }
-      const dy = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 100 : 1);
-      if (state.total * dy < 0) state.total = 0;
-      state.total += dy;
-      if (Math.abs(state.total) >= 32) {
-        state.used = true;
-        step(state.total < 0 ? 1 : -1);
-      }
-    }
-    element.addEventListener("wheel", scroll, { passive: false });
-    const blur = () => { clearGesture(); element.blur(); };
-    window.addEventListener("blur", blur);
-    return () => {
-      element.removeEventListener("wheel", scroll);
-      window.removeEventListener("blur", blur);
-    };
-  });
-  useLayoutEffect(() => { if (!selected) clearGesture(); }, [selected]);
-  // Reaching the existing anchor ends an alignment gesture. Fine adjustment
-  // needs another deliberate gesture rather than leftover travel.
-  useLayoutEffect(clearGesture, [aligning]);
-
-  const displayed = Number.isFinite(value) ? value + "°" : "—";
-  const activeAlignment = selected && aligning;
-  const description = activeAlignment ? "Align " + control.degrees + "° → " + displayed : pose;
-  const buttons = ([1, -1] as const).map(delta => {
-    const action = dial.step(delta);
-    const Icon = delta > 0 ? ChevronUp : ChevronDown;
-    const name = (delta > 0 ? "Increase " : "Decrease ") + label;
-    return <button type="button" key={delta} data-step={delta} disabled={!action} tabIndex={-1}
-      aria-label={name} title={action ? (aligning ? "Align to " : name + " to ") + action.degrees + "°" : name}
-      onClick={() => { surface.current?.focus({ preventScroll: true }); step(delta); }}>
-      <Icon size={17} strokeWidth={2.25} aria-hidden="true" />
+function Position({ control, onStep, first, applied, onPosition, busy }: Props & { first: boolean }) {
+  const { connected, degrees, min, max } = control;
+  const current = connected ? degrees : undefined;
+  const gesture = useRef<number | null>(null);
+  const clear = () => { gesture.current = null; };
+  function stepButton(delta: -1 | 1) {
+    const target = positionStep(control, delta);
+    const Icon = delta > 0 ? Plus : Minus;
+    const name = (delta > 0 ? "Increase" : "Decrease") + " position";
+    return <button type="button" data-step={delta} disabled={target === undefined}
+      aria-label={name} title={target === undefined ? name : name + " to " + target + "°"}
+      onKeyDown={e => { if (e.repeat) e.preventDefault(); }}
+      onClick={() => onStep(delta)}>
+      <Icon size={15} aria-hidden="true" />
     </button>;
-  });
-  return <div className="rh-dial" data-active={selected} data-aligning={activeAlignment}>
-    <div className="rh-dial-face" ref={surface} role="spinbutton" tabIndex={0}
-      aria-label={label + " · " + pose} aria-valuenow={Number.isFinite(value) ? value : undefined}
-      aria-valuetext={displayed + " · " + description} aria-valuemin={Number.isFinite(lower) ? lower : 0}
-      aria-valuemax={Number.isFinite(upper) ? upper : 180} aria-invalid={!Number.isFinite(value) || value < lower || value > upper}
-      aria-disabled={control.blocked || undefined}
-      data-reference-target={target} data-active={selected}
-      title={description + " · Drag up or down, or use ↑ ↓"}
-      onBlur={clearGesture}
-      onPointerDown={e => {
-        if (!e.isPrimary || e.button !== 0) return;
-        e.currentTarget.focus({ preventScroll: true });
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current = { pointer: e.pointerId, y: e.clientY, moved: false, selected };
-        if (!selected) onReferenceTarget(target);
-      }}
-      onPointerMove={e => {
-        const held = drag.current;
-        if (!held || held.pointer !== e.pointerId) return;
-        if (!(e.buttons & 1)) return clearGesture();
-        const dy = held.y - e.clientY;
-        if (control.blocked) {
-          if (Math.abs(dy) > 3) held.moved = true;
-          held.y = e.clientY;
-          return;
-        }
-        if (Math.abs(dy) < 9) return;
-        held.y = e.clientY;
-        held.moved = true;
-        step(dy > 0 ? 1 : -1);
-      }}
-      onPointerUp={e => {
-        const held = drag.current;
-        if (!held || held.pointer !== e.pointerId) return;
-        drag.current = null;
-        if (!held.moved && held.selected) onReferenceTarget(null);
-      }}
-      onPointerCancel={clearGesture} onLostPointerCapture={clearGesture}
-      onClick={e => {
-        if (e.detail !== 0) return;
-        e.currentTarget.focus({ preventScroll: true });
-        onReferenceTarget(selected ? null : target);
+  }
+  return <div className="rh-position" role="group" aria-label="Motor position">
+    <strong>Position</strong>
+    {stepButton(-1)}
+    <input type="range" aria-label="Adjust position by one degree" min={min} max={max} step={1}
+      title="One degree per gesture" disabled={current === undefined || control.blocked}
+      value={current ?? min} data-known={current !== undefined} aria-valuetext={current === undefined ? "Unknown" : current + "°"}
+      onPointerDown={e => { if (e.isPrimary && e.button === 0) gesture.current = e.pointerId; }}
+      onPointerUp={clear} onPointerCancel={clear} onLostPointerCapture={clear} onBlur={clear}
+      onChange={e => {
+        // One degree per gesture, even if a long drag outlasts the ACK guard.
+        if (gesture.current === null || current === undefined) return;
+        const aim = e.currentTarget.valueAsNumber;
+        if (aim === current) return;
+        clear();
+        onStep(aim > current ? 1 : -1);
       }}
       onKeyDown={e => {
-        if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-        if (!["ArrowUp", "ArrowDown", "Enter", " ", "Escape"].includes(e.key)) return;
+        if (!["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", "PageUp", "PageDown", "Home", "End"].includes(e.key)) return;
         e.preventDefault();
-        if (e.repeat && (control.connected || !e.key.startsWith("Arrow"))) return;
-        if (e.key === "ArrowUp" || e.key === "ArrowDown") step(e.key === "ArrowUp" ? 1 : -1);
-        else {
-          clearGesture();
-          onReferenceTarget(selected || e.key === "Escape" ? null : target);
-        }
-      }}>
+        if (!e.key.startsWith("Arrow") || e.repeat || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        onStep(e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : -1);
+      }} />
+    {stepButton(1)}
+    {first ? <FirstPosition servo={applied} busy={busy} onPosition={onPosition} /> :
+      <span className="rh-confirmation" role="status" title="Last acknowledged command">
+        <output aria-label={connected ? "Confirmed command" : "Position unavailable"}>
+          {!connected ? "—" : current === undefined ? "Unknown" : current + "°"}
+        </output>
+      </span>}
+  </div>;
+}
+
+function ReferenceCard({ target, label, props }: { target: CalibrationTarget; label: string; props: Props }) {
+  const { servo, applied, control, referenceTarget, referenceShown, onReferenceTarget, onAdopt } = props;
+  const selected = referenceTarget === target;
+  const { key, value, adopt, lower, upper } = calibrationStop(servo, target, control);
+  const pose = calibrationAnchors(servo).find(anchor => anchor.key === key)!.pose.replace(/^Home · /, "");
+  const allowed = selected && referenceShown && adopt !== undefined;
+  const reason = !selected || !referenceShown ? "Preview " + label + " in 3D first" :
+    !control.connected || control.degrees === undefined ? "Confirm a motor position first" :
+    control.blocked ? "Position unavailable" : control.degrees === value ? "Already set" :
+    !allowed ? "Allowed range " + lower + "–" + upper + "°" : "Set " + label + " to " + adopt + "°";
+  return <div className="rh-reference" data-active={selected}>
+    <button type="button" className="rh-reference-face" aria-pressed={selected}
+      aria-label={"Preview " + label + " · " + pose} title={"Preview " + pose + " in 3D"}
+      data-reference-target={target} data-active={selected}
+      onClick={() => onReferenceTarget(selected ? null : target)}
+      onKeyDown={e => { if (e.key === "Escape") onReferenceTarget(null); }}>
       <span>{label}</span>
-      <strong data-changed={value !== calibrationValue(applied, key)}>{displayed}</strong>
+      <strong data-changed={value !== calibrationValue(applied, key)}>{Number.isFinite(value) ? value + "°" : "—"}</strong>
       <small>{pose}</small>
-    </div>
-    <div className="rh-dial-actions">{buttons}</div>
-    {activeAlignment && <div className="rh-align">
-      {dial.adopt !== undefined ? <button type="button" title={"Use the confirmed angle for " + label}
-        onClick={() => onAdopt(target)}>Use {dial.adopt}°</button> :
-        <span>{control.degrees}° →</span>}
-    </div>}
+    </button>
+    <button type="button" data-set={target} aria-label={"Set " + label} title={reason}
+      disabled={!allowed} onClick={() => onAdopt(target)}>Set</button>
   </div>;
 }
 
 export default function ServoInspector(props: Props) {
-  const { referenceTarget, servo, applied, appliedAddress, control, busy, linked, onLinked, onPosition } = props;
+  const { servo, applied, appliedAddress, control, busy, linked, onLinked } = props;
   const { degrees, connected } = control;
   const routeChanged = endpoint(servo) !== endpoint(applied) || servo.reverse !== applied.reverse;
   const isJaw = servo.dof === "jaw_open";
@@ -228,7 +158,7 @@ export default function ServoInspector(props: Props) {
     control.calibrationOnly && isJaw && linked ? "Disconnect linkage · select Single" :
     control.jawWarning ? "Jaw not aligned" : "";
   const gated = { ...control, blocked: control.blocked || busy || (connected && routeChanged) };
-  const aligning = referenceTarget && referenceTarget !== props.turning && calibrationDial(servo, referenceTarget, gated).aligning;
+  const guarded = { ...props, control: gated };
   return (
     <aside className="servo-inspector rh-calibration" aria-label="Motor calibration" aria-busy={busy}>
       <header className="rh-calibration-heading">
@@ -238,13 +168,7 @@ export default function ServoInspector(props: Props) {
         </div>
         <span className="rh-calibration-endpoint" title="Applied wiring">B{applied.board} {address} CH{applied.ch}</span>
         <div className="rh-calibration-modes">
-          {notice ? <span className="rh-calibration-notice" role="status">{notice}</span> :
-            first ? <FirstPosition servo={applied} busy={busy} onPosition={onPosition} /> :
-            connected && <span className="rh-confirmation" role="status">
-              {aligning ? "Align" : degrees === undefined ? "" : "Confirmed"}
-              <output aria-label="Confirmed command">{degrees === undefined ? "Unknown" : degrees + "°"}</output>
-              {aligning && "→ " + calibrationValue(servo, referenceTarget) + "°"}
-            </span>}
+          {notice && <span className="rh-calibration-notice" role="status">{notice}</span>}
           {isJaw && (
             <select aria-label="Jaw mode" value={linked ? "linked" : "single"} disabled={busy}
               onChange={e => {
@@ -257,11 +181,10 @@ export default function ServoInspector(props: Props) {
           )}
         </div>
       </header>
+      <Position {...guarded} first={!!first} />
       <div className="rh-reference-targets" role="group" aria-label="Calibration">
         {calibrationFields.map(([target, label]) =>
-          <CalibrationDial key={target} target={target} label={label} servo={servo} applied={applied}
-            control={gated} selected={target === referenceTarget} turning={props.turning === target} onReferenceTarget={props.onReferenceTarget}
-            onStep={props.onStep} onAdopt={props.onAdopt} />)}
+          <ReferenceCard key={target} target={target} label={label} props={guarded} />)}
         {calibrationFields.map(([target, label]) =>
           <CadField key={"cad-" + target} target={target} label={label} props={props} />)}
       </div>

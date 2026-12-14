@@ -16,7 +16,7 @@ import {
   type CalibrationReference, type CalibrationTarget,
 } from "./hardwareDraft";
 import { patchServo, type ServoPatch, type ShaftInfo } from "./servoLayout";
-import { calibrationDial, calibrationJogger, jogControl } from "./servoCalibration";
+import { calibrationJogger, calibrationStop, jogControl, positionStep } from "./servoCalibration";
 import MotorTable from "./MotorTable";
 import ServoInspector from "./ServoInspector";
 
@@ -33,6 +33,7 @@ interface Props {
   focusServoId: string;
   onSelectServo: (id: string) => void;
   onEditState: (state: HardwareEditState) => void;
+  shownReference?: CalibrationReference;
   shaftInfo?: Record<string, ShaftInfo>;
   profile: Profile;
   pose: Pose;
@@ -52,7 +53,7 @@ interface Props {
 const hex = (address: number) => address.toString(16).toUpperCase().padStart(2, "0");
 
 export default function Hardware({
-  open, focusServoId, onSelectServo, onEditState, shaftInfo, profile, pose,
+  open, focusServoId, onSelectServo, onEditState, shownReference, shaftInfo, profile, pose,
   profileStatus, review, onReview, boardStatus, angles, emergency, calibration,
   port, logs, save, notify,
 }: Props) {
@@ -66,8 +67,6 @@ export default function Hardware({
   const pingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [linked, setLinked] = useState(true);
   const inFlight = useRef(false);
-  const editEpoch = useRef(0);
-  const [turning, setTurning] = useState<CalibrationTarget | null>(null);
   const [target, setTarget] = useState<{ id: string; key: CalibrationTarget } | null>(null);
   const [source, setSource] = useState("");
   const [beforeRoutes, setBeforeRoutes] = useState<Record<string, Profile>>({});
@@ -82,7 +81,6 @@ export default function Hardware({
   const selected = draft.servos.find(s => s.id === focusServoId)!;
   const referenceTarget = open && target?.id === focusServoId ? target.key : null;
   function chooseTarget(key: CalibrationTarget | null) {
-    if (key !== referenceTarget) editEpoch.current++;
     setTarget(key === null ? null : { id: focusServoId, key });
   }
   const reference = useMemo(() => referenceTarget ? calibrationReference(selected, referenceTarget) : undefined,
@@ -123,7 +121,7 @@ export default function Hardware({
     !["fault", "reconnect", "stopping"].includes(calibration.mode);
   const mismatch = endpoint(selected) !== endpoint(applied) ||
     selected.reverse !== applied.reverse || profile.addresses[applied.board] !== draft.addresses[selected.board];
-  // Only the dials get the guarded one-degree, full electrical range.
+  // Only Position gets the guarded one-degree, full electrical range.
   // Linked jaws, playback and Go Home remain on the applied calibration.
   const jogProfile = port ? profile : preview;
   const motor = jogProfile.servos.find(s => s.id === focusServoId)!;
@@ -142,10 +140,8 @@ export default function Hardware({
     onEditState({ dirty: open && dirty, busy, draft: open ? draft : null, preview: open ? preview : undefined, reference });
   }, [open, dirty, draft, preview, busy, reference, onEditState]);
   useLayoutEffect(() => {
-    editEpoch.current++;
     setLinked(true);
     setTarget(null);
-    return () => { editEpoch.current++; };
   }, [port, emergency, boardStatus, profile, open, focusServoId, wiringChanged, calibration.mode]);
 
   async function run(operation: () => Promise<unknown>) {
@@ -248,39 +244,23 @@ export default function Hardware({
     });
     return degrees;
   }
-  function turnDial(target: CalibrationTarget, delta: -1 | 1) {
-    const dial = calibrationDial(selected, target, control);
-    const move = dial.step(delta);
-    if (!move || inFlight.current || error || (port && (wiringChanged || mismatch))) return;
-    const patch = { [dial.key]: move.degrees };
-    if (!port) {
-      change(focusServoId, patch);
-      return;
-    }
-    // One unqueued step per input. Neither a rejected write nor a reply
-    // arriving after a target/session change may update the draft.
-    const epoch = editEpoch.current;
+  function stepPosition(delta: -1 | 1) {
+    const next = positionStep(control, delta);
+    if (next === undefined || inFlight.current || error || wiringChanged || mismatch) return;
     void run(async () => {
-      setTurning(move.edit ? target : null);
-      try {
-        const accepted = control.calibrationOnly ? await calibrate(move.degrees, false)
-          : await jog(profile, applied, move.degrees, control);
-        if (accepted !== move.degrees) return;
-        if (!control.calibrationOnly) {
-          // Keep the controls unavailable for the full ACK-based guard, never
-          // queue a later movement or let a tap disappear behind a lit arrow.
-          const until = performance.now() + (control.expanded ? 80 : 40);
-          while (performance.now() < until)
-            await new Promise(resolve => setTimeout(resolve, Math.ceil(until - performance.now())));
-        }
-        if (move.edit && epoch === editEpoch.current) change(focusServoId, patch);
-      } finally { setTurning(null); }
+      if (control.calibrationOnly) return calibrate(next, false);
+      if (await jog(profile, applied, next, control) !== next) return;
+      // Keep controls busy through the full ACK guard. Never queue later taps.
+      const until = performance.now() + (control.expanded ? 80 : 40);
+      while (performance.now() < until)
+        await new Promise(resolve => setTimeout(resolve, Math.ceil(until - performance.now())));
     });
   }
+  const referenceShown = !!reference && reference === shownReference;
   function adoptPosition(target: CalibrationTarget) {
-    if (!port || target !== referenceTarget || inFlight.current || error || wiringChanged || mismatch) return;
-    const dial = calibrationDial(selected, target, control);
-    if (dial.adopt !== undefined) change(focusServoId, { [dial.key]: dial.adopt });
+    if (!referenceShown || target !== referenceTarget || inFlight.current || error || wiringChanged || mismatch) return;
+    const stop = calibrationStop(selected, target, control);
+    if (stop.adopt !== undefined) change(focusServoId, { [stop.key]: stop.adopt });
   }
   const home = () => {
     if (canHome) void run(() => {
@@ -392,9 +372,9 @@ export default function Hardware({
           servo={selected} applied={applied} appliedAddress={profile.addresses[applied.board]}
           busy={busy || loading} control={control} linked={linked}
           onLinked={value => { chooseTarget(null); setLinked(value); }}
-          onStep={turnDial} onAdopt={adoptPosition} onPosition={degrees => void run(() => calibrate(degrees, true))}
+          onStep={stepPosition} onAdopt={adoptPosition} onPosition={degrees => void run(() => calibrate(degrees, true))}
           onCadAngle={changeCadAngle}
-          turning={turning} referenceTarget={referenceTarget} onReferenceTarget={chooseTarget} />
+          referenceShown={referenceShown} referenceTarget={referenceTarget} onReferenceTarget={chooseTarget} />
       </div>
 
       <div className="hardware-panel">

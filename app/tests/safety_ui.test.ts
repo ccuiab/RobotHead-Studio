@@ -31,7 +31,7 @@ test("one workspace exposes the connection, wiring, calibration and file actions
   assert.equal((html.match(/data-servo-id=/g) ?? []).length, 21);
   assert.equal((html.match(/data-reference-target="home"/g) ?? []).length, 1);
   assert.match(html, /<output[^>]*>Unknown<\/output>/);
-  assert.equal(html.match(/data-step="-?1" disabled=""/g)?.length, 6);
+  assert.equal(html.match(/data-step="-?1" disabled=""/g)?.length, 2);
 });
 
 test("hardware distinguishes simulated targets and connected acknowledgements, and never displays a measured angle", () => {

@@ -77,32 +77,30 @@ export function jogControl(s: Servo, state: CalibrationState) {
 }
 export type JogControl = ReturnType<typeof jogControl>;
 
-// The dial edits one anchor. When the acknowledged position is elsewhere,
-// each deliberate step only approaches the saved angle, without dragging
-// that anchor along from a different pose.
-export function calibrationDial(servo: Servo, target: CalibrationTarget, control: JogControl) {
+// The only relative move available from Position is one degree from an ACK.
+// The selected 3D reference and any unsaved stops never steer this command.
+export function positionStep(control: JogControl, delta: -1 | 1) {
+  const current = control.degrees;
+  if (!control.connected || control.blocked || current === undefined || !Number.isInteger(current) ||
+      (delta !== -1 && delta !== 1)) return;
+  const next = current + delta;
+  if (Math.min(current, next) < control.min || Math.max(current, next) > control.max) return;
+  return next;
+}
+
+// A jaw's Home aliases its closed endpoint. Set only changes that draft field.
+export function calibrationStop(servo: Servo, target: CalibrationTarget, control: JogControl) {
   const natural = naturalAnchor(servo);
   const key = target === "home" ? natural : target;
   const value = calibrationValue(servo, key);
   const home = defaultAngle(servo);
   const lower = key === "min" ? 0 : (key === "max" && natural === "home" ? home : servo.min) + 1;
   const upper = key === "max" ? 180 : (key === "min" && natural === "home" ? home : servo.max) - 1;
-  const current = control.connected ? control.degrees : value;
-  const aligning = control.connected && current !== undefined && current !== value;
-  const inRange = (n: number) => n >= lower && n <= upper;
-  const safe = (n: number) => !control.connected || (n >= control.min && n <= control.max);
-  const ready = !control.blocked && validCalibration(servo) && current !== undefined && safe(current);
-  function step(delta: -1 | 1) {
-    if (!ready || current === undefined || (delta !== -1 && delta !== 1)) return;
-    const next = current + delta;
-    if (!safe(next)) return;
-    if (aligning) return delta === Math.sign(value - current) ? { degrees: next, edit: false } : undefined;
-    return inRange(next) ? { degrees: next, edit: true } : undefined;
-  }
-  return { key, value, lower, upper, aligning, step,
-    // A mechanism may reach its stop sooner than the old calibration.
-    // Only an explicit choice may adopt that already-confirmed position.
-    adopt: ready && aligning && current !== undefined && inRange(current) ? current : undefined };
+  const current = control.degrees;
+  const adopt = control.connected && !control.blocked && validCalibration(servo) &&
+    current !== undefined && Number.isInteger(current) && current !== value &&
+    current >= Math.max(lower, control.min) && current <= Math.min(upper, control.max) ? current : undefined;
+  return { key, value, lower, upper, adopt };
 }
 
 function checkJawCommand(profile: Profile, servo: Servo, control: JogControl, command: string) {

@@ -268,6 +268,7 @@ interface Props {
   selectedServoId: string;
   angles?: Record<string, number>;
   reference?: CalibrationReference;
+  onReferenceShown?: (reference?: CalibrationReference) => void;
   connected: boolean;
   routingDraft: Profile | null;
   shortcutsDisabled: boolean;
@@ -307,7 +308,7 @@ export default function Viewport(props: Props) {
     const shortcut = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const field = e.target instanceof HTMLElement &&
-        (e.target.isContentEditable || e.target.closest("input,select,textarea,[role=textbox],[role=spinbutton]"));
+        (e.target.isContentEditable || e.target.closest("input,select,textarea,[role=textbox],[data-reference-target]"));
       if (
         live.current.shortcutsDisabled ||
         e.defaultPrevented ||
@@ -382,6 +383,18 @@ export default function Viewport(props: Props) {
 
       let dirtyFrames = 2;
       let paintedRoot = false;
+      // A selected card is not enough to enable Set. The corresponding frame
+      // must have rendered successfully, including after a lost WebGL context.
+      let shownReference: CalibrationReference | undefined;
+      const clearReference = () => {
+        shownReference = undefined;
+        live.current.onReferenceShown?.();
+      };
+      renderer.domElement.addEventListener("webglcontextlost", clearReference);
+      cleanup.push(() => {
+        renderer.domElement.removeEventListener("webglcontextlost", clearReference);
+        clearReference();
+      });
       const controls = new OrbitControls(camera, renderer.domElement);
       const markDirty = () => {
         dirtyFrames = 2;
@@ -879,6 +892,10 @@ export default function Viewport(props: Props) {
           lastTime = now;
           if (dirtyFrames > 0) {
             renderer.render(scene, camera);
+            if (root && shownReference !== state.reference && !renderer.getContext().isContextLost()) {
+              shownReference = state.reference;
+              state.onReferenceShown?.(shownReference);
+            }
             dirtyFrames--;
             if (root && !paintedRoot) {
               paintedRoot = true;

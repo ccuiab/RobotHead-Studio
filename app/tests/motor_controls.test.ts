@@ -57,24 +57,24 @@ test("the jaw link marks its partner only when the selected jaw can be paired", 
   }
 });
 
-test("dials only approach a different known angle and changing a connected route prevents movement", () => {
+test("Position is independent of the selected stop and changing a connected route prevents movement", () => {
   const profile = defaults(), applied = profile.servos[0];
   const render = (patch = {}, degrees = applied.min) => renderToStaticMarkup(createElement(ServoInspector, {
-    referenceTarget: "min", onReferenceTarget: noop,
+    referenceTarget: "min", referenceShown: true, onReferenceTarget: noop,
     servo: { ...applied, ...patch }, applied, appliedAddress: profile.addresses[applied.board],
     busy: false, linked: true,
     control: jogControl(applied, { ...state, wide: true, angles: { [endpoint(applied)]: degrees } }),
     ...inspectorHandlers,
   }));
   const atMin = render({ min: 0 });
-  assert.match(atMin, /data-step="1" disabled=""[^>]*aria-label="Increase Min"/);
-  assert.match(atMin, /title="Align to 89°"/);
-  assert.match(atMin, /Use 90°/);
+  assert.match(atMin, /title="Increase position to 91°"/);
+  assert.match(atMin, /title="Decrease position to 89°"/);
+  assert.match(atMin, /Set Min to 90°/);
   for (const patch of [{ ch: 15 }, { reverse: !applied.reverse }]) {
     const locked = render(patch, applied.mid);
     assert.match(locked, /Apply wiring first/);
-    assert.equal(locked.match(/data-step="-?1" disabled=""/g)?.length, 6);
-    assert.doesNotMatch(locked, /Use [0-9]/);
+    assert.equal(locked.match(/data-step="-?1" disabled=""/g)?.length, 2);
+    assert.equal(locked.match(/data-set="\w+"[^>]*disabled=""/g)?.length, 3);
   }
 });
 
@@ -87,8 +87,8 @@ test("jaw link state stays visible and only the separate motor can extend an app
   }));
   const linked = render(true);
   assert.ok(linked.includes("JL + JR"));
-  assert.match(linked, /data-step="1" disabled=""[^>]*aria-label="Increase Max"/);
+  assert.match(linked, /data-step="1" disabled=""[^>]*aria-label="Increase position"/);
   const single = render(false);
-  assert.ok(single.includes("Increase Max to " + (servo.max + 1) + "°"));
+  assert.ok(single.includes("Increase position to " + (servo.max + 1) + "°"));
   assert.equal((single.match(/role="status"/g) ?? []).length, 1);
 });
