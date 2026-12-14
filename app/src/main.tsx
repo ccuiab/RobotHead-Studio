@@ -1056,7 +1056,7 @@ function Studio() {
           open={hardwareOpen}
           deviceHost={deviceHost} motionHost={motionHost}
           beforeHome={() => { enable(false); stop(); }}
-          openHardware={config}
+          onAddressEdit={() => { enable(false); stop(); }}
           sync={sync}
           syncLocked={previewKind !== null || !!syncLockReason}
           syncLockReason={syncLockReason}

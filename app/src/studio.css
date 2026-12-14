@@ -1398,7 +1398,11 @@ button.lock-state:hover { background: #373436; }
 }
 .hw-usb { border-bottom: 1px solid var(--border); padding-bottom: 13px; margin-bottom: 12px; }
 .hw-usb select { min-width: 0; }
-.connect-popover .edit-boards, .connect-popover .hw-error { display: block; margin-top: 10px; }
+.devices summary[data-pending="true"] { border-color: #dcac61; }
+.connect-popover .hw-error { display: block; margin-top: 10px; }
+.address-actions { display: flex; gap: 7px; justify-content: flex-end; align-items: center; margin-top: 10px; }
+.address-actions span { color: #ffd08e; margin-right: auto; }
+.address-actions button { padding-inline: 12px; }
 .motion-host { margin-left: 4px; padding-left: 4px; border-left: 1px solid #47505b; }
 .view-actions .go-home { color: #9ee1df; }
 .view-actions .sync { cursor: pointer; padding: 0 7px; white-space: nowrap; color: #cee0e4; }
