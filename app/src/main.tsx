@@ -168,6 +168,7 @@ function Studio() {
   const hardwareButton = useRef<HTMLButtonElement>(null);
   const [deviceHost, setDeviceHost] = useState<HTMLDivElement | null>(null);
   const [motionHost, setMotionHost] = useState<HTMLDivElement | null>(null);
+  const [shownReference, setShownReference] = useState<HardwareEditState["reference"]>();
   const [hardwareEdits, setHardwareEdits] = useState<HardwareEditState>({ dirty: false, busy: false, draft: null });
   const showPlayhead = view.kind === "timeline" && !hardwareOpen;
   const [selectedServoId, setSelectedServoId] = useState(() => defaultServoForHighlight(profile, expandedGroup ?? ""));
@@ -942,7 +943,7 @@ function Studio() {
           hardwareOpen={hardwareOpen}
           selectedServoId={selectedServoId}
           angles={hardwareOpen ? calibrationAngles : undefined}
-          reference={hardwareOpen ? hardwareEdits.reference : undefined}
+          reference={hardwareOpen ? hardwareEdits.reference : undefined} onReferenceShown={setShownReference}
           connected={!!port}
           routingDraft={hardwareOpen ? hardwareEdits.draft : null}
           shortcutsDisabled={switching || exportOpen}
@@ -1075,7 +1076,7 @@ function Studio() {
             enable(!sync);
           }}
           focusServoId={selectedServoId} onSelectServo={setSelectedServoId}
-          onEditState={setHardwareEdits} shaftInfo={shaftInfo}
+          onEditState={setHardwareEdits} shaftInfo={shaftInfo} shownReference={shownReference}
           profile={profile} profileStatus={profileStatus} review={review}
           onReview={v => { enable(false); stop(); setReview(v); }}
           pose={rest} angles={calibrationAngles}

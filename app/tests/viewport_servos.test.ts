@@ -27,7 +27,7 @@ const state = {
   angles: {}, pose: rest, wide: false, jawLinked: true, busy: false, wiringChanged: false,
 };
 
-test("the selected motor has three direct dials, and locks an unhomed serial endpoint", () => {
+test("the selected motor has three preview cards and one Position slider, and locks an unhomed serial endpoint", () => {
   const profile = defaults(), servo = profile.servos.find(s => s.id === "gaze_lr")!;
   const render = (port = "") => renderToStaticMarkup(createElement(ServoInspector, {
     servo, applied: servo, appliedAddress: profile.addresses[servo.board],
@@ -36,12 +36,13 @@ test("the selected motor has three direct dials, and locks an unhomed serial end
   }));
   const html = render();
   assert.ok(html.includes(servo.id));
-  for (const name of ["Min", "Home", "Max", "Applied wiring", "0x40", "Increase Min", "Decrease Max"])
+  for (const name of ["Min", "Home", "Max", "Applied wiring", "0x40", "Increase position", "Decrease position"])
     assert.ok(html.includes(name), name);
-  assert.doesNotMatch(html, /Extend|Record|type="range"|Command|shaft-spec|shaft-note/);
+  assert.match(html, /type="range"[^>]*disabled=""/);
+  assert.doesNotMatch(html, /Extend|Record|Command|shaft-spec|shaft-note/);
   const unhomed = render("PTY");
   assert.match(unhomed, /<output[^>]+>Unknown<[/]output>/);
-  assert.equal(unhomed.match(/data-step="-?1" disabled=""/g)?.length, 6);
+  assert.equal(unhomed.match(/data-step="-?1" disabled=""/g)?.length, 2);
 });
 
 test("both surfaces share confirmed endpoint, board, profile and one-degree expansion gates", async () => {
