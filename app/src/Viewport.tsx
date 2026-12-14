@@ -276,6 +276,7 @@ interface Props {
   onPick: (g: Group, name: string) => void;
   onManipulate: (patch: Sparse, field: string) => void;
   onSelectServo: (id: string) => void;
+  motionHost: (host: HTMLDivElement | null) => void;
   onCloseHardware: () => void;
   onShaftInfo: (info: Record<string, ShaftInfo>) => void;
 }
@@ -956,7 +957,7 @@ export default function Viewport(props: Props) {
       </div>
     );
   }, [routes, props.overLimitServoIds, props.hardwareOpen, active, idsVisible, showAngles, onSelectServo]);
-  if (!__HAS_CAD__) return null;
+  if (!__HAS_CAD__) return <div className="view-actions no-model" ref={props.motionHost} />;
   return (
     <section className="viewport" ref={viewport} data-calibration-target={props.reference?.target}>
       <div className="viewport-stage">
@@ -966,7 +967,6 @@ export default function Viewport(props: Props) {
         <header className="viewtitle">
           <Box size={17} />
           <strong>{props.hardwareOpen ? props.reference ? "Reference" : "Home" : "Model"}</strong>
-          {props.hardwareOpen && <small>{props.connected ? "Connected" : "Offline"}</small>}
           <small ref={modelLimit} className="model-limit" title="Outside CAD table · Check the actual mechanism." />
         </header>
         {status && <div className="model-state" role="status"><i className="dot" />{status}</div>}
@@ -977,7 +977,8 @@ export default function Viewport(props: Props) {
           </div>
         )}
       </div>
-      {!status && <div className="view-actions">
+      <div className="view-actions">
+        {!status && <>
         <button onClick={() => resetView.current()}>
           <RotateCcw size={13} /> Reset View
         </button>
@@ -988,7 +989,9 @@ export default function Viewport(props: Props) {
           title="Show commanded angles for this pose" onClick={() => setShowMotors(value => !value)}>
           Show Motors
         </button>
-      </div>}
+        </>}
+        <div className="motion-host" ref={props.motionHost} />
+      </div>
     </section>
   );
 }

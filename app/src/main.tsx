@@ -159,13 +159,15 @@ function Studio() {
       { transform: "none" },
     ], timing)];
     const panels = hardwareOpen
-      ? ".hw-usb, .hw-boards, .hw-output .hw-controls, .hardware-panel, .servo-dock, .hardware-footer"
+      ? ".hardware-panel, .servo-dock, .hardware-footer"
       : ".studio-panes, .timeline";
     for (const panel of area.querySelectorAll(panels))
       animations.push(panel.animate([{ opacity: .35 }, { opacity: 1 }], timing));
     return () => animations.forEach(animation => animation.cancel());
   }, [hardwareOpen]);
   const hardwareButton = useRef<HTMLButtonElement>(null);
+  const [deviceHost, setDeviceHost] = useState<HTMLDivElement | null>(null);
+  const [motionHost, setMotionHost] = useState<HTMLDivElement | null>(null);
   const [hardwareEdits, setHardwareEdits] = useState<HardwareEditState>({ dirty: false, busy: false, draft: null });
   const showPlayhead = view.kind === "timeline" && !hardwareOpen;
   const [selectedServoId, setSelectedServoId] = useState(() => defaultServoForHighlight(profile, expandedGroup ?? ""));
@@ -924,18 +926,8 @@ function Studio() {
             <Redo2 size={16} />
           </button>
         </div>
+        <div className="device-host" ref={setDeviceHost} inert={switching} />
         {port && <EmergencyStop onStop={emergencyStop} />}
-        <button className="port-pill" data-connected={!!port}
-          title={port ? "Disconnect " + port : "Choose an Arduino port"}
-          disabled={hardwareEdits.busy || switching}
-          onClick={() => {
-            if (port) void safe(() => window.studio.disconnect());
-            else if (hardwareOpen) workspace.current?.querySelector<HTMLSelectElement>(".connection select")?.focus();
-            else config();
-          }}>
-          <i className={"dot " + (port ? "green" : "")} />
-          {port ? "Connected" : "Offline"}
-        </button>
         <button className="hardware-btn" ref={hardwareButton} aria-pressed={hardwareOpen} disabled={switching || hardwareEdits.busy}
           onClick={() => hardwareOpen ? closeHardware() : config()}>
           <Settings2 size={15} />
@@ -967,6 +959,7 @@ function Studio() {
           overLimitServoIds={overLimitServoIds}
           onShaftInfo={next => setShaftInfo({ ...servoSpecs, ...next })}
           onSelectServo={id => { if (!hardwareEdits.busy) setSelectedServoId(id); }}
+          motionHost={setMotionHost}
           onCloseHardware={closeHardware}
           activeGroup={expandedGroup}
           onPick={selectGroup}
@@ -1050,13 +1043,27 @@ function Studio() {
           showPlayhead={showPlayhead}
           playing={playing && view.kind === "timeline"}
           shortcuts={!switching && !hardwareOpen && !exportOpen}
+          play={() => void safe(() => start())}
+          pause={() => stop()}
+          seek={seek}
+          zero={() => seek(0)}
+          music={() => void safe(music)}
+          commit={commitTimeline}
+          add={put}
+          notify={notify}
+        />
+        <Hardware
+          open={hardwareOpen}
+          deviceHost={deviceHost} motionHost={motionHost}
+          beforeHome={() => { enable(false); stop(); }}
+          openHardware={config}
           sync={sync}
           syncLocked={previewKind !== null || !!syncLockReason}
           syncLockReason={syncLockReason}
           onSync={() => {
-            if (previewRun.current) return;
+            if (previewRun.current || hardwareOpen || hardwareEdits.busy) return;
             if (!port) {
-              notify("Connect a USB port in Hardware.");
+              notify("Select Nano to connect a USB port.");
               return;
             }
             if (!confirmed) { notify(profileWarning); return; }
@@ -1069,17 +1076,6 @@ function Studio() {
             if (reason) { notify(reason); return; }
             enable(!sync);
           }}
-          play={() => void safe(() => start())}
-          pause={() => stop()}
-          seek={seek}
-          zero={() => seek(0)}
-          music={() => void safe(music)}
-          commit={commitTimeline}
-          add={put}
-          notify={notify}
-        />
-        <Hardware
-          open={hardwareOpen}
           focusServoId={selectedServoId} onSelectServo={setSelectedServoId}
           onEditState={setHardwareEdits} shaftInfo={shaftInfo}
           profile={profile} profileStatus={profileStatus} review={review}
