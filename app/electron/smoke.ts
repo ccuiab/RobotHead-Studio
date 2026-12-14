@@ -173,6 +173,7 @@ export async function exercise(
   win.setSize(minimumWidth, minimumHeight);
   await afterPaint();
   await checkTitleBar();
+  await wait("document.querySelector('.toolbar .emergency-stop:disabled')?.offsetWidth > 0");
   win.setSize(initialWidth, initialHeight);
   await afterPaint();
   // Exercise the editor popover without entering Hardware or touching real ports.
@@ -627,7 +628,7 @@ export async function exercise(
   const [originalWidth, originalHeight] = win.getSize();
   const sizes = [[1030, 900], [1440, 900], [1500, 960], win.getMinimumSize()];
   const measurements: { label: string; before: object; after: object }[] = [];
-  const anchors = [".devices summary", hardwareToggle];
+  const anchors = [".devices summary", ".toolbar .emergency-stop", hardwareToggle];
   async function checkLogs(name: string, empty = false) {
     const controls = [...anchors, ".connection .ping", ".viewport canvas", ".servo-inspector"];
     const before = await layoutRects(controls);
@@ -1974,10 +1975,12 @@ export async function exercise(
       port.dispatchEvent(new Event('change', { bubbles:true }));
     }`);
     await click(".toast button");
+    const offlineAnchors = await layoutRects(anchors);
     await click(".connection .accent");
-    await wait("document.querySelector('.devices summary span')?.dataset.online === 'true' && !!document.querySelector('.toolbar .emergency-stop')");
+    await wait("document.querySelector('.devices summary span')?.dataset.online === 'true' && !!document.querySelector('.toolbar .emergency-stop:enabled')");
     await wait("!document.querySelector('details.devices').open && document.querySelectorAll('.devices summary [data-online=true]').length === 3");
     await click(".devices summary");
+    if (JSON.stringify(offlineAnchors) !== JSON.stringify(await layoutRects(anchors))) throw Error("Connection moved STOP or neighboring controls");
     await screenshot("connected-devices", ".connect-popover");
     await click(".devices summary");
     await click(".lock-state");
@@ -2252,10 +2255,10 @@ export async function exercise(
     await wait(`${target}.includes('B0 0x40 CH0') && ${unknown} && ${motionLocked} && !${homeButton}.disabled`);
     await home();
     await wait(`${servoOutput("lid_tl")} === '120°' && ${canStep}`);
-    const connectedAnchors = [...anchors, ".toolbar .emergency-stop"];
-    const toolbar = await layoutRects(connectedAnchors);
+    const toolbar = await layoutRects(anchors);
     await closeServoInspector();
-    if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(connectedAnchors))) throw Error("Connecting displaced the toolbar");
+    if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(anchors))) throw Error("Connecting displaced the toolbar");
+    await wait("!!document.querySelector('.toolbar .emergency-stop:enabled')");
     await click('button[title="Stop and rewind"]');
     const { profile }: ProfileData = await js("window.studio.profile('load')");
     const poseAt = compileTimeline(saved);
@@ -2302,7 +2305,7 @@ export async function exercise(
     await click("dialog.arduino-export .emergency-stop");
     await js('window.studio.send(["PING"])');
     await js("window.studio.disconnect()");
-    await wait("!document.querySelector('.toolbar .emergency-stop') && document.querySelector('.devices summary span')?.dataset.online === 'false'");
+    await wait("!!document.querySelector('.toolbar .emergency-stop:disabled') && document.querySelector('.devices summary span')?.dataset.online === 'false'");
     await click('button[aria-label="Close"]');
     await openServoInspector();
     win.setSize(minWidth, minHeight);

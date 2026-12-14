@@ -919,7 +919,7 @@ function Studio() {
           </button>
         </div>
         <div className="device-host" ref={setDeviceHost} inert={switching} />
-        {port && <EmergencyStop onStop={emergencyStop} />}
+        <EmergencyStop onStop={port ? emergencyStop : undefined} />
         <button className="hardware-btn" aria-label="Hardware" title="Hardware" ref={hardwareButton} aria-pressed={hardwareOpen} disabled={switching || hardwareEdits.busy}
           onClick={() => hardwareOpen ? closeHardware() : config()}>
           <Settings2 size={15} />
