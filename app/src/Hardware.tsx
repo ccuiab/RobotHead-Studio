@@ -34,7 +34,7 @@ interface Props {
   deviceHost?: HTMLDivElement | null;
   motionHost?: HTMLDivElement | null;
   beforeHome?: () => void;
-  openHardware?: () => void;
+  onAddressEdit?: () => void;
   sync?: boolean;
   syncLocked?: boolean;
   syncLockReason?: string;
@@ -64,7 +64,7 @@ const hex = (address: number) => address.toString(16).toUpperCase().padStart(2, 
 export default function Hardware({
   open, focusServoId, onSelectServo, onEditState, shownReference, shaftInfo, profile, pose,
   profileStatus, review, onReview, boardStatus, angles, emergency, calibration,
-  port, logs, save, notify, deviceHost, motionHost, beforeHome, openHardware,
+  port, logs, save, notify, deviceHost, motionHost, beforeHome, onAddressEdit,
   sync, syncLocked, syncLockReason, onSync,
 }: Props) {
   const base = review?.profile ?? profile;
@@ -147,7 +147,7 @@ export default function Hardware({
   const jog = useMemo(() => calibrationJogger(lines => window.studio.send(lines)), []);
 
   useLayoutEffect(() => {
-    onEditState({ dirty: open && dirty, busy, draft: open ? draft : null, preview: open ? preview : undefined, reference });
+    onEditState({ dirty, busy, draft: open ? draft : null, preview: open ? preview : undefined, reference });
   }, [open, dirty, draft, preview, busy, reference, onEditState]);
   useLayoutEffect(() => {
     setLinked(true);
@@ -231,6 +231,17 @@ export default function Hardware({
     notify("Profile applied and saved");
   }
 
+  // Never commit unrelated calibration, channel or direction edits from
+  // the toolbar. A profile awaiting review still needs the full Apply flow.
+  async function applyAddresses() {
+    if (!confirmed || !pendingAddress || addressError) return;
+    const { addresses } = draft;
+    await save(validProfile({ ...profile, addresses }));
+    setEdits(previous => previous && { ...previous, addresses });
+    setAddressText(null);
+    notify("Board addresses saved");
+  }
+
   async function importProfile() {
     const next = await window.studio.profile("import");
     if (!next) return;
@@ -312,6 +323,8 @@ export default function Hardware({
     emergency && !control.calibrationOnly ? "Locked" :
     control.jawWarning ? "Jaw link locked" : outside && !control.expanded ? "Out of range" : "";
   const frameLock = port && !emergency ? frameInterlock(profile, angles) : "";
+  const syncHint = open ? "Leave Hardware to sync" : pendingAddress
+    ? "Apply or discard the board addresses first" : syncLockReason || frameLock || undefined;
   const available = port ? [port] : ports;
   const locked = !port || emergency;
   const connection = (
@@ -320,7 +333,8 @@ export default function Hardware({
         onToggle={e => {
           if (e.currentTarget.open && !port) void refresh().catch(e => notify(String(e)));
         }}>
-        <summary title="Port and board addresses">
+        <summary data-pending={pendingAddress}
+          title={pendingAddress ? "Unapplied board addresses" : "Port and board addresses"}>
           <span data-online={!!port} title={port || "Offline"} aria-label={port ? "Nano connected " + port : "Nano offline"}>
             <i className="dot" />Nano
           </span>
@@ -373,11 +387,12 @@ export default function Hardware({
                   <b>B{i}</b>
                   <span>0x</span>
                   <input aria-label={"Board " + i + " address"} title={"Applied 0x" + hex(profile.addresses[i])}
-                    value={value} disabled={!open || busy || loading} spellCheck={false}
+                    value={value} disabled={busy || loading} spellCheck={false}
                     aria-invalid={!Number.isFinite(draft.addresses[i]) || draft.addresses[0] === draft.addresses[1]}
                     onFocus={e => e.target.select()}
                     onChange={e => {
                       const text = e.target.value.trim().replace(/^0x/i, "").toUpperCase();
+                      if (sync) onAddressEdit?.();
                       setAddressText(addr.map((a, j) => i === j ? text : a));
                     }} />
                   <small data-online={!changed && !!port && boardStatus.boards[i]} data-pending={changed}>{status}</small>
@@ -385,11 +400,16 @@ export default function Hardware({
               })}
             </div>
           </div>
-          {!open && <button className="edit-boards" disabled={busy} onClick={() => {
-            openHardware?.();
-            requestAnimationFrame(() => devices.current?.querySelector("input")?.focus());
-          }}>Edit in Hardware</button>}
-          {open && addressError && <span className="hw-error">{addressError}</span>}
+          {addressError && <span className="hw-error" role="alert">{addressError}</span>}
+          {addressText && draft.addresses.some((a, i) => a !== current.addresses[i]) &&
+            <div className="address-actions">
+              {!confirmed && <span>Review the hardware profile first.</span>}
+              <button disabled={busy} title="Discard address edits"
+                onClick={() => setAddressText(null)}>Discard</button>
+              <button className="accent" title="Apply board addresses only"
+                disabled={busy || !confirmed || !pendingAddress || !!addressError}
+                onClick={() => void run(applyAddresses)}>Apply</button>
+            </div>}
         </div>
       </details>
       {locked ? <button className="lock-state" data-state="locked" title={port ? lockReason || "Motion locked" : "Offline"}
@@ -414,8 +434,8 @@ export default function Hardware({
         !canHome && lockReason ? lockReason : "Move all motors to their saved home positions"}>
       <Home size={14} />Go Home
     </button>
-    <label className="sync" title={open ? "Leave Hardware to sync" : syncLockReason || frameLock || undefined}>
-      <input type="checkbox" checked={!!sync && !open} disabled={open || busy || !!frameLock || syncLocked}
+    <label className="sync" title={syncHint}>
+      <input type="checkbox" checked={!!sync && !open} disabled={open || busy || pendingAddress || !!frameLock || syncLocked}
         aria-description={syncLockReason || frameLock || undefined} onChange={onSync} />
       Sync to Robot
     </label>

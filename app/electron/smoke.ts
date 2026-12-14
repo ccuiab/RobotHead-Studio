@@ -173,8 +173,38 @@ export async function exercise(
   win.setSize(minimumWidth, minimumHeight);
   await afterPaint();
   await checkTitleBar();
+  await wait("document.querySelector('.toolbar .emergency-stop:disabled')?.offsetWidth > 0");
   win.setSize(initialWidth, initialHeight);
   await afterPaint();
+  // Exercise the editor popover without entering Hardware or touching real ports.
+  const addressInput = '[aria-label="Board 1 address"]';
+  const addressApply = ".address-actions .accent";
+  await click(".devices summary");
+  await wait(`document.querySelector('.devices').open && !document.querySelector('${addressInput}').disabled &&
+    !document.querySelector('.edit-boards, .address-actions, .hardware-panel')`);
+  for (const bad of ["40", "78", "gg"]) {
+    await enterValue(addressInput, bad);
+    await wait(`document.querySelector('${addressApply}')?.disabled && !!document.querySelector('.devices .hw-error')`);
+  }
+  await enterValue(addressInput, "0x42");
+  await wait(`!document.querySelector('${addressApply}').disabled && document.querySelector('.sync input').disabled`);
+  await screenshot("edit-board-addresses", ".connect-popover");
+  await click(".devices summary");
+  await wait("!!document.querySelector('.devices summary[data-pending=true]')");
+  await click(".devices summary");
+  await click('.address-actions [title="Discard address edits"]');
+  await wait(`!document.querySelector('.address-actions') && document.querySelector('${addressInput}').value === '41'`);
+  for (const value of ["42", "41"]) {
+    await enterValue(addressInput, value);
+    await click(addressApply);
+    await wait(`!document.querySelector('.address-actions, .hardware-panel') &&
+      document.querySelector('${addressInput}').title === 'Applied 0x${value}'`);
+    const written = JSON.parse(await fs.readFile(files.appliedProfile, "utf8"));
+    if (written.addresses[1] !== parseInt(value, 16)) throw Error("Toolbar address did not persist");
+  }
+  await click(".devices summary");
+  await click(".toast button");
+  await wait(`${blank} && !document.querySelector('.toast, .devices[open]')`);
   const controls = ['.summary-heading', '.groups', '.step-strip', '.clip-save', '.timeline'];
   const original = await stable(controls);
   await click('[aria-label="Include Eyes"]');
@@ -598,7 +628,7 @@ export async function exercise(
   const [originalWidth, originalHeight] = win.getSize();
   const sizes = [[1030, 900], [1440, 900], [1500, 960], win.getMinimumSize()];
   const measurements: { label: string; before: object; after: object }[] = [];
-  const anchors = [".devices summary", hardwareToggle];
+  const anchors = [".devices summary", ".toolbar .emergency-stop", hardwareToggle];
   async function checkLogs(name: string, empty = false) {
     const controls = [...anchors, ".connection .ping", ".viewport canvas", ".servo-inspector"];
     const before = await layoutRects(controls);
@@ -782,6 +812,22 @@ export async function exercise(
     await screenshot("eye-pan", ".servo-inspector");
     const servo = displayProfile.servos.find(s => s.id === "gaze_lr")!;
     const idx = displayProfile.servos.indexOf(servo);
+    // Address Apply must neither commit nor discard a pending servo calibration.
+    await enterValue(tableAngle(servo.id, "min"), "45");
+    await click(".devices summary");
+    for (const value of ["42", "41"]) {
+      await enterValue(addressInput, value);
+      await click(addressApply);
+      await wait(`!document.querySelector('.address-actions') &&
+        document.querySelector('${addressInput}').title === 'Applied 0x${value}' &&
+        document.querySelector('${tableAngle(servo.id, "min")}').value === '45'`);
+      const applied = JSON.parse(await fs.readFile(files.appliedProfile, "utf8"));
+      if (applied.servos[idx].min !== servo.min) throw Error("Address edit committed a motor draft");
+    }
+    await click(".devices summary");
+    await click(discardButton);
+    await click(".toast button");
+    await wait(`document.querySelector('${tableAngle(servo.id, "min")}').value === '44'`);
     const order: string[] = await js("Array.from(document.querySelectorAll('.motor'), row => row.dataset.servoId)");
     for (const id of order) {
       await click(row(id) + " .rh-motors-select");
@@ -1929,10 +1975,12 @@ export async function exercise(
       port.dispatchEvent(new Event('change', { bubbles:true }));
     }`);
     await click(".toast button");
+    const offlineAnchors = await layoutRects(anchors);
     await click(".connection .accent");
-    await wait("document.querySelector('.devices summary span')?.dataset.online === 'true' && !!document.querySelector('.toolbar .emergency-stop')");
+    await wait("document.querySelector('.devices summary span')?.dataset.online === 'true' && !!document.querySelector('.toolbar .emergency-stop:enabled')");
     await wait("!document.querySelector('details.devices').open && document.querySelectorAll('.devices summary [data-online=true]').length === 3");
     await click(".devices summary");
+    if (JSON.stringify(offlineAnchors) !== JSON.stringify(await layoutRects(anchors))) throw Error("Connection moved STOP or neighboring controls");
     await screenshot("connected-devices", ".connect-popover");
     await click(".devices summary");
     await click(".lock-state");
@@ -2207,10 +2255,10 @@ export async function exercise(
     await wait(`${target}.includes('B0 0x40 CH0') && ${unknown} && ${motionLocked} && !${homeButton}.disabled`);
     await home();
     await wait(`${servoOutput("lid_tl")} === '120°' && ${canStep}`);
-    const connectedAnchors = [...anchors, ".toolbar .emergency-stop"];
-    const toolbar = await layoutRects(connectedAnchors);
+    const toolbar = await layoutRects(anchors);
     await closeServoInspector();
-    if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(connectedAnchors))) throw Error("Connecting displaced the toolbar");
+    if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(anchors))) throw Error("Connecting displaced the toolbar");
+    await wait("!!document.querySelector('.toolbar .emergency-stop:enabled')");
     await click('button[title="Stop and rewind"]');
     const { profile }: ProfileData = await js("window.studio.profile('load')");
     const poseAt = compileTimeline(saved);
@@ -2241,12 +2289,23 @@ export async function exercise(
     await selectCard("Look Left");
     await drawStroke();
     await wait(`!(${previewing}) && !document.querySelector('.sync input').checked`);
+    // Change addresses from the connected editor and confirm the lock before export.
+    await click(".devices summary");
+    for (const value of ["43", "41"]) {
+      await enterValue(addressInput, value);
+      await click(addressApply);
+      await wait(`!document.querySelector('.hardware-panel, .address-actions') &&
+        !!document.querySelector('.lock-state[data-state=locked]') &&
+        document.querySelector('${addressInput}').title === 'Applied 0x${value}' &&
+        document.querySelector('.logs pre').textContent.includes('ADDR,40,${value}')`);
+    }
+    await click(".devices summary");
     menu("exportArduino");
     await wait("document.querySelector('dialog.arduino-export')?.open && document.querySelector('.sync input')?.checked === false");
     await click("dialog.arduino-export .emergency-stop");
     await js('window.studio.send(["PING"])');
     await js("window.studio.disconnect()");
-    await wait("!document.querySelector('.toolbar .emergency-stop') && document.querySelector('.devices summary span')?.dataset.online === 'false'");
+    await wait("!!document.querySelector('.toolbar .emergency-stop:disabled') && document.querySelector('.devices summary span')?.dataset.online === 'false'");
     await click('button[aria-label="Close"]');
     await openServoInspector();
     win.setSize(minWidth, minHeight);

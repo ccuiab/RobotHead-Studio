@@ -6,6 +6,7 @@ import { Group } from "three";
 import { commandedAngles, defaults, frames, loadProfileData } from "../shared/hardware";
 import { newProject, rest } from "../shared/model";
 import Hardware from "../src/Hardware";
+import EmergencyStop from "../src/EmergencyStop";
 import ExportDialog from "../src/ExportDialog";
 import { castsPartShadow, watchContextRestore } from "../src/Viewport";
 import { dropPosition } from "../electron/smoke";
@@ -67,6 +68,7 @@ test("a locked export dialog disables both copy and save while retaining the con
     project:newProject(), profile:defaults(), firmwareSource:"", soundtrackMs:0, allowed,
     close:noop, notify:noop, onStop:noop,
   }));
+  assert.match(render(true), />Standalone Firmware<\/button>.*>Live Firmware<\/button>/s);
   const actions = render(false).split('<footer class="export-actions">')[1];
   assert.equal(actions.match(/disabled=""/g)?.length, 2);
   assert.match(render(false), /Motion and Arduino export locked/);
@@ -112,4 +114,12 @@ test("both workspaces show board and lock states, with sync unavailable in Hardw
     assert.equal(/type="checkbox" disabled=""/.test(html.split('class="sync"')[1].split('<\/label>')[0]), open);
     assert.doesNotMatch(html, /Control.*Single motor/);
   }
+});
+
+test("STOP stays visible offline and becomes actionable with a connected handler", () => {
+  const offline = renderToStaticMarkup(createElement(EmergencyStop, {}));
+  const connected = renderToStaticMarkup(createElement(EmergencyStop, { onStop: noop }));
+  for (const markup of [offline, connected]) assert.match(markup, /aria-label="Emergency stop".*STOP/);
+  assert.match(offline, /disabled="".*Connect Nano/);
+  assert.doesNotMatch(connected, /disabled=""/);
 });

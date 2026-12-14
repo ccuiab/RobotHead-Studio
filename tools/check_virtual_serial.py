@@ -152,7 +152,7 @@ def main():
         assert not any(line.startswith(("F,", "H,", "J,", "RESUME")) for line in lines[:lines.index("HOME,3")])
         assert lines.count("HOME,3") == 4 and lines.count("RESUME") == 3
         assert [line for line in lines if line.startswith("ADDR,")] == [
-            "ADDR,40,41", "ADDR,40,42", "ADDR,40,41",
+            "ADDR,40,41", "ADDR,40,42", "ADDR,40,41", "ADDR,40,43", "ADDR,40,41",
         ]
         assert [line for line in lines if line.startswith("J,")] == [
             "J,0,0,119", "J,0,0,120", "J,1,0,89", "J,1,0,88",
@@ -164,6 +164,8 @@ def main():
         remap = lines.index("ADDR,40,42")
         restore = lines.index("ADDR,40,41", remap)
         assert lines[remap - 1] == lines[restore - 1] == "STOP"
+        editor_remap = lines.index("ADDR,40,43")
+        assert lines[editor_remap - 1:editor_remap + 3] == ["STOP", "ADDR,40,43", "STOP", "ADDR,40,41"]
         factory = json.loads((ROOT / "app/shared/hardware_profile.json").read_text())["servos"]
         homes = [line for line in lines if line.startswith("H,")]
         assert len(homes) == 6
