@@ -23,6 +23,8 @@ import { addressCommand, loadProfileData, profileWarning, validProfile } from ".
 import { ProfileStore, rememberHardwareProfile } from "./profileStore";
 import type { Action, AudioFile, CalibrationRequest } from "../shared/bridge";
 
+const windows = process.platform === "win32";
+const captionHeight = 48;
 const smoke = process.argv.includes("--studio-smoke");
 const preview = process.argv.includes("--studio-preview");
 const smokeTools = smoke ? import("./smoke") : null;
@@ -143,6 +145,10 @@ function confirmDiscard() {
   );
 }
 function handlers() {
+  if (windows) ipcMain.on("show-app-menu", ({sender}) => {
+    if (sender === win.webContents)
+      Menu.getApplicationMenu()?.popup({ window: win, x: 8, y: captionHeight });
+  });
   const profiles = new ProfileStore(smokeFiles?.appliedProfile ?? path.join(app.getPath("userData"), "hardware_profile.json"), saveJSON);
   let updatingProfile = false;
   async function updateProfile<T>(operation: () => Promise<T>) {
@@ -292,7 +298,11 @@ function handlers() {
 }
 async function createWindow() {
   win = new BrowserWindow({
-    show: !smoke,
+    show: !smoke && !windows,
+    ...(windows && {
+      titleBarStyle: "hidden",
+      titleBarOverlay: { color: "#20252b", symbolColor: "#e3e8ed", height: captionHeight },
+    }),
     width: 1500,
     height: 960,
     minWidth: 1030,
@@ -307,6 +317,8 @@ async function createWindow() {
       backgroundThrottling: false,
     },
   });
+  // Keep menu accelerators registered while the toolbar button owns menu access.
+  if (windows) win.setMenuBarVisibility(false);
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   win.on("close", (e) => {
@@ -319,6 +331,7 @@ async function createWindow() {
       if (level === 3) errors.push(message);
     });
   await win.loadURL("studio://local/index.html");
+  if (windows && !smoke) win.show();
   if (smoke) {
     const devices = await serial.ports();
     const hasCad = existsSync(path.join(app.getAppPath(), "dist/models/robot_head.glb"));

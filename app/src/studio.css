@@ -122,6 +122,40 @@ small {
   box-shadow: 0 1px #313841;
   z-index: 2;
 }
+.app-menu { display: none; }
+.studio[data-windows="true"] {
+  --toolbar-height: 48px;
+}
+.studio[data-windows="true"] .toolbar {
+  /* Reserve the native minimize, maximize and close region, including at high DPI. */
+  padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 144px)) + 8px);
+  gap: 8px;
+  padding-left: 8px;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+.studio[data-windows="true"] .toolbar > :not(.brand) {
+  -webkit-app-region: no-drag;
+}
+.studio[data-windows="true"] .app-menu {
+  display: inline-flex;
+  background: transparent;
+  border-color: transparent;
+  padding: 6px;
+}
+.studio[data-windows="true"] .app-menu:hover { background: var(--control); }
+@media (max-width: 1480px) {
+  .studio[data-windows="true"] .brand { display: none; }
+}
+@media (max-width: 1310px) {
+  .studio[data-windows="true"] .tools button span { display: none; }
+  .studio[data-windows="true"] .tools button { padding-inline: 5px; }
+}
+@media (max-width: 1150px) {
+  .studio[data-windows="true"] .toolbar { gap: 6px; }
+  .studio[data-windows="true"] .hardware-btn span { display: none; }
+  .studio[data-windows="true"] .project-title input { width: 86px; }
+}
 .brand {
   display: flex;
   align-items: center;

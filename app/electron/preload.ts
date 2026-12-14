@@ -8,6 +8,7 @@ function listen<T>(channel: string, cb: (v: T) => void) {
   };
 }
 const api: StudioAPI = {
+  ...(process.platform === "win32" && { showAppMenu: () => ipcRenderer.send("show-app-menu") }),
   openProject: () => ipcRenderer.invoke("project-open"),
   saveProject: (p, as, path) => ipcRenderer.invoke("project-save", p, as, path),
   reloadAudio: (p) => ipcRenderer.invoke("reload-audio", p),

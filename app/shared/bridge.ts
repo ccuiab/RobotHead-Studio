@@ -33,6 +33,7 @@ export interface CalibrationRequest {
   expanded: boolean;
 }
 export interface StudioAPI {
+  showAppMenu?(): void;
   openProject(): Promise<{
     path: string;
     project: Project;
