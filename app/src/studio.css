@@ -913,44 +913,24 @@ small {
 .properties.empty { color: var(--mute); }
 .properties .module-badges { flex-wrap: nowrap; }
 .properties label, .properties .prop-total { display: inline-flex; align-items: center; gap: 4px; }
-.properties .prop-start {
-  --timing-label: #a5c7ed;
-  --timing-text: #e1efff;
-  --timing-fill: #213349;
-  --timing-border: #53769c;
-}
-.properties .prop-step {
-  --timing-label: #91ddd4;
-  --timing-text: #d1fff9;
-  --timing-fill: #193637;
-  --timing-border: #407974;
-}
-.properties .prop-gap {
-  --timing-label: #c6b7e9;
-  --timing-text: #f0e9ff;
-  --timing-fill: #302b41;
-  --timing-border: #6d608b;
-}
-.properties :is(.prop-start, .prop-step, .prop-gap) {
-  color: var(--timing-label);
-  font-weight: 500;
-}
+.properties :is(.prop-start, .prop-step, .prop-gap) { font-weight: 500; }
+.properties .prop-step { color: var(--accent); }
 .properties :is(.prop-start, .prop-step, .prop-gap) input {
   height: 25px;
   padding: 2px 5px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--timing-text);
-  background: var(--timing-fill);
-  border-color: var(--timing-border);
+  color: #e3e8ed;
+  background: #292f37;
+  border-color: #46515c;
 }
 .properties :is(.prop-start, .prop-step, .prop-gap) input:focus {
-  outline: 2px solid var(--timing-label);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
-  border-color: var(--timing-label);
+  border-color: var(--accent);
 }
 .properties :is(.prop-start, .prop-step, .prop-gap):focus-within {
-  color: var(--timing-text);
+  color: var(--accent);
 }
 .properties output { font-variant-numeric: tabular-nums; }
 .properties .prop-total output { color: #e3e8ed; font-weight: 600; }

@@ -342,8 +342,12 @@ export async function exercise(
         const gaps = row.querySelectorAll('.prop-gap input');
         const start = row.querySelector('.prop-start input');
         if (!start || steps.length !== 4 || gaps.length !== 3) return false;
-        const styles = [start, steps[0], gaps[0]].map(el => getComputedStyle(el));
-        return new Set(styles.map(s => s.backgroundColor)).size === 3 &&
+        const styles = [start, ...steps, ...gaps].map(el => getComputedStyle(el));
+        const label = el => getComputedStyle(el.parentElement).color;
+        return new Set(styles.map(s => s.backgroundColor)).size === 1 &&
+          new Set(styles.map(s => s.borderColor)).size === 1 &&
+          new Set(styles.map(s => s.color)).size === 1 &&
+          label(start) === label(gaps[0]) && label(start) !== label(steps[0]) &&
           styles.every(s => s.height === styles[0].height && s.fontSize === styles[0].fontSize &&
             s.fontWeight === styles[0].fontWeight && s.borderRadius === styles[0].borderRadius) &&
           row.querySelector('.prop-total + button')?.ariaLabel === 'Delete' &&
