@@ -8,7 +8,6 @@ import {
   ZoomIn,
   Trash2,
   Timer,
-  Link2,
 } from "lucide-react";
 import {
   tracks,
@@ -89,10 +88,6 @@ type Props = {
   playing: boolean;
   switching?: boolean;
   shortcuts: boolean;
-  sync: boolean;
-  syncLocked?: boolean;
-  syncLockReason?: string;
-  onSync: () => void;
   play: () => void;
   pause: () => void;
   seek: (t: number) => void;
@@ -205,10 +200,6 @@ export default function Timeline({
   playing,
   switching,
   shortcuts,
-  sync,
-  syncLocked,
-  syncLockReason,
-  onSync,
   play,
   pause,
   seek,
@@ -599,11 +590,6 @@ export default function Timeline({
           <Music2 size={14} />
           Import Audio
         </button>
-        <label className="sync" title={syncLockReason || undefined}>
-          <input type="checkbox" checked={sync} disabled={syncLocked} aria-description={syncLockReason || undefined} onChange={onSync} />
-          <Link2 size={13} />
-          Sync to Robot
-        </label>
         {nextClash && (
           <button className="interference-warning" disabled={!!ghost}
             title={"Inspect next interference offline\nRough CAD check only. Verify on the real mechanism.\n" + nextClash.message}

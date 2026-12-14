@@ -135,7 +135,7 @@ export async function exercise(
     document.querySelector('.editor-pane').getBoundingClientRect().left === 0`);
   else await wait(`${hasPlayhead} && document.documentElement.dataset.modelReady === 'yes' &&
     JSON.stringify(Array.from(document.querySelectorAll('.view-actions button'), b => b.textContent.trim())) ===
-      JSON.stringify(['Reset View', 'X-Ray (X)', 'Show Motors']) &&
+      JSON.stringify(['Reset View', 'X-Ray (X)', 'Show Motors', 'Go Home']) &&
     !document.querySelector('.model-state, .statusbar') && !document.body.innerText.includes('Model ready')`);
   const blank = `document.title === "Untitled · RobotHead Studio" &&
     document.querySelector('.project-title input').value === 'Untitled' &&
@@ -203,7 +203,7 @@ export async function exercise(
     await wait(`document.querySelectorAll('.motor').length === 21 && !document.querySelector('.sync input').checked`);
     if (hasCad) await wait(`document.querySelector('.viewtitle strong')?.textContent === 'Home' &&
       !${parts} && !document.querySelector('.viewport').dataset.calibrationTarget`);
-    const hardware = ['.hardware-bar', '.hardware-panel', '.rh-motors-scroll', '.servo-dock', '.hardware-footer'];
+    const hardware = ['.toolbar', '.hardware-panel', '.rh-motors-scroll', '.servo-dock', '.hardware-footer'];
     const prior = await stable(hardware);
     const address = '[aria-label="Board 1 address"]';
     await enterValue(address, "40");
@@ -212,7 +212,7 @@ export async function exercise(
     await enterValue(address, "41");
     await wait("!document.querySelector('.hw-error, .hw-draft-status[data-dirty=true]')");
     await click(".toolbar .hardware-btn");
-    await wait(`!document.querySelector('.hardware-bar') && ${inspecting}`);
+    await wait(`!document.querySelector('.hardware-panel') && ${inspecting}`);
     await click('button[title="Stop and rewind"]');
     await wait(`!${parts}`);
     await click(".transport .interference-warning");
@@ -500,12 +500,14 @@ export async function exercise(
   const hardwareLayout = `(() => {
     const el = s => document.querySelector(s), rect = s => el(s).getBoundingClientRect();
     const v = rect('.viewport'), dock = rect('.servo-inspector'), panel = rect('.hardware-panel');
-    const bar = rect('.hardware-bar'), footer = rect('.hardware-footer');
+    const bar = rect('.toolbar'), footer = rect('.hardware-footer');
     const tags = Array.from(document.querySelectorAll('.servo-tag'), tag => tag.getBoundingClientRect());
     return el('.workspace').dataset.mode === 'hardware' && el('.hardware-btn').ariaPressed === 'true' &&
       el('.viewport canvas') === window.smokeCanvas && !el('.scrim') &&
       el('.studio-panes').inert && el('.timeline').inert && !el('.hardware-panel').inert && !el('.servo-inspector').inert &&
-      bar.bottom === v.top && footer.top === dock.bottom && footer.bottom === innerHeight &&
+      bar.bottom === v.top && el('.sync input').disabled && !el('.sync input').checked &&
+      el('.view-actions').scrollWidth <= el('.view-actions').clientWidth + 1 &&
+      rect('.motor-display').right <= rect('.go-home').left && rect('.go-home').right <= rect('.sync').left && footer.top === dock.bottom && footer.bottom === innerHeight &&
       ['.connection', '.hardware-footer', '.rh-motors-scroll', '.servo-inspector'].every(s =>
         el(s).scrollWidth <= el(s).clientWidth + 1) &&
       !el('.drawer-tabs, .hw-bench, .hw-close, .rh-calibration-heading nav') && document.querySelectorAll('.motor').length === 21 &&
@@ -555,14 +557,14 @@ export async function exercise(
   const [originalWidth, originalHeight] = win.getSize();
   const sizes = [[1030, 900], [1440, 900], [1500, 960], win.getMinimumSize()];
   const measurements: { label: string; before: object; after: object }[] = [];
-  const anchors = [".port-pill", hardwareToggle];
+  const anchors = [".devices summary", hardwareToggle];
   async function checkLogs(name: string, empty = false) {
-    const controls = [...anchors, ".hw-output .hw-controls", ".viewport canvas", ".servo-inspector"];
+    const controls = [...anchors, ".connection .ping", ".viewport canvas", ".servo-inspector"];
     const before = await layoutRects(controls);
     await click(".logs summary");
     await wait(`(() => {
       const panel = document.querySelector('.logs pre'), r = panel.getBoundingClientRect();
-      const toolbar = document.querySelector('.hw-output .hw-controls').getBoundingClientRect();
+      const toolbar = document.querySelector('.connection .ping').getBoundingClientRect();
       return getComputedStyle(panel).backgroundColor === 'rgb(21, 29, 37)' &&
         getComputedStyle(panel).userSelect === 'text' && panel.scrollWidth <= panel.clientWidth &&
         r.top >= toolbar.bottom && r.right <= innerWidth && r.bottom <= innerHeight &&
@@ -1865,6 +1867,7 @@ export async function exercise(
       ${editorName} === "Gaze loop ↺" && document.querySelector('.timeline-item').ariaLabel === 'Gaze loop ↺ · Eyes'`);
     menu("exportArduino");
     await wait("document.querySelector('dialog.arduino-export')?.open");
+    await screenshot("standalone-export", "dialog.arduino-export");
     await click("dialog.arduino-export summary");
     await wait("document.querySelector('dialog.arduino-export pre')?.textContent.includes('PROGMEM')");
     await click('button[aria-label="Close"]');
@@ -1875,6 +1878,9 @@ export async function exercise(
       throw Error("Only the test process PTY is allowed");
     menu("hardware");
     await wait(`${hardwareLayout} && !!document.querySelector('.connection select')`);
+    await click(".devices summary");
+    await wait("document.querySelector('details.devices').open");
+    await afterPaint();
     // OS port discovery omits PTYs. Add the isolated fixture to the same selector used for USB devices.
     await js(`{
       const port = document.querySelector('.connection select');
@@ -1884,13 +1890,20 @@ export async function exercise(
     }`);
     await click(".toast button");
     await click(".connection .accent");
-    await wait("document.querySelector('.port-pill')?.textContent === 'Connected' && !!document.querySelector('.toolbar .emergency-stop')");
+    await wait("document.querySelector('.devices summary span')?.dataset.online === 'true' && !!document.querySelector('.toolbar .emergency-stop')");
+    await wait("!document.querySelector('details.devices').open && document.querySelectorAll('.devices [data-online=true]').length === 3");
+    await click(".devices summary");
+    await screenshot("connected-devices", ".connect-popover");
+    await click(".devices summary");
+    await click(".lock-state");
+    await wait("document.querySelector('.toast')?.textContent.includes('Motion locked. Select Go Home to unlock.')");
+    await click(".toast button");
     const [minWidth, minHeight] = win.getMinimumSize();
     win.setSize(minWidth, minHeight);
     await afterPaint();
     await wait(`document.querySelector('.toolbar .hardware-btn').getBoundingClientRect().right <= innerWidth &&
-      document.querySelector('.toolbar .emergency-stop').getBoundingClientRect().right <
-      document.querySelector('.port-pill').getBoundingClientRect().left`);
+      document.querySelector('.connection').getBoundingClientRect().right <
+      document.querySelector('.toolbar .emergency-stop').getBoundingClientRect().left`);
     win.setSize(originalWidth, originalHeight);
     await afterPaint();
 
@@ -1992,12 +2005,14 @@ export async function exercise(
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('PONG,B0:1,B1:1,STOP:1,PWM:500-2500')",
     );
-    const homeButton = "Array.from(document.querySelectorAll('.connection button')).find(b => b.textContent.includes('Go Home'))";
+    const homeButton = "document.querySelector('.view-actions .go-home')";
     const home = () => js(`${homeButton}.click()`);
     await home();
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('ERR:I2C,B1')",
     );
+    await wait("document.querySelector('.devices [data-missing=true]')?.textContent === 'B1'");
+    await screenshot("board-offline");
     await wait(`${homeButton}?.disabled === true &&
       ${motionLocked} &&
       !document.querySelector('.connection input[type=checkbox]')`);
@@ -2014,10 +2029,15 @@ export async function exercise(
       await wait(`${litBoards} === 0`);
     }
     await wait(`${homeButton}?.disabled === false`);
+    await closeServoInspector();
+    await wait("!document.querySelector('.go-home').disabled");
     await home();
     await wait(
       "document.querySelector('.logs pre')?.textContent.includes('OK:READY')",
     );
+    await wait("document.querySelector('span.lock-state')?.dataset.state === 'unlocked' && !document.querySelector('.sync input').checked");
+    await screenshot("unlocked-studio");
+    await openServoInspector();
     await wait(`${stepReady} && ${servoOutput("lid_tl")} === '120°'`);
     await turn("home", -1);
     await wait(`${stepReady} && ${servoOutput("lid_tl")} === '119°' && ${dialValue("home")} === 119 && ${dialValue("max")} === 162`);
@@ -2166,7 +2186,7 @@ export async function exercise(
     await click("dialog.arduino-export .emergency-stop");
     await js('window.studio.send(["PING"])');
     await js("window.studio.disconnect()");
-    await wait("!document.querySelector('.toolbar .emergency-stop') && document.querySelector('.port-pill')?.textContent === 'Offline'");
+    await wait("!document.querySelector('.toolbar .emergency-stop') && document.querySelector('.devices summary span')?.dataset.online === 'false'");
     await click('button[aria-label="Close"]');
     await openServoInspector();
     win.setSize(minWidth, minHeight);

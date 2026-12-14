@@ -407,8 +407,6 @@ function renderTimeline(p: Project, selectedId: string | null = null, showPlayhe
       wave: null,
       playing: false,
       shortcuts: false,
-      sync: false,
-      onSync: noop,
       play: noop,
       pause: noop,
       seek: noop,

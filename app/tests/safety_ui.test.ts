@@ -25,7 +25,7 @@ test("one workspace exposes the connection, wiring, calibration and file actions
   assert.doesNotMatch(html, /class="scrim"|aria-modal="true"|drawer-tabs|role="tab"/);
   assert.match(html, /Turn off servo V\+.*0x41/);
   assert.match(html, /<button disabled=""[^>]*>(?:(?!<\/button>)[\s\S])*Go Home/);
-  for (const label of ['aria-label="Port"', "Board Addresses", "Board 0 address", "Board 1 address", "Control",
+  for (const label of ['aria-label="Port"', "Board Addresses", "Board 0 address", "Board 1 address", "Nano connected", "B1 · 0x41 · Offline",
     "Serial log", "Import profile", "Export draft", "Apply and save profile", 'data-state="locked"'])
     assert.ok(html.includes(label), label);
   assert.equal((html.match(/data-servo-id=/g) ?? []).length, 21);
@@ -44,10 +44,10 @@ test("hardware distinguishes simulated targets and connected acknowledgements, a
     boardStatus: { boards: [true, true], bench: false },
   }));
   const home = commandedAngles(frames(props.profile, rest));
-  assert.match(online({ "0:5": 114 }), /Position unknown.*Sync locked/);
-  assert.match(online({ ...home, "0:0": 163 }), /outside limits.*Sync locked/);
+  assert.match(online({ "0:5": 114 }), /disabled="" aria-description="Position unknown/);
+  assert.match(online({ ...home, "0:0": 163 }), /disabled="" aria-description="[^"]*outside limits/);
   const ready = online({ ...home, "0:5": 114 });
-  assert.match(ready, /Jog ready/);
+  assert.match(ready, /data-state="unlocked"/);
   assert.match(ready, /Confirmed/);
   assert.match(ready, />114°<\/output>/);
   assert.match(ready, /B0 0x40 CH5/);
@@ -99,4 +99,17 @@ test("smoke drop tracks the measured ruler, placed clip tail and zoom including 
   assert.equal(dropPosition(112, 1000, 420, 100), 582);
   assert.equal(dropPosition(-68, 1500, 840, 200), 872);
   assert.equal(dropPosition(22, 200, 190, 220), 221);
+});
+
+test("both workspaces show board and lock states, with sync unavailable in Hardware", () => {
+  for (const open of [false, true]) {
+    const html = renderToStaticMarkup(createElement(Hardware, { ...props, open, emergency: false, angles: commandedAngles(frames(props.profile, rest)),
+      boardStatus: { boards: [true, true], bench: false }, onSync: noop }));
+    assert.match(html, /<span class="lock-state" data-state="unlocked"/);
+    assert.match(html, /B0 · 0x40 · Online/);
+    assert.match(html, /B1 · 0x41 · Online/);
+    assert.match(html, /Go Home/);
+    assert.equal(/type="checkbox" disabled=""/.test(html.split('class="sync"')[1].split('<\/label>')[0]), open);
+    assert.doesNotMatch(html, /Control.*Single motor/);
+  }
 });

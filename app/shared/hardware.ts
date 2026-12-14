@@ -270,9 +270,9 @@ export function alignedJaw(profile: Profile, angles: Record<string, number>) {
 export function frameInterlock(profile: Profile, angles: Record<string, number>) {
   for (const servo of profile.servos) {
     const value = angles[endpoint(servo)];
-    if (!Number.isInteger(value)) return "Position unknown. Use Go Home in Hardware.";
+    if (!Number.isInteger(value)) return "Position unknown. Use Go Home.";
     if (value < servo.min || value > servo.max)
-      return servoName(servo) + " outside limits. Jog back or use Go Home in Hardware.";
+      return servoName(servo) + " outside limits. Jog back or use Go Home.";
   }
   return alignedJaw(profile, angles) ? "" : "Jaw not aligned. Check the linkage and align both sides in Hardware.";
 }

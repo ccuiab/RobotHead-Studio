@@ -44,8 +44,8 @@ test("horizontal pan is distinct from zoom and the selected four-step timing fie
     const item = p.items.find(i => i.startMs === 4350);
     const html = renderToStaticMarkup(createElement(Timeline, {
       p, profile, diagnostics: evaluateTimelineDiagnostics(p, profile), selectedId: item?.id ?? null,
-      wave: null, time: 0, showPlayhead: true, playing: false, shortcuts: true, sync: false,
-      onSync: noop, play: noop, pause: noop, seek: noop, zero: noop, music: noop, commit: noop,
+      wave: null, time: 0, showPlayhead: true, playing: false, shortcuts: true,
+      play: noop, pause: noop, seek: noop, zero: noop, music: noop, commit: noop,
       add: noop, notify: noop, onSelectItem: noop, ghost: null, onDragProject: noop,
     }));
     assert.match(html, /aria-label="Timeline zoom"[^>]*value="110"/);
