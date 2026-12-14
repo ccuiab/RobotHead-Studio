@@ -175,6 +175,35 @@ export async function exercise(
   await checkTitleBar();
   win.setSize(initialWidth, initialHeight);
   await afterPaint();
+  // Exercise the editor popover without entering Hardware or touching real ports.
+  const addressInput = '[aria-label="Board 1 address"]';
+  const addressApply = ".address-actions .accent";
+  await click(".devices summary");
+  await wait(`document.querySelector('.devices').open && !document.querySelector('${addressInput}').disabled &&
+    !document.querySelector('.edit-boards, .address-actions, .hardware-panel')`);
+  for (const bad of ["40", "78", "gg"]) {
+    await enterValue(addressInput, bad);
+    await wait(`document.querySelector('${addressApply}')?.disabled && !!document.querySelector('.devices .hw-error')`);
+  }
+  await enterValue(addressInput, "0x42");
+  await wait(`!document.querySelector('${addressApply}').disabled && document.querySelector('.sync input').disabled`);
+  await screenshot("edit-board-addresses", ".connect-popover");
+  await click(".devices summary");
+  await wait("!!document.querySelector('.devices summary[data-pending=true]')");
+  await click(".devices summary");
+  await click('.address-actions [title="Discard address edits"]');
+  await wait(`!document.querySelector('.address-actions') && document.querySelector('${addressInput}').value === '41'`);
+  for (const value of ["42", "41"]) {
+    await enterValue(addressInput, value);
+    await click(addressApply);
+    await wait(`!document.querySelector('.address-actions, .hardware-panel') &&
+      document.querySelector('${addressInput}').title === 'Applied 0x${value}'`);
+    const written = JSON.parse(await fs.readFile(files.appliedProfile, "utf8"));
+    if (written.addresses[1] !== parseInt(value, 16)) throw Error("Toolbar address did not persist");
+  }
+  await click(".devices summary");
+  await click(".toast button");
+  await wait(`${blank} && !document.querySelector('.toast, .devices[open]')`);
   const controls = ['.summary-heading', '.groups', '.step-strip', '.clip-save', '.timeline'];
   const original = await stable(controls);
   await click('[aria-label="Include Eyes"]');
@@ -782,6 +811,22 @@ export async function exercise(
     await screenshot("eye-pan", ".servo-inspector");
     const servo = displayProfile.servos.find(s => s.id === "gaze_lr")!;
     const idx = displayProfile.servos.indexOf(servo);
+    // Address Apply must neither commit nor discard a pending servo calibration.
+    await enterValue(tableAngle(servo.id, "min"), "45");
+    await click(".devices summary");
+    for (const value of ["42", "41"]) {
+      await enterValue(addressInput, value);
+      await click(addressApply);
+      await wait(`!document.querySelector('.address-actions') &&
+        document.querySelector('${addressInput}').title === 'Applied 0x${value}' &&
+        document.querySelector('${tableAngle(servo.id, "min")}').value === '45'`);
+      const applied = JSON.parse(await fs.readFile(files.appliedProfile, "utf8"));
+      if (applied.servos[idx].min !== servo.min) throw Error("Address edit committed a motor draft");
+    }
+    await click(".devices summary");
+    await click(discardButton);
+    await click(".toast button");
+    await wait(`document.querySelector('${tableAngle(servo.id, "min")}').value === '44'`);
     const order: string[] = await js("Array.from(document.querySelectorAll('.motor'), row => row.dataset.servoId)");
     for (const id of order) {
       await click(row(id) + " .rh-motors-select");
@@ -2241,6 +2286,17 @@ export async function exercise(
     await selectCard("Look Left");
     await drawStroke();
     await wait(`!(${previewing}) && !document.querySelector('.sync input').checked`);
+    // Change addresses from the connected editor and confirm the lock before export.
+    await click(".devices summary");
+    for (const value of ["43", "41"]) {
+      await enterValue(addressInput, value);
+      await click(addressApply);
+      await wait(`!document.querySelector('.hardware-panel, .address-actions') &&
+        !!document.querySelector('.lock-state[data-state=locked]') &&
+        document.querySelector('${addressInput}').title === 'Applied 0x${value}' &&
+        document.querySelector('.logs pre').textContent.includes('ADDR,40,${value}')`);
+    }
+    await click(".devices summary");
     menu("exportArduino");
     await wait("document.querySelector('dialog.arduino-export')?.open && document.querySelector('.sync input')?.checked === false");
     await click("dialog.arduino-export .emergency-stop");
