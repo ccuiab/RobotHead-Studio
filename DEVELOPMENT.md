@@ -15,7 +15,7 @@ Paths in this table are relative to [app](app/).
 | `src/main.tsx`, `studioHistory.ts`, `transport.ts`, `offlinePreview.ts` | Manage the project, drafts, undo, playback, offline previews and queued USB frames. |
 | `src/Editor.tsx`, `GazePad.tsx`, `gazeStroke.ts`, `gazePreview.ts` | Edit up to four steps per action. A drawn gaze path occupies one step. |
 | `src/Timeline.tsx`, `shared/model.ts`, `migration.ts` | Place linked actions, retime steps and compile sparse axis changes. Read legacy projects and split old mouth tracks. |
-| `src/Hardware.tsx`, `MotorTable.tsx`, `ServoInspector.tsx` | Edit board routes, drive one motor at a time and preview the selected calibration target. |
+| `src/Hardware.tsx`, `MotorTable.tsx`, `ServoInspector.tsx` | Render the shared connection and motion controls, edit board routes and calibrate one confirmed position against a displayed 3D reference. |
 | `src/hardwareDraft.ts`, `servoCalibration.ts`, `servoLayout.ts` | Reconcile profile edits, guard jogs, swap occupied channels and position motor labels. |
 | `shared/hardware_profile.json`, `hardware.ts`, `servoSpecs.ts` | Define factory wiring, validate profiles, map normalized inputs to electrical angles and encode commands. |
 | `shared/modelTravel.ts`, `modelCalibration.ts` | Define mechanical limits and translate logical input into rotation about a fixed CAD shaft. |
@@ -36,6 +36,13 @@ A saved action contains targets, durations and gaps. A placement references it o
 The 19 centered axes use 0.5 for Home. The jaw uses 0 and drives JL and JR in opposition. A v2 project carries `lidHome: 0.5`. Old eyelid targets and deltas are halved once. Older hardware profiles retain their stops for review. Legacy 1000–2000 µs commands convert to the 500–2500 µs scale with `round(45 + oldAngle / 2)`.
 
 Optional `cadAngles` store slider start, Home and end in that order. The 3D curve follows the short arc through Home. Reverse changes the electrical correspondence. The assembly zero stays fixed. Entering Hardware stops playback and sync, then renders Home. Only explicit motion controls can move hardware.
+
+## Editor and device state
+
+- `StudioHistory` keeps the latest modified state per action ID for the current session. Undo and redo update this map. Action previews use the editor state. Timeline compilation, conflict checks, project serialization and standalone export use the saved project. A new project or successful open clears drafts.
+- `Hardware` mounts the device controls in the toolbar and motion controls under the viewport. Nano is connected after discovery and address acknowledgement. B0 and B1 show replies at applied addresses. The motion lock, board checks and frame interlocks are independent. Entering Hardware or starting Go Home cancels sync and playback.
+- Before homing, compatible Live Firmware can acknowledge an explicit, confirmed first target with the calibration protocol. Each subsequent Position gesture requests at most one degree. Acknowledgements describe commands, with no shaft feedback. Set requires a matching rendered reference and a valid updated value. It stages calibration without transmitting a movement command. Apply saves the profile. With no mesh the motor map remains editable and pose-dependent Set is unavailable.
+- Windows uses one draggable title bar, a native control overlay and a menu button. The smoke test also checks the narrow Windows layout on macOS. Test native menu, snap and window behavior on Windows before making platform-specific changes.
 
 ## Default travel
 
@@ -92,3 +99,17 @@ From `app/`, use `npm run typecheck`, `npm test`, `npm run build` and `npm run s
 From the repository root, `python3 tools/check_virtual_serial.py` exercises the macOS app against a pseudo-terminal. With Arduino CLI and the Arduino AVR core installed in `.cache/arduino/`, run `sh tools/compile_firmware.sh` and `node tools/verify_export_compile.mjs` to compile the Nano sketches without uploading.
 
 Use `npm run build:mac` or `npm run build:win` in `app/`. The packaging scripts compact the build copy of the GLB, preserve the source model and place the desktop products in `app/release/`.
+
+## Build the illustrated guides
+
+The English and Simplified Chinese A4 guides share [one source](tools/guide/build.py) and [print styles](tools/guide/guide.css). Run the model-enabled smoke test and virtual serial check first. The latter captures simulated board replies and calibration states. From the repository root, run
+
+```sh
+python3 tools/guide/build.py
+```
+
+Use Python 3.12 with `pypdf` 6 for page checks and outline generation. Set `CHROME` to a local Chromium executable when needed. Use a system with Simplified Chinese fonts. The script reads `.cache/studio-smoke/` and writes both PDFs under `app/release/`. Use `--captures` or `--out` to override those locations. Verify each page and internal task link before publishing.
+
+## Publish a release
+
+Keep features and fixes in separate commits. Merge them on a release branch, run the checks above and review both workspace layouts before merging into main. Build the DMG and Windows portable EXE locally. Verify package versions, model assets, the macOS signature and packaged virtual serial behavior. Tag the tested commit and upload the binaries, both guides, example ZIP and preview video to a new GitHub release. Retain previous GitHub releases and keep only the latest desktop builds in the local release directory. This project uses no GitHub Actions for distribution.

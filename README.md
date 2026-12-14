@@ -8,14 +8,26 @@ RobotHead Studio is an open-source motion editor for [Will Cogley’s animatroni
 
 1. Download the macOS Apple silicon DMG or Windows x64 portable EXE and [The Entertainer project and soundtrack](https://github.com/ccuiab/RobotHead-Studio/releases/latest/download/RobotHead-Studio-Examples.zip). Extract the ZIP and keep the JSON and Ogg files together.
 2. Choose **File → Open Project** and open [The Entertainer](examples/The%20Entertainer/entertainer.json). Leave **Sync to Robot** off. Press **Space** to play. The 61.2-second show uses all 20 axes, with curved gaze paths, alternating winks and a new stereo arrangement of [Scott Joplin’s score](https://www.loc.gov/item/2023864238/).
+3. Choose **File → Save As** to keep a separate copy before editing. On Windows, use the menu at the top left. On macOS, use the system menu bar.
 
-Studio checks for mechanical interference and marks affected actions in red.
+## Edit and reuse an action
+
+Select a card in **Actions** to preview it offline. Edit up to four steps in **Action**. A yellow outline marks a draft. Switching cards keeps the latest draft per action for this session. **Discard** beside **Reset** returns to the saved action. **Save As** inside the action editor creates a separate action.
+
+Use **Save** or **Update** in the editor before saving the project. The timeline, project file and Arduino export use saved actions. Closing the project loses any remaining drafts.
+
+Use **+ Add** to insert at the playhead. Select a block to adjust its start, steps and gaps. Studio marks possible mechanical interference in red. See pages 2–5 of the guides for an editing exercise.
 
 ## Connect the head
 
-Review **Hardware** before moving a servo. Map channels, verify direction and calibrate one motor at a time. Export **Live Firmware** for USB control or **Standalone** for motion playback on the Nano. Audio plays on the computer.
+1. With servo power off, check the channels in **Hardware**. Use **Export Arduino → Live Firmware** and upload the sketch to the Nano in Arduino IDE. Close Serial Monitor.
+2. Open **Nano** in the toolbar, select the port and connect. Check the **Nano**, **B0** and **B1** indicators. Use **PING** and **Log** to inspect replies.
+3. Verify travel with the linkage detached. Use **Position** to move one motor. Select a **Min**, **Home** or **Max** card to preview its reference in 3D. **Set** copies the last acknowledged command into the calibration draft. **Apply** saves the hardware profile separately.
+4. Once all mechanisms can move safely, choose **Go Home** next to **Show Motors**. Check for **Unlocked**. Return to the editor and review the current pose before enabling **Sync to Robot**. Enabling sync can move the head immediately. Entering Hardware stops playback and disables sync.
 
-Both desktop downloads include the fixed 3D assembly. Opening **Hardware** returns the preview to Home. Use **Go Home** only when the physical mechanism is ready to move.
+**STOP** locks movement and retains the PWM output. Keep a separate servo power cutoff accessible. The guides cover wiring, calibration and recovery on pages 6–10 and 12.
+
+For playback without the computer, **Standalone** embeds the saved timeline in the Nano sketch. It homes at power-up even when waiting for the external D2 button or serial `GO`. Music stays on the computer. See page 11.
 
 ## Build from source
 
