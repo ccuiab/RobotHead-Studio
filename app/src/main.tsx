@@ -621,6 +621,7 @@ function Studio() {
         stop();
         return;
       }
+      frameOutput.checkPending();
       paint(t);
     }, from);
   }
