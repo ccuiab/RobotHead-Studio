@@ -105,7 +105,7 @@ function checkOrigin(profile: Profile, kind: Kind, lines: string[], previous: Re
     const [[route, target]] = Object.entries(commandedAngles(lines));
     const servo = profile.servos.find(s => endpoint(s) === route)!;
     const last = previous[route];
-    if (!Number.isInteger(last)) throw Error("Position unknown. Use Go Home in Hardware.");
+    if (!Number.isInteger(last)) throw Error("Position unknown. Use Go Home.");
     if ((last < servo.min || last > servo.max || target < servo.min || target > servo.max) &&
         Math.abs(target - last) !== 1) throw Error("Jog in 1° steps outside limits.");
   }

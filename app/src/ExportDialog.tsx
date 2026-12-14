@@ -209,7 +209,7 @@ export default function ExportDialog({
           </div>
         ) : (
           <p className="export-note">
-            After upload, close Serial Monitor and connect in Hardware.
+            After upload, close Serial Monitor and select Nano → Connect.
           </p>
         )}
         <section className="export-stats" aria-label="Sketch details">

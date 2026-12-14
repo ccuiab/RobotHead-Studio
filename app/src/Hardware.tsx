@@ -1,7 +1,8 @@
+import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Cable, Check, CircuitBoard, Download, Home, PlugZap, Radio, RefreshCw,
-  RotateCcw, SlidersHorizontal, Terminal, Upload,
+  RotateCcw, LockKeyhole, LockKeyholeOpen, ChevronDown, Terminal, Upload,
 } from "lucide-react";
 import type { Pose } from "../shared/model";
 import { editCadAngle } from "../shared/modelCalibration";
@@ -16,7 +17,7 @@ import {
   type CalibrationReference, type CalibrationTarget,
 } from "./hardwareDraft";
 import { patchServo, type ServoPatch, type ShaftInfo } from "./servoLayout";
-import { calibrationDial, calibrationJogger, jogControl } from "./servoCalibration";
+import { calibrationJogger, calibrationStop, jogControl, positionStep } from "./servoCalibration";
 import MotorTable from "./MotorTable";
 import ServoInspector from "./ServoInspector";
 
@@ -30,9 +31,18 @@ export interface HardwareEditState {
 
 interface Props {
   open: boolean;
+  deviceHost?: HTMLDivElement | null;
+  motionHost?: HTMLDivElement | null;
+  beforeHome?: () => void;
+  openHardware?: () => void;
+  sync?: boolean;
+  syncLocked?: boolean;
+  syncLockReason?: string;
+  onSync?: () => void;
   focusServoId: string;
   onSelectServo: (id: string) => void;
   onEditState: (state: HardwareEditState) => void;
+  shownReference?: CalibrationReference;
   shaftInfo?: Record<string, ShaftInfo>;
   profile: Profile;
   pose: Pose;
@@ -52,9 +62,10 @@ interface Props {
 const hex = (address: number) => address.toString(16).toUpperCase().padStart(2, "0");
 
 export default function Hardware({
-  open, focusServoId, onSelectServo, onEditState, shaftInfo, profile, pose,
+  open, focusServoId, onSelectServo, onEditState, shownReference, shaftInfo, profile, pose,
   profileStatus, review, onReview, boardStatus, angles, emergency, calibration,
-  port, logs, save, notify,
+  port, logs, save, notify, deviceHost, motionHost, beforeHome, openHardware,
+  sync, syncLocked, syncLockReason, onSync,
 }: Props) {
   const base = review?.profile ?? profile;
   const [edits, setEdits] = useState<Profile | null>(null);
@@ -66,8 +77,6 @@ export default function Hardware({
   const pingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [linked, setLinked] = useState(true);
   const inFlight = useRef(false);
-  const editEpoch = useRef(0);
-  const [turning, setTurning] = useState<CalibrationTarget | null>(null);
   const [target, setTarget] = useState<{ id: string; key: CalibrationTarget } | null>(null);
   const [source, setSource] = useState("");
   const [beforeRoutes, setBeforeRoutes] = useState<Record<string, Profile>>({});
@@ -82,7 +91,6 @@ export default function Hardware({
   const selected = draft.servos.find(s => s.id === focusServoId)!;
   const referenceTarget = open && target?.id === focusServoId ? target.key : null;
   function chooseTarget(key: CalibrationTarget | null) {
-    if (key !== referenceTarget) editEpoch.current++;
     setTarget(key === null ? null : { id: focusServoId, key });
   }
   const reference = useMemo(() => referenceTarget ? calibrationReference(selected, referenceTarget) : undefined,
@@ -123,7 +131,7 @@ export default function Hardware({
     !["fault", "reconnect", "stopping"].includes(calibration.mode);
   const mismatch = endpoint(selected) !== endpoint(applied) ||
     selected.reverse !== applied.reverse || profile.addresses[applied.board] !== draft.addresses[selected.board];
-  // Only the dials get the guarded one-degree, full electrical range.
+  // Only Position gets the guarded one-degree, full electrical range.
   // Linked jaws, playback and Go Home remain on the applied calibration.
   const jogProfile = port ? profile : preview;
   const motor = jogProfile.servos.find(s => s.id === focusServoId)!;
@@ -142,10 +150,8 @@ export default function Hardware({
     onEditState({ dirty: open && dirty, busy, draft: open ? draft : null, preview: open ? preview : undefined, reference });
   }, [open, dirty, draft, preview, busy, reference, onEditState]);
   useLayoutEffect(() => {
-    editEpoch.current++;
     setLinked(true);
     setTarget(null);
-    return () => { editEpoch.current++; };
   }, [port, emergency, boardStatus, profile, open, focusServoId, wiringChanged, calibration.mode]);
 
   async function run(operation: () => Promise<unknown>) {
@@ -248,49 +254,54 @@ export default function Hardware({
     });
     return degrees;
   }
-  function turnDial(target: CalibrationTarget, delta: -1 | 1) {
-    const dial = calibrationDial(selected, target, control);
-    const move = dial.step(delta);
-    if (!move || inFlight.current || error || (port && (wiringChanged || mismatch))) return;
-    const patch = { [dial.key]: move.degrees };
-    if (!port) {
-      change(focusServoId, patch);
-      return;
-    }
-    // One unqueued step per input. Neither a rejected write nor a reply
-    // arriving after a target/session change may update the draft.
-    const epoch = editEpoch.current;
+  function stepPosition(delta: -1 | 1) {
+    const next = positionStep(control, delta);
+    if (next === undefined || inFlight.current || error || wiringChanged || mismatch) return;
     void run(async () => {
-      setTurning(move.edit ? target : null);
-      try {
-        const accepted = control.calibrationOnly ? await calibrate(move.degrees, false)
-          : await jog(profile, applied, move.degrees, control);
-        if (accepted !== move.degrees) return;
-        if (!control.calibrationOnly) {
-          // Keep the controls unavailable for the full ACK-based guard, never
-          // queue a later movement or let a tap disappear behind a lit arrow.
-          const until = performance.now() + (control.expanded ? 80 : 40);
-          while (performance.now() < until)
-            await new Promise(resolve => setTimeout(resolve, Math.ceil(until - performance.now())));
-        }
-        if (move.edit && epoch === editEpoch.current) change(focusServoId, patch);
-      } finally { setTurning(null); }
+      if (control.calibrationOnly) return calibrate(next, false);
+      if (await jog(profile, applied, next, control) !== next) return;
+      // Keep controls busy through the full ACK guard. Never queue later taps.
+      const until = performance.now() + (control.expanded ? 80 : 40);
+      while (performance.now() < until)
+        await new Promise(resolve => setTimeout(resolve, Math.ceil(until - performance.now())));
     });
   }
+  const referenceShown = !!reference && reference === shownReference;
   function adoptPosition(target: CalibrationTarget) {
-    if (!port || target !== referenceTarget || inFlight.current || error || wiringChanged || mismatch) return;
-    const dial = calibrationDial(selected, target, control);
-    if (dial.adopt !== undefined) change(focusServoId, { [dial.key]: dial.adopt });
+    if (!referenceShown || target !== referenceTarget || inFlight.current || error || wiringChanged || mismatch) return;
+    const stop = calibrationStop(selected, target, control);
+    if (stop.adopt !== undefined) change(focusServoId, { [stop.key]: stop.adopt });
   }
   const home = () => {
     if (canHome) void run(() => {
       chooseTarget(null);
       setLinked(true);
+      beforeHome?.();
       return window.studio.home(calibration.revision);
     });
   };
 
-  if (!open) return null;
+  const devices = useRef<HTMLDetailsElement>(null);
+  const log = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function closeOutside(event: Event) {
+      for (const node of [devices.current, log.current]) {
+        if (node?.open && !node.contains(event.target as Node)) node.open = false;
+      }
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("focusin", closeOutside);
+    };
+  }, []);
+  function dismiss(event: React.KeyboardEvent<HTMLDetailsElement>) {
+    if (event.key !== "Escape" || !event.currentTarget.open) return;
+    event.preventDefault();
+    event.currentTarget.open = false;
+    event.currentTarget.querySelector("summary")?.focus();
+  }
   const lockReason = !confirmed ? "Review profile" : wiringChanged ? "Apply wiring first" :
     missingBoard ? "Board not ready" :
     calibration.mode === "stopping" ? "Stopping…" :
@@ -301,12 +312,29 @@ export default function Hardware({
     emergency && !control.calibrationOnly ? "Locked" :
     control.jawWarning ? "Jaw link locked" : outside && !control.expanded ? "Out of range" : "";
   const frameLock = port && !emergency ? frameInterlock(profile, angles) : "";
-  const mode = !port ? "Offline" : lockReason || (control.calibrationOnly ? "Single motor" : frameLock ? "Sync locked" : "Jog ready");
   const available = port ? [port] : ports;
-  return (
-    <>
-      <section className="hardware-bar" aria-label="Hardware">
-        <div className="connection">
+  const locked = !port || emergency;
+  const connection = (
+    <section className="connection" aria-label="Robot connection">
+      <details ref={devices} className="devices" onKeyDown={dismiss}
+        onToggle={e => {
+          if (e.currentTarget.open && !port) void refresh().catch(e => notify(String(e)));
+        }}>
+        <summary title="Port and board addresses">
+          <span data-online={!!port} title={port || "Offline"} aria-label={port ? "Nano connected " + port : "Nano offline"}>
+            <i className="dot" />Nano
+          </span>
+          {profile.addresses.map((a, i) => {
+            const state = !port ? "Unchecked" : boardStatus.boards[i] ? "Online" : "Offline";
+            const label = "B" + i + " · 0x" + hex(a) + " · " + state;
+            return <span key={i} title={label} aria-label={label} data-online={!!port && boardStatus.boards[i]}
+              data-missing={!!port && !boardStatus.boards[i]} data-ping-ok={!!port && !pendingAddress && pingOK}>
+              <i className="dot" />B{i}
+            </span>;
+          })}
+          <ChevronDown size={13} />
+        </summary>
+        <div className="connect-popover">
           <div className="hw-usb">
             <header>
               <Cable size={15} /><h2>Port</h2>
@@ -322,7 +350,11 @@ export default function Hardware({
                 onClick={() => void run(refresh)}><RefreshCw size={14} /></button>
               <button className={port ? "disconnect" : "accent"}
                 disabled={busy || (!port && (!device || !confirmed || wiringChanged || error))}
-                onClick={() => void run(() => port ? window.studio.disconnect() : window.studio.connect(device))}>
+                onClick={() => void run(async () => {
+                  if (port) await window.studio.disconnect();
+                  else await window.studio.connect(device);
+                  if (devices.current) devices.current.open = false;
+                })}>
                 <PlugZap size={14} />{port ? "Disconnect" : "Connect"}
               </button>
             </div>
@@ -341,7 +373,7 @@ export default function Hardware({
                   <b>B{i}</b>
                   <span>0x</span>
                   <input aria-label={"Board " + i + " address"} title={"Applied 0x" + hex(profile.addresses[i])}
-                    value={value} disabled={busy || loading} spellCheck={false}
+                    value={value} disabled={!open || busy || loading} spellCheck={false}
                     aria-invalid={!Number.isFinite(draft.addresses[i]) || draft.addresses[0] === draft.addresses[1]}
                     onFocus={e => e.target.select()}
                     onChange={e => {
@@ -353,48 +385,59 @@ export default function Hardware({
               })}
             </div>
           </div>
-          <div className="hw-output">
-            <header>
-              <SlidersHorizontal size={15} /><h2>Control</h2>
-              <strong title={frameLock || undefined} data-state={!port ? "idle" : lockReason || frameLock ? "locked" : "ready"}>{mode}</strong>
-              <details className="logs" onBlur={e => {
-                if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
-              }} onKeyDown={e => {
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  e.currentTarget.open = false;
-                  e.currentTarget.querySelector("summary")?.focus();
-                }
-              }}>
-                <summary><Terminal size={14} />Log</summary>
-                <pre className="scroll" aria-label="Serial log" tabIndex={0}>{logs.slice(-80).reverse().join("\n") || "No messages"}</pre>
-              </details>
-            </header>
-            <div className="hw-controls">
-              <button disabled={!port || busy} title="Check both boards at the applied addresses"
-                onClick={() => void run(ping)}>
-                <Radio size={14} />PING
-              </button>
-              <button disabled={!canHome} onClick={home} title="Move all motors to their saved home positions">
-                <Home size={14} />Go Home
-              </button>
-            </div>
-          </div>
+          {!open && <button className="edit-boards" disabled={busy} onClick={() => {
+            openHardware?.();
+            requestAnimationFrame(() => devices.current?.querySelector("input")?.focus());
+          }}>Edit in Hardware</button>}
+          {open && addressError && <span className="hw-error">{addressError}</span>}
         </div>
+      </details>
+      {locked ? <button className="lock-state" data-state="locked" title={port ? lockReason || "Motion locked" : "Offline"}
+        onClick={() => notify("Motion locked. Select Go Home to unlock.")}>
+        <LockKeyhole size={13} />Locked
+      </button> : <span className="lock-state" data-state="unlocked" title={lockReason || frameLock || undefined}>
+        <LockKeyholeOpen size={13} />Unlocked
+      </span>}
+      <button className="ping" disabled={!port || busy} title="Check both boards at the applied addresses"
+        onClick={() => void run(ping)}>
+        <Radio size={14} />PING
+      </button>
+      <details className="logs" ref={log} onKeyDown={dismiss}>
+        <summary><Terminal size={14} />Log</summary>
+        <pre className="scroll" aria-label="Serial log" tabIndex={0}>{logs.slice(-80).reverse().join("\n") || "No messages"}</pre>
+      </details>
+    </section>
+  );
+  const motion = <>
+    <button disabled={!canHome} className="go-home" onClick={home}
+      title={!port ? "Connect Nano first" : dirty ? "Apply or discard hardware changes first" :
+        !canHome && lockReason ? lockReason : "Move all motors to their saved home positions"}>
+      <Home size={14} />Go Home
+    </button>
+    <label className="sync" title={open ? "Leave Hardware to sync" : syncLockReason || frameLock || undefined}>
+      <input type="checkbox" checked={!!sync && !open} disabled={open || busy || !!frameLock || syncLocked}
+        aria-description={syncLockReason || frameLock || undefined} onChange={onSync} />
+      Sync to Robot
+    </label>
+  </>;
+  return (
+    <>
+      {deviceHost ? createPortal(connection, deviceHost) : deviceHost === undefined && connection}
+      {motionHost ? createPortal(motion, motionHost) : motionHost === undefined && motion}
+      {open && <>
         {!loading && (!confirmed || missingBoard) && <div className="hardware-warning" role="alert">
           {!confirmed && <>{review?.warnings.join(" ")} {profileWarning} </>}
           {missingBoard && boardWarning}
         </div>}
-      </section>
 
       <div className="servo-dock">
         <ServoInspector key={focusServoId + ":" + port + ":" + calibration.mode + ":" + linked}
           servo={selected} applied={applied} appliedAddress={profile.addresses[applied.board]}
           busy={busy || loading} control={control} linked={linked}
           onLinked={value => { chooseTarget(null); setLinked(value); }}
-          onStep={turnDial} onAdopt={adoptPosition} onPosition={degrees => void run(() => calibrate(degrees, true))}
+          onStep={stepPosition} onAdopt={adoptPosition} onPosition={degrees => void run(() => calibrate(degrees, true))}
           onCadAngle={changeCadAngle}
-          turning={turning} referenceTarget={referenceTarget} onReferenceTarget={chooseTarget} />
+          referenceShown={referenceShown} referenceTarget={referenceTarget} onReferenceTarget={chooseTarget} />
       </div>
 
       <div className="hardware-panel">
@@ -431,6 +474,7 @@ export default function Hardware({
         <button className="accent" title="Apply and save profile" disabled={busy || loading || error || (!dirty && confirmed)}
           onClick={() => void run(apply)}><Check size={15} />Apply</button>
       </footer>
+      </>}
     </>
   );
 }

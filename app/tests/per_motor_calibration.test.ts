@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { angle, defaultAngle, defaults, endpoint, naturalAnchor, normalized, type Servo } from "../shared/hardware";
 import { rest } from "../shared/model";
 import ServoInspector from "../src/ServoInspector";
-import { calibrationAnchors, calibrationDial, calibrationJogger, jogControl } from "../src/servoCalibration";
+import { calibrationAnchors, calibrationStop, calibrationJogger, jogControl, positionStep } from "../src/servoCalibration";
 import { patchServo } from "../src/servoLayout";
 
 const profile = defaults();
@@ -17,10 +17,10 @@ const state = {
 };
 const noop = () => {};
 function inspector(applied: Servo, patch: Partial<typeof state> = {}, draft = applied,
-  referenceTarget: "min" | "home" | "max" | null = null) {
+  referenceTarget: "min" | "home" | "max" | null = null, referenceShown = false) {
   const current = { ...state, ...patch };
   return renderToStaticMarkup(createElement(ServoInspector, {
-    referenceTarget, onReferenceTarget: noop,
+    referenceTarget, referenceShown, onReferenceTarget: noop,
     servo: draft, applied, appliedAddress: profile.addresses[applied.board],
     control: jogControl(applied, current), busy: current.busy, linked: current.jawLinked,
     onAdopt: noop, onLinked: noop,
@@ -35,7 +35,7 @@ test("3D calibration labels omit shaft directions on all three angle inputs", ()
   assert.equal(html.match(/<label>3D\s*<input[^>]*data-cad=/g)?.length, 3);
 });
 
-test("first positioning requires an explicit target and all three dials stay read-only until ACK", () => {
+test("first positioning requires an explicit target and all three Set buttons stay disabled until ACK", () => {
   const control = jogControl(servo, state);
   assert.equal(control.canPosition, true);
   assert.equal(control.degrees, undefined);
@@ -43,12 +43,13 @@ test("first positioning requires an explicit target and all three dials stay rea
   const html = inspector(servo);
   assert.match(html, /aria-label="First target angle"[^>]*min="0" max="180"[^>]*value=""/);
   assert.match(html, /disabled=""[^>]*>Move</);
-  assert.equal(disabled(html), 6);
-  assert.doesNotMatch(html, /Go Home|Command angle|−1°|[+]1°|Record|Extend|type="range"/);
+  assert.equal(disabled(html), 2);
+  assert.match(html, /type="range"[^>]*disabled=""/);
+  assert.doesNotMatch(html, /Go Home|Command angle|−1°|[+]1°|Record|Extend/);
   const selected = inspector(servo, {}, servo, "min");
   assert.match(selected, /data-reference-target="min" data-active="true"/);
-  assert.equal(disabled(selected), 6);
-  assert.doesNotMatch(selected, /Use [0-9]/);
+  assert.equal(disabled(selected), 2);
+  assert.equal(selected.match(/data-set="\w+"[^>]*disabled=""/g)?.length, 3);
 });
 
 test("the first route's confirmed command cannot enable another motor or the full-head sender", async () => {
@@ -61,10 +62,10 @@ test("the first route's confirmed command cannot enable another motor or the ful
   assert.equal(control.calibrationOnly, true);
   await jog(profile, servo, servo.min + 1, control);
   const html = inspector(servo, { angles });
-  assert.match(html, /Increase Min to 91°/);
-  assert.match(html, /Decrease Min to 89°/);
+  assert.match(html, /Increase position to 91°/);
+  assert.match(html, /Decrease position to 89°/);
   assert.doesNotMatch(html, /rh-first-position/);
-  assert.equal(disabled(inspector(servo, { angles, busy: true }, servo, "max")), 6);
+  assert.equal(disabled(inspector(servo, { angles, busy: true }, servo, "max")), 2);
   assert.match(inspector(profile.servos[1], { angles }), /rh-first-position/);
   assert.match(inspector(servo, { angles: {} }), /rh-first-position/);
 });
@@ -109,8 +110,8 @@ test("all 21 motors show the model poses in numeric command order in both direct
       const count = closedJaw ? 2 : 3;
       assert.equal(anchors.length, count, draft.id);
       assert.equal(html.match(/data-reference-target=/g)?.length, 3);
-      assert.equal(html.match(/role="spinbutton"/g)?.length, 3);
-      assert.equal(html.match(/data-step=/g)?.length, 6);
+      assert.equal(html.match(/data-set=/g)?.length, 3);
+      assert.equal(html.match(/data-step=/g)?.length, 2);
       assert.doesNotMatch(html, /rh-calibration-field|Calibration draft/);
       const controls = Array.from(html.matchAll(/data-reference-target="(min|home|max)"[^>]*><span>([^<]+)<\/span><strong[^>]*>([^<]+)<\/strong><small>([^<]+)<\/small>/g));
       assert.deepEqual(controls.map(m => m[2]), ["Min", "Home", "Max"]);
@@ -131,7 +132,7 @@ test("all 21 motors show the model poses in numeric command order in both direct
       if (reverse) normal.reverse();
       if (closedJaw || openLid) {
         assert.deepEqual(normal, closedJaw ? ["Home · Closed", "Open"] : ["Closed", "Neutral", "Open"]);
-        assert.doesNotMatch(html, /Set Home/);
+        assert.match(html, /aria-label="Set Home"/);
       } else {
         assert.equal(anchors[1].key, "home");
         if (draft.dof === "gaze_lr") assert.deepEqual(normal, ["Left", "Center", "Right"]);
@@ -150,50 +151,55 @@ test("an off-center gaze maps its three visible fields to the edited commands", 
   const invalid = inspector(gaze, { busy: false, wiringChanged: true }, { ...draft, home: NaN }, "home");
   assert.match(invalid, /data-reference-target="home" data-active="true"/);
   assert.match(invalid, /Home.*—.*Center/);
-  assert.equal(disabled(invalid), 6);
+  assert.equal(disabled(invalid), 2);
 });
 
-test("all dials preserve ordering, aliases and absolute bounds without changing the other stops", () => {
+test("Set respects ordering, aliases and electrical bounds without shifting the other stops", () => {
   for (const motor of profile.servos) for (const reverse of [true, false]) {
     const s = { ...motor, reverse };
-    const control = jogControl(s, { ...state, port: "" });
+    const at = (degrees: number) => jogControl(s, { ...state, jawLinked: false, angles: { [endpoint(s)]: degrees } });
     for (const target of ["min", "home", "max"] as const) {
-      const dial = calibrationDial(s, target, control);
-      for (const delta of [-1, 1] as const) {
-        const move = dial.step(delta)!;
-        assert.deepEqual(move, { degrees: dial.value + delta, edit: true });
-        const edited = patchServo(s, { [dial.key]: move.degrees });
-        assert.equal(edited.min, dial.key === "min" ? move.degrees : s.min);
-        assert.equal(edited.max, dial.key === "max" ? move.degrees : s.max);
-        assert.equal(defaultAngle(edited), dial.key === naturalAnchor(s) ? move.degrees : defaultAngle(s));
+      const stop = calibrationStop(s, target, at(90));
+      assert.equal(calibrationStop(s, target, at(stop.value)).adopt, undefined);
+      for (const n of [stop.lower, stop.value - 1, stop.value + 1, stop.upper]) {
+        const { adopt, key } = calibrationStop(s, target, at(n));
+        assert.equal(adopt, n);
+        const edited = patchServo(s, { [key]: adopt });
+        assert.equal(edited.min, key === "min" ? n : s.min);
+        assert.equal(edited.max, key === "max" ? n : s.max);
+        assert.equal(defaultAngle(edited), key === naturalAnchor(s) ? n : defaultAngle(s));
         assert.equal(edited.reverse, reverse);
-        const limit = delta === 1 ? dial.upper : dial.lower;
-        const last = patchServo(s, { [dial.key]: limit });
-        const atLimit = calibrationDial(last, target, control);
-        assert.equal(atLimit.step(delta), undefined);
-        assert.ok(atLimit.step(delta === 1 ? -1 : 1));
-        assert.ok(last.min >= 0 && last.max <= 180 && last.min < last.max);
       }
+      for (const n of [stop.lower - 1, stop.upper + 1])
+        assert.equal(calibrationStop(s, target, at(n)).adopt, undefined);
     }
   }
 });
 
-test("a different acknowledged angle can approach only one degree, then deliberate edits resume", () => {
+test("Position steps exactly one degree from the last confirmed command independently of reference pose", () => {
   const eye = profile.servos.find(s => s.id === "gaze_ud")!;
-  const dial = (n: number, target: "min" | "home" | "max" = "min") =>
-    calibrationDial(eye, target, jogControl(eye, { ...state, angles: { [endpoint(eye)]: n } }));
-  for (const value of [69, 75, 90, 180]) {
-    assert.equal(dial(value).step(1), undefined);
-    assert.deepEqual(dial(value).step(-1), { degrees: value - 1, edit: false });
-    assert.equal(dial(value).adopt, value < 90 ? value : undefined);
-  }
-  assert.deepEqual(dial(60).step(-1), { degrees: 59, edit: true });
-  assert.deepEqual(dial(59).step(1), { degrees: 60, edit: false });
-  assert.equal(dial(59).step(-1), undefined);
-  assert.equal(dial(60, "max").adopt, undefined);
-  assert.equal(dial(60, "home").adopt, undefined);
-  assert.deepEqual(dial(124, "max").step(1), { degrees: 125, edit: true });
-  assert.deepEqual(dial(90, "home").step(1), { degrees: 91, edit: true });
-  const corrupt = { ...eye, home: NaN };
-  assert.equal(calibrationDial(corrupt, "min", jogControl(eye, state)).step(-1), undefined);
+  const angles = { [endpoint(eye)]: 74 };
+  const control = jogControl(eye, { ...state, angles });
+  assert.equal(positionStep(control, 1), 75);
+  assert.equal(positionStep(control, -1), 73);
+  assert.equal(positionStep(control, 2 as 1), undefined);
+  assert.equal(positionStep({ ...control, degrees: 0 }, -1), undefined);
+  assert.equal(positionStep({ ...control, degrees: 180 }, 1), undefined);
+  assert.equal(positionStep({ ...control, degrees: undefined }, 1), undefined);
+  assert.equal(positionStep({ ...control, blocked: true }, -1), undefined);
+  assert.equal(positionStep({ ...control, connected: false }, -1), undefined);
+  assert.equal(calibrationStop({ ...eye, home: NaN }, "min", control).adopt, undefined);
+});
+
+test("Set is enabled exclusively for the displayed 3D pose with an eligible acknowledged position", () => {
+  const eye = profile.servos.find(s => s.id === "gaze_ud")!;
+  const angles = { [endpoint(eye)]: 74 };
+  const enabled = (html: string) => Array.from(html.matchAll(/data-set="(\w+)"(?![^>]*disabled)[^>]*>/g), m => m[1]);
+  assert.deepEqual(enabled(inspector(eye, { angles }, eye, null, true)), []);
+  assert.deepEqual(enabled(inspector(eye, { angles }, eye, "min", false)), []);
+  assert.deepEqual(enabled(inspector(eye, { angles }, eye, "min", true)), ["min"]);
+  assert.deepEqual(enabled(inspector(eye, { angles }, eye, "home", true)), ["home"]);
+  assert.deepEqual(enabled(inspector(eye, { angles }, eye, "max", true)), []);
+  for (const lock of [{ busy: true }, { port: "" }, { wiringChanged: true }, { calibrationReady: false }, { angles: {} }])
+    assert.deepEqual(enabled(inspector(eye, { angles, ...lock }, eye, "min", true)), []);
 });

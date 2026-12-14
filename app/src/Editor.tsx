@@ -20,7 +20,6 @@ import {
   rest,
   labels,
   compileClip,
-  compileTimeline,
   instanceKey,
   targetDraft,
   uid,
@@ -75,14 +74,17 @@ export function timelineEditorSelection(editor: DraftState, clip: Clip, item: It
   const draft = editor.draft.id === clip.id ? editor : openDraft(clip, profile);
   return {
     group: item.track, time: item.startMs + item.durationMs,
-    draft, displaced: draft !== editor && editor.modified,
+    draft,
   } as const;
 }
 
-export function compileStudioTimeline(project: Project, editor: DraftState | null, profile?: Profile) {
-  if (!editor?.modified) return compileTimeline(project, profile);
-  const { draft } = editor;
-  return compileTimeline({ ...project, clips: project.clips.map(c => c.id === draft.id ? draft : c) }, profile);
+// Ignore insertion order in sparse channel maps when an edit is reversed by hand.
+export function draftChanged(draft: Clip, saved: Clip) {
+  const contents = (clip: Clip) => JSON.stringify(clip, (_, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]]))
+      : value);
+  return contents(draft) !== contents(targetDraft(saved));
 }
 
 export function standaloneDraftPose({ draft, selectedStep }: DraftState, follow: boolean, profile?: Profile) {
@@ -130,6 +132,7 @@ export function Editor({
   onBeginGazeDraw,
   onPreviewGazePath,
   onSave,
+  onDiscard,
   follow,
   onFollow,
 }: {
@@ -146,6 +149,7 @@ export function Editor({
   onPreviewGazePath?: (clip: Clip, stepIndex: number) => void;
   onExpandedGroupChange?: (group: Group | null) => void;
   onSave: (c: Clip) => void;
+  onDiscard?: () => void;
   follow: boolean;
   onFollow: () => void;
 }) {
@@ -154,7 +158,7 @@ export function Editor({
   const timing = clipStepTiming(draft);
   const multi = draft.steps.length > 1;
   const stepContacts = useMemo(() => {
-    const selected = project.items.find(i => i.id === selectedItemId && i.clipId === draft.id);
+    const selected = !state.modified && project.items.find(i => i.id === selectedItemId && i.clipId === draft.id);
     const contacts = selected && interferences ? interferences : timelineInterferences(compileClip(draft, rest, follow, profile));
     const messages = draft.steps.map(() => new Set<string>());
     for (const issue of contacts) for (const { item, stepIndex } of issue.sources) {
@@ -162,7 +166,7 @@ export function Editor({
       messages[stepIndex]?.add(issue.label);
     }
     return messages.map(parts => parts.size ? "Interference · " + [...parts].join(", ") : undefined);
-  }, [draft, follow, project.items, selectedItemId, interferences, profile]);
+  }, [draft, state.modified, follow, project.items, selectedItemId, interferences, profile]);
   const included = Object.keys(step.values) as Dof[];
   const valid = draft.steps.every((s) => Object.keys(s.values).length > 0);
   const [collapsed, setCollapsed] = useState<{ group: Group; signal: number } | null>(null);
@@ -282,6 +286,12 @@ export function Editor({
         >
           Reset
         </button>
+        {state.modified && (
+          <button className="discard-draft" onClick={onDiscard}
+            title={saved ? "Discard draft and restore saved action" : "Discard new action draft"}>
+            Discard
+          </button>
+        )}
       </section>
       <div className="groups scroll" ref={ref}>
         {groupIds.map((g) => {
@@ -419,6 +429,7 @@ export function Library({
   project,
   filter = "all",
   selectedClipId,
+  drafts,
   select,
   add,
   remove,
@@ -426,6 +437,7 @@ export function Library({
   project: Project;
   filter?: Track | "all";
   selectedClipId?: string;
+  drafts?: ReadonlyMap<string, DraftState>;
   select: (c: Clip) => void;
   add: (c: Clip) => void;
   remove: (c: Clip) => void;
@@ -434,9 +446,14 @@ export function Library({
   useEffect(() => {
     selectedCard.current?.scrollIntoView({ block: "nearest" });
   }, [selectedClipId, filter]);
+  const ids = new Set(project.clips.map(c => c.id));
+  const unsaved = Array.from(drafts?.values() ?? [], state => state.draft).filter(c => !ids.has(c.id));
   return (
     <div className="library scroll">
-      {project.clips.map(c => {
+      {[...unsaved, ...project.clips].map(c => {
+        const saved = ids.has(c.id);
+        const modified = drafts?.has(c.id);
+        const name = c.name || "New Action";
         const modules = clipTracks(c);
         if (filter !== "all" && !modules.includes(filter)) return null;
         const selected = c.id === selectedClipId;
@@ -444,11 +461,13 @@ export function Library({
         return (
           <article
             className={selected ? "library-clip active" : "library-clip"}
+            data-draft={modified || undefined}
             key={c.id}
             ref={selected ? selectedCard : undefined}
             onClick={() => select(c)}
-            draggable
+            draggable={saved}
             onDragStart={(e) => {
+              if (!saved) return e.preventDefault();
               e.dataTransfer.effectAllowed = "copy";
               e.dataTransfer.setData("application/robothead", c.id);
               for (const track of modules)
@@ -464,8 +483,8 @@ export function Library({
             <div
               role="button"
               tabIndex={0}
-              aria-label={c.name}
-              title="Preview offline"
+              aria-label={name}
+              title={modified ? "Unsaved draft · Preview offline" : "Preview offline"}
               aria-description={[...modules.map(t => trackNames[t]), count, Math.round(c.durationMs) + " ms"].join(", ")}
               aria-pressed={selected}
               onKeyDown={e => {
@@ -476,14 +495,14 @@ export function Library({
               }}
             >
               <div className="clip-title">
-                <b>{c.name}</b>
+                <b>{name}</b>
                 <span className="clip-steps"
                   title={count}>{c.steps.length}</span>
                 <small className="clip-dur">{Math.round(c.durationMs)}ms</small>
               </div>
               <TrackBadges modules={modules} />
             </div>
-            <div className="library-actions">
+            {saved && <div className="library-actions">
               <button title="Add to Timeline" aria-label="Add to Timeline" onClick={e => { e.stopPropagation(); add(c); }}>
                 <Plus size={13} />
                 Add
@@ -491,7 +510,7 @@ export function Library({
               <button title="Delete" aria-label="Delete" onClick={e => { e.stopPropagation(); remove(c); }}>
                 <Trash2 size={15} />
               </button>
-            </div>
+            </div>}
           </article>
         );
       })}

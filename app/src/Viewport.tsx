@@ -268,6 +268,7 @@ interface Props {
   selectedServoId: string;
   angles?: Record<string, number>;
   reference?: CalibrationReference;
+  onReferenceShown?: (reference?: CalibrationReference) => void;
   connected: boolean;
   routingDraft: Profile | null;
   shortcutsDisabled: boolean;
@@ -276,6 +277,7 @@ interface Props {
   onPick: (g: Group, name: string) => void;
   onManipulate: (patch: Sparse, field: string) => void;
   onSelectServo: (id: string) => void;
+  motionHost: (host: HTMLDivElement | null) => void;
   onCloseHardware: () => void;
   onShaftInfo: (info: Record<string, ShaftInfo>) => void;
 }
@@ -307,7 +309,7 @@ export default function Viewport(props: Props) {
     const shortcut = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const field = e.target instanceof HTMLElement &&
-        (e.target.isContentEditable || e.target.closest("input,select,textarea,[role=textbox],[role=spinbutton]"));
+        (e.target.isContentEditable || e.target.closest("input,select,textarea,[role=textbox],[data-reference-target]"));
       if (
         live.current.shortcutsDisabled ||
         e.defaultPrevented ||
@@ -382,6 +384,18 @@ export default function Viewport(props: Props) {
 
       let dirtyFrames = 2;
       let paintedRoot = false;
+      // A selected card is not enough to enable Set. The corresponding frame
+      // must have rendered successfully, including after a lost WebGL context.
+      let shownReference: CalibrationReference | undefined;
+      const clearReference = () => {
+        shownReference = undefined;
+        live.current.onReferenceShown?.();
+      };
+      renderer.domElement.addEventListener("webglcontextlost", clearReference);
+      cleanup.push(() => {
+        renderer.domElement.removeEventListener("webglcontextlost", clearReference);
+        clearReference();
+      });
       const controls = new OrbitControls(camera, renderer.domElement);
       const markDirty = () => {
         dirtyFrames = 2;
@@ -879,6 +893,10 @@ export default function Viewport(props: Props) {
           lastTime = now;
           if (dirtyFrames > 0) {
             renderer.render(scene, camera);
+            if (root && shownReference !== state.reference && !renderer.getContext().isContextLost()) {
+              shownReference = state.reference;
+              state.onReferenceShown?.(shownReference);
+            }
             dirtyFrames--;
             if (root && !paintedRoot) {
               paintedRoot = true;
@@ -956,7 +974,7 @@ export default function Viewport(props: Props) {
       </div>
     );
   }, [routes, props.overLimitServoIds, props.hardwareOpen, active, idsVisible, showAngles, onSelectServo]);
-  if (!__HAS_CAD__) return null;
+  if (!__HAS_CAD__) return <div className="view-actions no-model" ref={props.motionHost} />;
   return (
     <section className="viewport" ref={viewport} data-calibration-target={props.reference?.target}>
       <div className="viewport-stage">
@@ -966,7 +984,6 @@ export default function Viewport(props: Props) {
         <header className="viewtitle">
           <Box size={17} />
           <strong>{props.hardwareOpen ? props.reference ? "Reference" : "Home" : "Model"}</strong>
-          {props.hardwareOpen && <small>{props.connected ? "Connected" : "Offline"}</small>}
           <small ref={modelLimit} className="model-limit" title="Outside CAD table · Check the actual mechanism." />
         </header>
         {status && <div className="model-state" role="status"><i className="dot" />{status}</div>}
@@ -977,7 +994,8 @@ export default function Viewport(props: Props) {
           </div>
         )}
       </div>
-      {!status && <div className="view-actions">
+      <div className="view-actions">
+        {!status && <>
         <button onClick={() => resetView.current()}>
           <RotateCcw size={13} /> Reset View
         </button>
@@ -988,7 +1006,9 @@ export default function Viewport(props: Props) {
           title="Show commanded angles for this pose" onClick={() => setShowMotors(value => !value)}>
           Show Motors
         </button>
-      </div>}
+        </>}
+        <div className="motion-host" ref={props.motionHost} />
+      </div>
     </section>
   );
 }
