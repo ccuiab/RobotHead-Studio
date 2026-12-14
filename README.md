@@ -21,11 +21,11 @@ Use **+ Add** to insert at the playhead. Select a block to adjust its start, ste
 ## Connect the head
 
 1. With servo power off, check the channels in **Hardware**. Use **Export Arduino → Live Firmware** and upload the sketch to the Nano in Arduino IDE. Close Serial Monitor.
-2. Open **Nano** in the toolbar, select the port and connect. Check the **Nano**, **B0** and **B1** indicators. Use **PING** and **Log** to inspect replies.
+2. Open **Nano** in either workspace. Edit B0 and B1 directly if needed. **Apply** in this menu saves only the addresses. **Discard** cancels those edits. Select the port and connect. Check the **Nano**, **B0** and **B1** indicators. Use **PING** and **Log** to inspect replies.
 3. Verify travel with the linkage detached. Use **Position** to move one motor. Select a **Min**, **Home** or **Max** card to preview its reference in 3D. **Set** copies the last acknowledged command into the calibration draft. **Apply** saves the hardware profile separately.
 4. Once all mechanisms can move safely, choose **Go Home** next to **Show Motors**. Check for **Unlocked**. Return to the editor and review the current pose before enabling **Sync to Robot**. Enabling sync can move the head immediately. Entering Hardware stops playback and disables sync.
 
-**STOP** locks movement and retains the PWM output. Keep a separate servo power cutoff accessible. The guides cover wiring, calibration and recovery on pages 6–10 and 12.
+**STOP** stays in the toolbar and is disabled offline. When connected, it locks movement while retaining PWM output. Keep a separate servo power cutoff accessible. The guides cover wiring, calibration and recovery on pages 6–10 and 12.
 
 For playback without the computer, **Standalone** embeds the saved timeline in the Nano sketch. It homes at power-up even when waiting for the external D2 button or serial `GO`. Music stays on the computer. See page 11.
 

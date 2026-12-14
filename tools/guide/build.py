@@ -166,7 +166,7 @@ def render(folder, lang):
     page('联机|USB control', '烧录联机固件并检查应答|Connect and verify replies',
          'Live Firmware 让 Nano 接收电脑的命令。修改时间轴后无需重新烧录，电脑负责播放音乐和计算动作。|Live Firmware lets the Nano act on commands from Studio. Edit the timeline without reflashing. The computer runs the show and plays audio.')
     h('首次使用或从独立播放切换回来|First use or returning from Standalone')
-    steps('保持舵机 V+ 断开。用 USB 数据线连接 Nano。在 <b>Hardware</b> 中展开顶部的 <b>Nano</b>，核对两个地址。若有修改，单击 <b>Apply</b>。|Keep V+ disconnected. Use a USB data cable. Open <b>Hardware</b>, expand <b>Nano</b> in the toolbar and check both addresses. Select <b>Apply</b> if changed.',
+    steps('保持舵机 V+ 断开，用 USB 数据线连接 Nano。在任一工作区展开顶栏 <b>Nano</b>，直接编辑 B0、B1 地址。<b>Apply</b> 仅保存地址，<b>Discard</b> 放弃修改。|Keep V+ off and connect USB. Open <b>Nano</b> in either workspace and edit B0 and B1. <b>Apply</b> saves only the addresses. <b>Discard</b> cancels the edits.',
           '如已连接，先选 <b>Disconnect</b>。在 <b>Export Arduino → Live Firmware</b> 中选择 <b>Export .ino</b>。|Select <b>Disconnect</b> if connected. Choose <b>Export Arduino → Live Firmware → Export .ino</b>.',
           '在 Arduino IDE 打开导出的草图，选择对应的 Nano 型号、处理器和端口，上传后关闭串口监视器。|Open the sketch in Arduino IDE. Select the matching Nano, processor and port. Upload the sketch and close Serial Monitor.')
     h('检查连接|Verify the connection')
@@ -221,7 +221,7 @@ def render(folder, lang):
     table(('操作|Action', '结果|Result'),
           ('Pause', '暂停时间轴。继续编辑前，如需仅预览，请先取消同步。|Pause the timeline. Clear Sync before continuing with offline edits.'),
           ('Hardware', '自动关闭同步并停止播放。返回编辑器后需要手动开启同步。|Playback stops and Sync is disabled. Enable it manually after leaving Hardware.'),
-          ('STOP', '中止运动并锁定后续输出。处理原因后重新检查板卡，确认安全再回零。|Interrupt motion and lock further output. Resolve the cause, check the boards and home again only when safe.'))
+          ('STOP', '顶栏常驻，离线时置灰。联机后单击可中止运动并锁定。排查原因并确认安全后再回零。|Always visible in the toolbar. Disabled offline. When connected, click to stop and lock motion. Resolve the cause before homing again.'))
     note('断电保护|Power cutoff', '软件 STOP 会保留当前 PWM，舵机仍可能出力。失控、卡滞或需要触碰机构时，请切断舵机电源。|Software STOP holds the current PWM. Servos may stay under load. Cut servo power if control is lost, a linkage binds or you need to touch the mechanism.', True)
 
     page('导出|Export', '让 Nano 独立播放|Run a show on the Nano',
