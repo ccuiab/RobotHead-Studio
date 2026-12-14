@@ -1931,7 +1931,7 @@ export async function exercise(
     await click(".toast button");
     await click(".connection .accent");
     await wait("document.querySelector('.devices summary span')?.dataset.online === 'true' && !!document.querySelector('.toolbar .emergency-stop')");
-    await wait("!document.querySelector('details.devices').open && document.querySelectorAll('.devices [data-online=true]').length === 3");
+    await wait("!document.querySelector('details.devices').open && document.querySelectorAll('.devices summary [data-online=true]').length === 3");
     await click(".devices summary");
     await screenshot("connected-devices", ".connect-popover");
     await click(".devices summary");
