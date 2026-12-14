@@ -10,10 +10,9 @@ import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration } from "../shared/demonstra
 import { defaults } from "../shared/hardware";
 import { parseProjectJSON } from "../shared/migration";
 import {
-  dofs, evaluateTimelineDiagnostics, newProject, rest, sequentialSteps,
+  compileTimeline, dofs, evaluateTimelineDiagnostics, newProject, rest, sequentialSteps,
   setClipStepDuration, setClipStepGap,
 } from "../shared/model";
-import { compileStudioTimeline } from "../src/Editor";
 
 test("a new project reopens blank and rests without an action or soundtrack", () => {
   const project = newProject();
@@ -21,7 +20,7 @@ test("a new project reopens blank and rests without an action or soundtrack", ()
     version: 2, lidHome: 0.5, name: "Untitled", follow: false, audioPath: null, clips: [], items: [],
   });
   assert.deepEqual(parseProjectJSON(JSON.stringify(project)), project);
-  const pose = compileStudioTimeline(project, null, defaults());
+  const pose = compileTimeline(project, defaults());
   assert.deepEqual(pose(0), rest);
   assert.deepEqual(pose(5000), rest);
   assert.notEqual(project.clips, newProject().clips);
@@ -76,9 +75,9 @@ test("repeatable Studio playback hits the pickup, laugh and wink, then rests wit
   const diag = evaluateTimelineDiagnostics(project, profile);
   assert.deepEqual(diag.violations, []);
   assert.deepEqual(diag.speedWarnings, []);
-  const at = compileStudioTimeline(project, null, profile);
+  const at = compileTimeline(project, profile);
   const example = parseProjectJSON(readFileSync("../examples/The Entertainer/entertainer.json", "utf8"));
-  const again = compileStudioTimeline(example, null, profile);
+  const again = compileTimeline(example, profile);
   assert.ok(example.clips.some(c => c.steps.some(s => s.gazePath)));
   assert.deepEqual(at(0), rest);
   assert.equal(at(4800).jaw_open, .56);

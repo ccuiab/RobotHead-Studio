@@ -490,7 +490,7 @@ export default function Timeline({
   function begin(e: React.PointerEvent<HTMLButtonElement>, item: Item) {
     e.stopPropagation();
     if (e.button !== 0 || drag.current?.base === p) return;
-    // Commit any focused numeric editor before recording a displaced draft.
+    // Commit any focused numeric editor before switching action drafts.
     e.currentTarget.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
     onSelectItem(item, "press");

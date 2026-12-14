@@ -8,6 +8,7 @@ import { frames, defaults } from "../shared/hardware";
 import { legacyDemonstration, projectWithPresets } from "../shared/demonstration";
 import {
   compileClip,
+  compileTimeline,
   evaluateTimeline,
   insertClip,
   evaluateTimelineDiagnostics,
@@ -36,7 +37,7 @@ import {
   type Group,
   type Project,
 } from "../shared/model";
-import { Editor, Library, compileStudioTimeline, openDraft, standaloneDraftPose, timelineEditorSelection, trackColor } from "../src/Editor";
+import { Editor, Library, draftChanged, openDraft, standaloneDraftPose, timelineEditorSelection, trackColor } from "../src/Editor";
 import { servoSpecList } from "../shared/servoSpecs";
 import { applyPose } from "../src/Viewport";
 import ServoInspector from "../src/ServoInspector";
@@ -553,7 +554,7 @@ test("jaw speed follows the placed duration and the properties row warns only at
   assert.equal(propertiesAfterDelete(aboveLimit), "");
 });
 
-test("Studio seeking, live timeline edits and static drafts agree on the slower calibrated jaw servo", () => {
+test("Studio seeking and standalone drafts agree on the slower calibrated jaw servo", () => {
   const custom = defaults();
   Object.assign(custom.servos.find(s => s.id === "JR")!, { mid: 125, max: 160 });
   const clip = preset("张嘴", { jaw_open: 1 }, 400);
@@ -565,8 +566,7 @@ test("Studio seeking, live timeline edits and static drafts agree on the slower 
   const floor = evaluateTimelineDiagnostics(p, custom).minDurations.get(item.id)!;
   assert.deepEqual([floor.minMs, floor.bottleneckServoId], [280, "JR"]);
   for (const pose of [
-    compileStudioTimeline(p, null, custom)(halfwayMs),
-    compileStudioTimeline(p, { ...state, modified: true }, custom)(halfwayMs),
+    compileTimeline(p, custom)(halfwayMs),
     standaloneDraftPose(state, false, custom),
     compileClip(clip, rest, true, custom)(halfwayMs),
   ]) {
@@ -628,7 +628,6 @@ test("activating a timeline row seeks to its placed end, opens the clicked modul
     const selection = timelineEditorSelection(original, clip, item);
     assert.equal(selection.group, group);
     assert.equal(selection.draft.draft.id, item.clipId);
-    assert.equal(selection.displaced, false);
     const html = renderToStaticMarkup(createElement(Editor, {
       state: selection.draft, project, profile: defaults(), active: selection.group, selectSignal: 1, follow: false,
       update() {}, setActive() {}, onSave() {}, onFollow() {},
@@ -637,26 +636,24 @@ test("activating a timeline row seeks to its placed end, opens the clicked modul
     assert.match(html, new RegExp('aria-label="Action name"[^>]*value="' + name + '"'));
     assert.match(html, new RegExp('aria-label="' + label + '"[^>]*value="' + value + '"'));
     assert.equal(selection.time, item.startMs + 925);
-    const pose = compileStudioTimeline(project, selection.draft)(selection.time);
+    const pose = compileTimeline(project)(selection.time);
     assert.deepEqual(pose, evaluateTimeline(project, item.startMs + item.durationMs));
     assert.equal(pose.brow_l_head, 1);
     assert.equal(pose.jaw_open, name === "Laugh" ? .9 : 0);
   }
 });
 
-test("timeline selection preserves a modified draft and its selected step, and marks a displaced draft for undo", () => {
+test("timeline selection preserves a modified draft and its selected step, without displacing another card", () => {
   const source = projectWithPresets().clips.find(c => c.name === "Blink")!;
   const edited = { ...openDraft(source), modified:true, selectedStep:1, draft:{ ...source, name:"尚未入库的眨眼" } };
   const p = insertClip({ ...newProject(), clips:[source] }, source, 0);
   const same = timelineEditorSelection(edited, source, p.items[0]);
   assert.equal(same.draft, edited);
   assert.equal(same.draft.selectedStep, 1);
-  assert.equal(same.displaced, false);
   const cheeks = preset("嘴角", { cheek_ul:0 }, 420);
   const row = insertClip({ ...p, clips:[...p.clips, cheeks] }, cheeks, 150).items.at(-1)!;
   const switched = timelineEditorSelection(edited, cheeks, row);
   assert.equal(switched.group, "cheeks");
-  assert.equal(switched.displaced, true);
   assert.equal(switched.draft.modified, false);
   assert.equal(edited.draft.name, "尚未入库的眨眼");
 });
@@ -695,7 +692,7 @@ test("the seven timeline rows and editor modules share exact labels, channel ord
     assert.doesNotMatch(copy, /[脸上下]颊|[嘴]型/u);
 });
 
-test("placed live edits use instance timing, concurrent tracks and follow at the playhead", () => {
+test("only saved actions affect instance timing, concurrent tracks and follow at the playhead", () => {
   const project = projectWithPresets();
   const gaze = project.clips.find(c => c.name === "Look Up")!;
   const smile = project.clips.find(c => c.name === "Smile")!;
@@ -703,15 +700,42 @@ test("placed live edits use instance timing, concurrent tracks and follow at the
   p = insertClip(insertClip(p, gaze, 250, 800), smile, 100, 700);
   const draft = { ...gaze, steps: [{ ...gaze.steps[0], values: { gaze_ud: .08 } }] };
   const edited = { ...openDraft(draft), modified: true };
-  const live = compileStudioTimeline(p, edited);
-  const withDraft = { ...p, clips: p.clips.map(c => c.id === gaze.id ? draft : c) };
+  assert.equal(draftChanged(edited.draft, gaze), true);
+  const saved = compileTimeline(p);
+  const updated = compileTimeline(storeClip(p, edited.draft));
   for (const t of [0, 250, 650, 1050, 2000, 2200]) {
-    assert.deepEqual(live(t), evaluateTimeline(withDraft, t));
-    assert.equal(live(t).cheek_ul, evaluateTimeline(p, t).cheek_ul);
-    assert.deepEqual(compileStudioTimeline(p, null)(t), evaluateTimeline(p, t));
+    assert.deepEqual(saved(t), evaluateTimeline(p, t));
+    assert.equal(saved(t).cheek_ul, updated(t).cheek_ul);
   }
-  assert.notEqual(live(650).gaze_ud, evaluateTimeline(p, 650).gaze_ud);
-  assert.equal(live(1050).lid_tl, evaluateTimeline(withDraft, 1050).lid_tl);
+  assert.notEqual(saved(650).gaze_ud, updated(650).gaze_ud);
+  assert.equal(updated(1050).gaze_ud, standaloneDraftPose(edited, true).gaze_ud);
+});
+
+test("only modified cards indicate a draft and new drafts cannot be placed", () => {
+  const saved = preset("Saved", { gaze_lr: .75, gaze_ud: .5 });
+  const other = preset("Other", { jaw_open: .2 });
+  const first = { ...openDraft({ ...saved, name: "Edited" }), modified: true };
+  const second = { ...openDraft(preset("Unsaved", { jaw_open: .1 })), modified: true };
+  const drafts = new Map([[saved.id, first], [second.draft.id, second]]);
+  const project = { ...newProject(), clips: [saved, other] };
+  const html = renderToStaticMarkup(createElement(Library, {
+    project, drafts, selectedClipId: saved.id, select() {}, add() {}, remove() {},
+  }));
+  const [unsaved, edited, clean] = html.match(/<article[^]*?<\/article>/g)!;
+  assert.match(unsaved, /data-draft="true"/);
+  assert.match(unsaved, /draggable="false"/);
+  assert.doesNotMatch(unsaved, /Add to Timeline/);
+  assert.match(edited, /data-draft="true"/);
+  assert.match(edited, /<b>Saved<\/b>/);
+  assert.match(edited, /Add to Timeline/);
+  assert.doesNotMatch(clean, /data-draft/);
+  const editor = (modified: boolean) => renderToStaticMarkup(createElement(Editor, {
+    project, state: { ...first, modified }, profile: defaults(), active: "gaze", selectSignal: 0, follow: false,
+    onFollow() {}, update() {}, setActive() {}, onSave() {}, onDiscard() {},
+  }));
+  assert.match(editor(true), /Reset<\/button><button class="discard-draft"/);
+  assert.doesNotMatch(editor(false), /discard-draft/);
+  assert.equal(draftChanged({ ...saved, steps: [{ ...saved.steps[0], values: { gaze_ud: .5, gaze_lr: .75 } }] }, saved), false);
 });
 
 test("an unplaced draft shows the selected step from rest, independently of the timeline", () => {
@@ -729,7 +753,7 @@ test("an unplaced draft shows the selected step from rest, independently of the 
   assert.deepEqual(standaloneDraftPose({ ...openDraft(edited), modified: true }, true),
     { ...rest, gaze_ud: 0, lip_ul: .2, lid_tl: .3, lid_tr: .3 });
   const stored = storeClip(p, edited);
-  assert.deepEqual(compileStudioTimeline(stored, null)(1320), evaluateTimeline(p, 1320));
+  assert.deepEqual(compileTimeline(stored)(1320), evaluateTimeline(p, 1320));
 });
 
 test("a library action on the demo timeline shows only its own target from rest", () => {
@@ -739,7 +763,7 @@ test("a library action on the demo timeline shows only its own target from rest"
   const jaw = project.items.find(i => i.clipId === laugh.id && i.track === "jaw")!;
   const selection = timelineEditorSelection(openDraft(closed), laugh, jaw);
   assert.equal(selection.time, 4250);
-  const timeline = compileStudioTimeline(project, null)(selection.time);
+  const timeline = compileTimeline(project)(selection.time);
   assert.deepEqual([timeline.jaw_open, timeline.brow_l_head], [.9, 1]);
   const staticLaugh = standaloneDraftPose(openDraft(laugh), project.follow);
   assert.deepEqual([staticLaugh.jaw_open, staticLaugh.brow_l_head], [.9, .5]);
@@ -771,7 +795,7 @@ test("drag previews, committed edits, deletion and history all sample the shown 
   assert.notEqual(evaluateTimeline(original, t).lip_ul, evaluateTimeline(moved, t).lip_ul);
   assert.notEqual(evaluateTimeline(resized, t).cheek_ul, evaluateTimeline(moved, t).cheek_ul);
   for (const shown of [original, moved, original, resized, deleted, resized, deleted])
-    assert.deepEqual(compileStudioTimeline(shown, null)(t), evaluateTimeline(shown, t));
+    assert.deepEqual(compileTimeline(shown)(t), evaluateTimeline(shown, t));
 });
 
 test("the timeline always reserves one fixed 40px properties row, including while a repair is offered", async () => {
