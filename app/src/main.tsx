@@ -62,7 +62,7 @@ import { servoSpecs } from "../shared/servoSpecs";
 import {
   Editor,
   Library,
-  compileStudioTimeline,
+  draftChanged,
   openDraft,
   standaloneDraftPose,
   timelineEditorSelection,
@@ -89,7 +89,7 @@ type Playback = {
   draw: (ms: number) => void;
 };
 type ViewportSource =
-  | { kind: "timeline"; liveDraft?: boolean }
+  | { kind: "timeline" }
   | { kind: "draft" }
   | { kind: "clip"; pose: Pose };
 type PreviewKind = "action" | "gaze";
@@ -123,9 +123,8 @@ function Studio() {
   const currentEditor = useRef(editor);
   const [dragProject, setDragProject] = useState<Project | null>(null);
   const [view, setView] = useState<ViewportSource>(timelineView);
-  const liveDraft = view.kind === "timeline" && view.liveDraft ? editor : null;
   const shownProject = dragProject ?? p;
-  const timelineAt = useMemo(() => compileStudioTimeline(shownProject, liveDraft, profile), [shownProject, liveDraft, profile]);
+  const timelineAt = useMemo(() => compileTimeline(shownProject, profile), [shownProject, profile]);
   const interferences = useMemo(() => timelineInterferences(timelineAt), [timelineAt]);
   const pose = useMemo(() => {
     if (view.kind === "clip") return view.pose;
@@ -293,7 +292,7 @@ function Studio() {
   function inspectInterference(ms: number) {
     enable(false);
     stop();
-    setView({ kind: "timeline", liveDraft: !!liveDraft });
+    showTimeline();
     setClock(ms);
   }
   function install(next: Project) {
@@ -315,17 +314,22 @@ function Studio() {
     commit(next, { timeline: true });
     showTimeline();
   }
+  function baseline(id: string) {
+    return doc.current.clips.find(c => c.id === id) ?? { ...fresh(), id };
+  }
   function setEditor(next: DraftState) {
+    history.current.remember(next);
     currentEditor.current = next;
     renderEditor(next);
   }
   function showEditedDraft(next: DraftState) {
     setEditor(next);
-    setView(current => current.kind === "timeline" ? { kind: "timeline", liveDraft: true } : { kind: "draft" });
+    setView({ kind: "draft" });
   }
   function updateDraft(next: DraftState, field?: string) {
     const before = currentEditor.current;
     if (field !== undefined) {
+      next = { ...next, modified: draftChanged(next.draft, baseline(next.draft.id)) };
       const now = performance.now();
       const h = history.current,
         last = h.last;
@@ -349,17 +353,27 @@ function Studio() {
         });
     }
     stop();
-    showEditedDraft(next);
-    if (view.kind === "timeline" && (field === undefined || next.selectedStep !== before.selectedStep)) {
+    if (view.kind === "timeline" && field === undefined && !next.modified) {
       const item = doc.current.items.find(i => i.id === selectedItemId && i.clipId === next.draft.id);
       if (item) {
+        setEditor(next);
         const step = itemStepTimings(next.draft, item)[next.selectedStep];
-        const clash = field === undefined && interferences.find(c => c.sources.some(s =>
+        const clash = interferences.find(c => c.sources.some(s =>
           instanceKey(s.item) === instanceKey(item) && s.stepIndex === next.selectedStep));
         if (clash) return inspectInterference(inspectionTime(clash));
         setClock(item.startMs + (step.offsetMs + step.durationMs));
+        return;
       }
     }
+    showEditedDraft(next);
+  }
+  function discardDraft() {
+    const before = currentEditor.current;
+    const after = openDraft(baseline(before.draft.id), profile);
+    after.selectedStep = Math.min(before.selectedStep, after.draft.steps.length - 1);
+    record({ kind: "draft", before, after, field: "", when: performance.now() });
+    stop();
+    showEditedDraft(after);
   }
   function manipulateDraft(patch: Sparse, field: string) {
     const before = currentEditor.current;
@@ -378,52 +392,32 @@ function Studio() {
       i === before.selectedStep ? manualStep(s, { ...values, ...patch }, touched.includes("gaze")) : s,
     );
     updateDraft({ ...before, draft: { ...before.draft, steps }, modified: true }, field);
-
-    // Keep the composed timeline pose when the playhead is showing this target.
-    if (view.kind !== "timeline") return;
-    const rowsAtTarget = doc.current.items.filter(item => {
-      if (item.clipId !== before.draft.id) return false;
-      const timing = itemStepTimings(before.draft, item)[before.selectedStep];
-      return Math.abs(position.current - (item.startMs + timing.offsetMs + timing.durationMs)) < 1e-7;
-    });
-    if (touched.some(g => !rowsAtTarget.some(row => row.track === g))) setView({ kind: "draft" });
   }
   function travel(direction: "before" | "after") {
-    const step = history.current.travel(direction, currentEditor.current);
+    const step = history.current.travel(direction);
     if (!step) return;
     if (step.kind === "draft") {
       stop();
       const restored = step[direction];
-      const item = view.kind === "timeline" && doc.current.items.find(
-        i => i.id === selectedItemId && i.clipId === restored.draft.id,
-      );
       if (restored.draft.id !== currentEditor.current.draft.id) {
-        selectGroup(item ? item.track : clipTracks(restored.draft)[0] ?? "gaze");
+        selectGroup(clipTracks(restored.draft)[0] ?? "gaze");
+        setSelectedItemId(null);
       }
-      if (!item) setSelectedItemId(null);
-      setEditor(restored);
-      setView(item ? { kind: "timeline", liveDraft: true } : { kind: "draft" });
+      showEditedDraft(restored);
       return;
     }
-    const next = step[direction],
-      id = editor.draft.id;
-    const oldClip = doc.current.clips.find((c) => c.id === id);
-    const nextClip = next.clips.find((c) => c.id === id);
-    if (
-      step.editor &&
-      id === step.editor[direction === "before" ? "after" : "before"].draft.id
-    ) {
-      setEditor(step.editor[direction]);
-    } else if (oldClip !== nextClip) {
-      setEditor(nextClip ? openDraft(nextClip, profile) : { ...editor, modified: true });
+    const edit = step.editor;
+    const id = currentEditor.current.draft.id;
+    if (edit && (id === edit.before.draft.id || id === edit.after.draft.id)) {
+      showEditedDraft(edit[direction]);
     }
-    install(next);
+    install(step[direction]);
     if (step.timeline || step.audio) showTimeline();
     if (step.audio) void restoreAudio(step.audio[direction]);
   }
   const undo = () => travel("before"),
     redo = () => travel("after");
-  const pendingDraft = () => currentEditor.current.modified || history.current.hasDrafts;
+  const pendingDraft = () => history.current.drafts.size > 0;
   const dirty = p !== saved.current || pendingDraft();
   useEffect(() => {
     window.studio.dirty(dirty || hardwareEdits.dirty);
@@ -435,21 +429,16 @@ function Studio() {
     setExpandedGroup(g);
     setSignal(i => i + 1);
   }
-  function openInEditor(state: DraftState, group: Group, displaced: boolean) {
-    if (displaced) {
-      record({ kind: "draft", displaced: true, before: currentEditor.current, after: state, field: "", when: performance.now() });
-      notify("Draft kept. Undo to restore it.");
-    }
+  function openInEditor(state: DraftState, group: Group) {
     setEditor(state);
     selectGroup(group);
   }
   function selectLibraryClip(c: Clip) {
     stop();
-    const before = currentEditor.current;
-    const state = before.modified && before.draft.id === c.id ? before : openDraft(c, profile);
+    const state = history.current.drafts.get(c.id) ?? openDraft(c, profile);
     setSelectedItemId(null);
     setView({ kind: "draft" });
-    openInEditor(state, clipTracks(state.draft)[0] ?? "gaze", state !== before && before.modified);
+    openInEditor(state, clipTracks(state.draft)[0] ?? "gaze");
   }
   function previewLibraryClip(c: Clip) {
     // Disable sync before changing selection so neither the initial nor the
@@ -470,12 +459,9 @@ function Studio() {
   }
   function previewGazePath(clip: Clip, stepIndex: number) {
     beginGazeDraw();
-    const preview = gazePreview(doc.current, clip, stepIndex, view.kind === "timeline" ? selectedItemId : null, profile);
+    const preview = gazePreview(doc.current, clip, stepIndex, profile);
     if (!preview || hardwareOpen || switching) return;
-    if (preview.timelineEnd !== null) {
-      setView({ kind: "timeline", liveDraft: true });
-      setClock(preview.timelineEnd);
-    } else setView({ kind: "draft" });
+    setView({ kind: "draft" });
     previewOnce("gaze", preview.duration, preview.at);
   }
   function selectTimelineItem(item: Item | null, intent: "press" | "activate") {
@@ -484,13 +470,13 @@ function Studio() {
     const clip = doc.current.clips.find(c => c.id === item.clipId);
     if (!clip) return;
     const issue = interferences.find(c => c.sources.some(s => s.item.id === item.id));
-    const { draft, group, time, displaced } = timelineEditorSelection(currentEditor.current, clip, item, profile);
+    const previous = history.current.drafts.get(clip.id) ?? currentEditor.current;
+    const { draft, group, time } = timelineEditorSelection(previous, clip, item, profile);
     if (issue) {
       // A prior, held action can finish long before its contact. Inspect
-      // the combined pose, keeping any draft that produced this warning.
+      // the combined pose of the saved timeline.
       if (intent === "activate") inspectInterference(inspectionTime(issue));
       else { stop(); frameOutput.cancel(); }
-      if (liveDraft?.modified && displaced) return;
     } else {
       stop();
       showTimeline();
@@ -498,7 +484,7 @@ function Studio() {
       else frameOutput.cancel();
     }
     if (libraryFilter !== "all" && !clipTracks(clip).includes(libraryFilter)) setLibraryFilter("all");
-    openInEditor(draft, group, displaced);
+    openInEditor(draft, group);
   }
   function reset(next: Project, path: string | null, decoded: Wave | null) {
     sessionId.current++;
@@ -722,7 +708,7 @@ function Studio() {
           currentPath.current = path;
           saved.current = before;
           refreshSaved((v) => v + 1);
-          notify(pendingDraft() ? "Project saved. Save action drafts separately. Use Undo to recover an earlier draft." : "Project saved.");
+          notify(pendingDraft() ? "Project saved. Unsaved drafts will be lost when you close the project." : "Project saved.");
         }
         return;
       }
@@ -832,11 +818,10 @@ function Studio() {
   }, []);
   function saveClip(c: Clip) {
     try {
-      const previous = doc.current.clips.find((x) => x.id === c.id);
       const next = storeClip(doc.current, c);
       const after = { ...editor, draft: c, modified: false };
       commit(next, {
-        editor: { before: previous ? openDraft(previous, profile) : editor, after },
+        editor: { before: editor, after },
       });
       showEditedDraft(after);
       notify("Saved " + c.name);
@@ -993,6 +978,7 @@ function Studio() {
                 follow={p.follow}
                 onFollow={() => commit({ ...p, follow: !p.follow })}
                 onSave={saveClip}
+                onDiscard={discardDraft}
               />
             </div>
           </aside>
@@ -1015,6 +1001,7 @@ function Studio() {
               project={p}
               filter={libraryFilter}
               selectedClipId={editor.draft.id}
+              drafts={history.current.drafts}
               select={previewLibraryClip}
               add={(c) => put(c)}
               remove={(c) => {
@@ -1025,8 +1012,14 @@ function Studio() {
                   clips: p.clips.filter((x) => x.id !== c.id),
                   items: placed ? p.items.filter(i => i.clipId !== c.id) : p.items,
                 };
-                if (placed) commitTimeline(next);
-                else commit(next);
+                const before = history.current.drafts.get(c.id) ?? openDraft(c, profile);
+                const after = openDraft(fresh(), profile);
+                commit(next, { editor: { before, after }, timeline: placed || undefined });
+                if (editor.draft.id === c.id) {
+                  setSelectedItemId(null);
+                  showEditedDraft(after);
+                }
+                if (placed) showTimeline();
               }}
             />
           </aside>

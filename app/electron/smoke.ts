@@ -1077,7 +1077,7 @@ export async function exercise(
     }
   }
   // Check the actual IPC flag, including a cancelled project change while a
-  // displaced draft is recoverable. Undoing the edit must clear it again.
+  // new draft is recoverable. Undoing the edit must clear it again.
   await click('button[title="New action"]');
   await enterValue('input[aria-label="Action name"]', "Draft before switching");
   await selectCard("Close Eyes");
@@ -1091,19 +1091,18 @@ export async function exercise(
   if (files.discardRequests !== previousRequests + 1 || !await js(`${editorName} === 'Close Eyes'`))
     throw Error("Unsaved draft discarded without confirmation");
   files.allowDiscard = true;
-  menu("undo");
-  await wait(`${editorName} === 'Draft before switching'`);
+  const draftCard = (name: string) => `${libraryCard(name)}?.dataset.draft === 'true'`;
+  const discard = "document.querySelector('.rest-selected + .discard-draft')";
+  await wait(`${draftCard("Draft before switching")} && !${discard}`);
+  await selectCard("Draft before switching");
+  await wait(`${editorName} === 'Draft before switching' && ${discard}`);
   menu("undo");
   await wait(`${editorName} === '' && !document.title.includes(' *')`);
   await afterPaint();
   if (isDirty()) throw Error("Undo retained the dirty draft flag");
   menu("redo");
   await wait(`${editorName} === 'Draft before switching'`);
-  menu("redo");
-  await wait(`${editorName} === 'Close Eyes' && document.title.includes(' *')`);
-  menu("undo");
-  await wait(`${editorName} === 'Draft before switching'`);
-  menu("undo");
+  await click(".discard-draft");
   await wait(`${editorName} === '' && !document.title.includes(' *')`);
   await click('button[title="New action"]');
   await click('button[title="Stop and rewind"]');
@@ -1191,7 +1190,9 @@ export async function exercise(
   await checkPose(["lid_tl", rest.lid_tl]);
   await wait(`document.querySelector('[data-group=lids] .check input[type=checkbox]')?.parentElement?.textContent.trim() ===
     'Follow gaze' && !document.querySelector('.chips')`);
-  menu("undo");
+  await selectCard("Two-Step Gaze");
+  await wait(`!(${draftCard("Two-Step Gaze")}) && !${discard}`);
+  await click(".step-rhythm button:last-child");
   await wait(`${editedRhythm} && !${hasPlayhead}`);
   await click('button[title="New action"]');
   await click('button[title="Stop and rewind"]');
@@ -1205,18 +1206,27 @@ export async function exercise(
   await wait(`${editorName} === 'Preserved draft' && ${editorMs("Duration")} === 620`);
   await clickAction("jaw", "Laugh", "Laugh", "Jaw Open", .9);
   await checkPose(["JL", .9], ["brow_l_head", 1]);
-  await wait("document.querySelector('.toast')?.textContent.includes('Undo to restore it')");
+  await wait(`${draftCard("Startled")} && !${discard} && !document.querySelector('.toast')?.textContent.includes('Undo')`);
   await enterValue('input[aria-label="Jaw Open"]', '0.4');
-  const liveLaugh = `${hasPlayhead} && document.querySelector('input[aria-label="Jaw Open"]').valueAsNumber === .4`;
-  await checkPose(["JL", .4], ["brow_l_head", 1]);
+  const liveLaugh = `!${hasPlayhead} && document.querySelector('input[aria-label="Jaw Open"]').valueAsNumber === .4`;
+  await checkPose(["JL", .4], ["brow_l_head", .5]);
   await checkJogViews(liveLaugh, "Escape");
-  menu("undo");
-  await wait(hasPlayhead);
+  await wait(`${draftCard("Laugh")} && ${draftCard("Startled")} && ${discard}`);
+  await clickAction("jaw", "Laugh", "Laugh", "Jaw Open", .4);
   await checkPose(["JL", .9], ["brow_l_head", 1]);
-  menu("undo");
+  await selectCard("Startled");
   await wait(`!${hasPlayhead} && ${editorName} === 'Preserved draft' && ${editorMs("Duration")} === 620`);
+  await selectCard("Laugh");
+  await wait(`${liveLaugh} && ${discard}`);
+  await click(".toast button");
+  await screenshot("action-drafts");
+  await click(".discard-draft");
+  await wait(`!${discard} && !(${draftCard("Laugh")}) && ${draftCard("Startled")}`);
+  await checkPose(["JL", .9], ["brow_l_head", .5]);
+  menu("undo");
+  await wait(`${liveLaugh} && ${discard}`);
   menu("redo");
-  await wait(`!${hasPlayhead} && ${editorName} === 'Laugh'`);
+  await wait(`!${discard} && !(${draftCard("Laugh")})`);
   const emptyPoint = await js(`(() => {
     document.querySelector('.timeline-scroll').scrollLeft = 0;
     const r = document.querySelector('[data-track="brows"]').getBoundingClientRect();
@@ -1266,6 +1276,8 @@ export async function exercise(
   await click(".clip-save .accent");
   await wait(`${editedLaugh} && document.querySelector('.toast')?.textContent.includes('Saved Laugh')`);
   menu("undo");
+  await wait(`${editedLaugh} && ${discard}`);
+  await click(".discard-draft");
   await wait(staticLaugh);
   await checkPose(["JL", .9], ["brow_l_head", .5]);
   await js(`{
@@ -1286,16 +1298,16 @@ export async function exercise(
   await click('button[title="New action"]');
   await wait(`!${hasPlayhead}`);
   await checkPose(["gaze_lr", .5]);
-  menu("undo");
+  await selectCard("New Action");
   await wait(editedGaze);
   await js(`{
     const target = ${closedCard}.querySelector('[role=button]');
     target.focus();
     target.dispatchEvent(new KeyboardEvent('keydown', {key:' ', code:'Space', bubbles:true, cancelable:true}));
   }`);
-  await wait(`${closedView} && ${laughTime} && document.querySelector('.toast')?.textContent.includes('Undo to restore it')`);
+  await wait(`${closedView} && ${laughTime} && !document.querySelector('.toast')?.textContent.includes('Undo')`);
   await checkJogViews(closedView, "toolbar");
-  menu("undo");
+  await selectCard("New Action");
   await wait(editedGaze);
   await click('.transport button[aria-label="Play"]');
   await wait(`${hasPlayhead} && !!document.querySelector('.transport button[aria-label=Pause]')`);
@@ -1570,6 +1582,9 @@ export async function exercise(
   const saved = validateProject(
     JSON.parse(await fs.readFile(files.project, "utf8")),
   );
+  await wait(`${draftCard("Startled")} && document.querySelector('.toast')?.textContent.includes('Unsaved drafts will be lost when you close the project.')`);
+  if (!saved.clips.some(c => c.name === "Startled") || saved.clips.some(c => c.name === "Preserved draft"))
+    throw Error("A session draft leaked into project storage");
   if (saved.audioPath !== path.basename(files.audio) || saved.items.length !== count + 2)
     throw Error("Project contents changed on round trip");
   const action = saved.clips.find((c) => c.name === "Look and Raise Brows");
