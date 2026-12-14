@@ -141,7 +141,7 @@ export default function ExportDialog({
         {!allowed && <p className="export-warning" role="alert">{profileWarning}</p>}
         <div className="export-modes" role="group" aria-label="Sketch type">
           <button aria-pressed={standalone} onClick={() => selectMode(true)}>
-            Standalone
+            Standalone Firmware
           </button>
           <button aria-pressed={!standalone} onClick={() => selectMode(false)}>
             Live Firmware

@@ -27,7 +27,7 @@ Use **+ Add** to insert at the playhead. Select a block to adjust its start, ste
 
 **STOP** stays in the toolbar and is disabled offline. When connected, it locks movement while retaining PWM output. Keep a separate servo power cutoff accessible. The guides cover wiring, calibration and recovery on pages 6–10 and 12.
 
-For playback without the computer, **Standalone** embeds the saved timeline in the Nano sketch. It homes at power-up even when waiting for the external D2 button or serial `GO`. Music stays on the computer. See page 11.
+For playback without the computer, **Standalone Firmware** embeds the saved timeline in the Nano sketch. It homes at power-up even when waiting for the external D2 button or serial `GO`. Music stays on the computer. See page 11.
 
 ## Build from source
 

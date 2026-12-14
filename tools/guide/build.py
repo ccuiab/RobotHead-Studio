@@ -165,7 +165,7 @@ def render(folder, lang):
 
     page('联机|USB control', '烧录联机固件并检查应答|Connect and verify replies',
          'Live Firmware 让 Nano 接收电脑的命令。修改时间轴后无需重新烧录，电脑负责播放音乐和计算动作。|Live Firmware lets the Nano act on commands from Studio. Edit the timeline without reflashing. The computer runs the show and plays audio.')
-    h('首次使用或从独立播放切换回来|First use or returning from Standalone')
+    h('首次使用或从独立播放切换回来|First use or returning from Standalone Firmware')
     steps('保持舵机 V+ 断开，用 USB 数据线连接 Nano。在任一工作区展开顶栏 <b>Nano</b>，直接编辑 B0、B1 地址。<b>Apply</b> 仅保存地址，<b>Discard</b> 放弃修改。|Keep V+ off and connect USB. Open <b>Nano</b> in either workspace and edit B0 and B1. <b>Apply</b> saves only the addresses. <b>Discard</b> cancels the edits.',
           '如已连接，先选 <b>Disconnect</b>。在 <b>Export Arduino → Live Firmware</b> 中选择 <b>Export .ino</b>。|Select <b>Disconnect</b> if connected. Choose <b>Export Arduino → Live Firmware → Export .ino</b>.',
           '在 Arduino IDE 打开导出的草图，选择对应的 Nano 型号、处理器和端口，上传后关闭串口监视器。|Open the sketch in Arduino IDE. Select the matching Nano, processor and port. Upload the sketch and close Serial Monitor.')
@@ -225,13 +225,13 @@ def render(folder, lang):
     note('断电保护|Power cutoff', '软件 STOP 会保留当前 PWM，舵机仍可能出力。失控、卡滞或需要触碰机构时，请切断舵机电源。|Software STOP holds the current PWM. Servos may stay under load. Cut servo power if control is lost, a linkage binds or you need to touch the mechanism.', True)
 
     page('导出|Export', '让 Nano 独立播放|Run a show on the Nano',
-         'Standalone 将时间轴动作和已应用的校准编译到草图中。音频由电脑播放。改动动作或配置后需要重新导出和上传。|Standalone embeds the saved timeline and applied calibration in a sketch. Audio stays on the computer. Export and upload again after edits.')
+         'Standalone Firmware 将时间轴动作和已应用的校准编译到草图中。音频由电脑播放。改动动作或配置后需要重新导出和上传。|Standalone Firmware embeds the saved timeline and applied calibration in a sketch. Audio stays on the computer. Export and upload again after edits.')
     pair()
     fig('standalone-export', '1.6 秒视线动作的导出示例|Exporting a 1.6-second gaze loop')
     nextcol()
     h('导出前|Before exporting')
     steps('保存动作，检查时间轴，应用硬件配置。|Save the actions, check the timeline and apply the hardware profile.',
-          '选择 <b>Export Arduino → Standalone</b>，核对项目名、板卡地址和总时长。|Select <b>Export Arduino → Standalone</b>. Verify the project, addresses and total duration.')
+          '选择 <b>Export Arduino → Standalone Firmware</b>，核对项目名、板卡地址和总时长。|Select <b>Export Arduino → Standalone Firmware</b>. Verify the project, addresses and total duration.')
     endpair()
     table(('设置|Option', '如何选择|How to choose'),
           ('Sample interval', '先用 50 ms。间隔越短通常越平滑，也可能占用更多 Flash。|Start with 50 ms. Shorter intervals can smooth motion and use more flash.'),
