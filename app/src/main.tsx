@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  Menu,
   FilePlus2,
   FolderOpen,
   Save,
@@ -870,8 +871,12 @@ function Studio() {
     setReview(null);
   }
   return (
-    <main className="studio">
+    <main className="studio" data-windows={!!window.studio.showAppMenu}>
       <header className="toolbar" data-hardware={hardwareOpen}>
+        <button className="app-menu" aria-label="Application menu" title="Application menu"
+          aria-haspopup="menu" onClick={() => window.studio.showAppMenu?.()}>
+          <Menu size={17} />
+        </button>
         <div className="brand">
           <span className="brand-symbol" aria-hidden="true">
             <img src="./brand-mark.png" alt="" width={28} height={28} />
@@ -905,7 +910,7 @@ function Studio() {
               title={a === "exportArduino" && !confirmed ? profileWarning : label}
               onClick={() => void safe(() => action(a))}>
               <Icon size={15} />
-              {a === "exportArduino" && label}
+              {a === "exportArduino" && <span>{label}</span>}
             </button>
           ))}
           <i />
@@ -928,10 +933,10 @@ function Studio() {
         </div>
         <div className="device-host" ref={setDeviceHost} inert={switching} />
         {port && <EmergencyStop onStop={emergencyStop} />}
-        <button className="hardware-btn" ref={hardwareButton} aria-pressed={hardwareOpen} disabled={switching || hardwareEdits.busy}
+        <button className="hardware-btn" aria-label="Hardware" title="Hardware" ref={hardwareButton} aria-pressed={hardwareOpen} disabled={switching || hardwareEdits.busy}
           onClick={() => hardwareOpen ? closeHardware() : config()}>
           <Settings2 size={15} />
-          Hardware
+          <span>Hardware</span>
         </button>
       </header>
       {!hardwareOpen && profileStatus !== "loading" && (!confirmed || missingBoard) && (

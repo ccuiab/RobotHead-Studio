@@ -122,6 +122,40 @@ small {
   box-shadow: 0 1px #313841;
   z-index: 5;
 }
+.app-menu { display: none; }
+.studio[data-windows="true"] {
+  --toolbar-height: 48px;
+}
+.studio[data-windows="true"] .toolbar {
+  /* Reserve the native minimize, maximize and close region, including at high DPI. */
+  padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 144px)) + 8px);
+  gap: 8px;
+  padding-left: 8px;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+.studio[data-windows="true"] .toolbar > :not(.brand) {
+  -webkit-app-region: no-drag;
+}
+.studio[data-windows="true"] .app-menu {
+  display: inline-flex;
+  background: transparent;
+  border-color: transparent;
+  padding: 6px;
+}
+.studio[data-windows="true"] .app-menu:hover { background: var(--control); }
+@media (max-width: 1480px) {
+  .studio[data-windows="true"] .brand { display: none; }
+}
+@media (max-width: 1310px) {
+  .studio[data-windows="true"] .tools button span { display: none; }
+  .studio[data-windows="true"] .tools button { padding-inline: 5px; }
+}
+@media (max-width: 1150px) {
+  .studio[data-windows="true"] .toolbar { gap: 6px; }
+  .studio[data-windows="true"] .hardware-btn span { display: none; }
+  .studio[data-windows="true"] .project-title input { width: 86px; }
+}
 .brand {
   display: flex;
   align-items: center;
@@ -900,44 +934,24 @@ small {
 .properties.empty { color: var(--mute); }
 .properties .module-badges { flex-wrap: nowrap; }
 .properties label, .properties .prop-total { display: inline-flex; align-items: center; gap: 4px; }
-.properties .prop-start {
-  --timing-label: #a5c7ed;
-  --timing-text: #e1efff;
-  --timing-fill: #213349;
-  --timing-border: #53769c;
-}
-.properties .prop-step {
-  --timing-label: #91ddd4;
-  --timing-text: #d1fff9;
-  --timing-fill: #193637;
-  --timing-border: #407974;
-}
-.properties .prop-gap {
-  --timing-label: #c6b7e9;
-  --timing-text: #f0e9ff;
-  --timing-fill: #302b41;
-  --timing-border: #6d608b;
-}
-.properties :is(.prop-start, .prop-step, .prop-gap) {
-  color: var(--timing-label);
-  font-weight: 500;
-}
+.properties :is(.prop-start, .prop-step, .prop-gap) { font-weight: 500; }
+.properties .prop-step { color: var(--accent); }
 .properties :is(.prop-start, .prop-step, .prop-gap) input {
   height: 25px;
   padding: 2px 5px;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  color: var(--timing-text);
-  background: var(--timing-fill);
-  border-color: var(--timing-border);
+  color: #e3e8ed;
+  background: #292f37;
+  border-color: #46515c;
 }
 .properties :is(.prop-start, .prop-step, .prop-gap) input:focus {
-  outline: 2px solid var(--timing-label);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
-  border-color: var(--timing-label);
+  border-color: var(--accent);
 }
 .properties :is(.prop-start, .prop-step, .prop-gap):focus-within {
-  color: var(--timing-text);
+  color: var(--accent);
 }
 .properties output { font-variant-numeric: tabular-nums; }
 .properties .prop-total output { color: #e3e8ed; font-weight: 600; }
@@ -1533,6 +1547,7 @@ button.lock-state:hover { background: #373436; }
 }
 .studio:has(.hardware-panel) .toast { top: auto; bottom: 202px; max-width: 48vw; }
 @media (max-width: 1100px) {
+  .toolbar .tools button span { display: none; }
   .project-title { padding-left: 7px; }
   .project-title input { width: 96px; }
   .toolbar .emergency-stop { padding-inline: 6px; font-size: 12px; }

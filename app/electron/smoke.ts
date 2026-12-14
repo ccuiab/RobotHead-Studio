@@ -145,6 +145,36 @@ export async function exercise(
   await wait(`${blank} && !document.querySelector('.toast')`);
   if (isDirty()) throw Error("Startup marked a blank project as modified");
   await screenshot("empty-studio");
+  // Exercise the Windows toolbar CSS at minimum size even on a macOS build host.
+  async function checkTitleBar() {
+    if (process.platform === "win32" && win.isMenuBarVisible()) throw Error("Duplicate Windows menu bar");
+    await wait(`(() => {
+      const studio = document.querySelector('.studio');
+      const toolbar = document.querySelector('.toolbar');
+      const menu = toolbar.querySelector('.app-menu');
+      const windows = ${process.platform === "win32"};
+      if (!!window.studio.showAppMenu !== windows || !!menu.offsetWidth !== windows) return false;
+      studio.dataset.windows = 'true';
+      try {
+        const style = getComputedStyle(toolbar);
+        const reserved = parseFloat(style.paddingRight);
+        return toolbar.offsetHeight === 48 && menu.offsetWidth > 0 && reserved > 100 &&
+          style.webkitAppRegion === 'drag' &&
+          [...toolbar.children].filter(el => !el.matches('.brand')).every(el =>
+            getComputedStyle(el).webkitAppRegion === 'no-drag' &&
+            el.getBoundingClientRect().right <= innerWidth - reserved + 1);
+      } finally {
+        studio.dataset.windows = String(windows);
+      }
+    })()`);
+  }
+  const [initialWidth, initialHeight] = win.getSize();
+  const [minimumWidth, minimumHeight] = win.getMinimumSize();
+  win.setSize(minimumWidth, minimumHeight);
+  await afterPaint();
+  await checkTitleBar();
+  win.setSize(initialWidth, initialHeight);
+  await afterPaint();
   const controls = ['.summary-heading', '.groups', '.step-strip', '.clip-save', '.timeline'];
   const original = await stable(controls);
   await click('[aria-label="Include Eyes"]');
@@ -342,8 +372,12 @@ export async function exercise(
         const gaps = row.querySelectorAll('.prop-gap input');
         const start = row.querySelector('.prop-start input');
         if (!start || steps.length !== 4 || gaps.length !== 3) return false;
-        const styles = [start, steps[0], gaps[0]].map(el => getComputedStyle(el));
-        return new Set(styles.map(s => s.backgroundColor)).size === 3 &&
+        const styles = [start, ...steps, ...gaps].map(el => getComputedStyle(el));
+        const label = el => getComputedStyle(el.parentElement).color;
+        return new Set(styles.map(s => s.backgroundColor)).size === 1 &&
+          new Set(styles.map(s => s.borderColor)).size === 1 &&
+          new Set(styles.map(s => s.color)).size === 1 &&
+          label(start) === label(gaps[0]) && label(start) !== label(steps[0]) &&
           styles.every(s => s.height === styles[0].height && s.fontSize === styles[0].fontSize &&
             s.fontWeight === styles[0].fontWeight && s.borderRadius === styles[0].borderRadius) &&
           row.querySelector('.prop-total + button')?.ariaLabel === 'Delete' &&
@@ -1901,6 +1935,7 @@ export async function exercise(
     const [minWidth, minHeight] = win.getMinimumSize();
     win.setSize(minWidth, minHeight);
     await afterPaint();
+    await checkTitleBar();
     await wait(`document.querySelector('.toolbar .hardware-btn').getBoundingClientRect().right <= innerWidth &&
       document.querySelector('.connection').getBoundingClientRect().right <
       document.querySelector('.toolbar .emergency-stop').getBoundingClientRect().left`);
