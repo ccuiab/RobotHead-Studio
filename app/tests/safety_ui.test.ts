@@ -68,6 +68,7 @@ test("a locked export dialog disables both copy and save while retaining the con
     project:newProject(), profile:defaults(), firmwareSource:"", soundtrackMs:0, allowed,
     close:noop, notify:noop, onStop:noop,
   }));
+  assert.match(render(true), />Standalone Firmware<\/button>.*>Live Firmware<\/button>/s);
   const actions = render(false).split('<footer class="export-actions">')[1];
   assert.equal(actions.match(/disabled=""/g)?.length, 2);
   assert.match(render(false), /Motion and Arduino export locked/);
