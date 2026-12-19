@@ -27,26 +27,32 @@ export function naturalAnchor(s: Servo): CalibrationTarget {
   return position === 0 ? "min" : position === 1 ? "max" : "home";
 }
 export function defaultAngle(s: Servo) {
+  if (s.home !== undefined) return s.home;
   const key = naturalAnchor(s);
-  return key === "home" ? (s.home === undefined ? s.mid : s.home) : s[key];
+  return key === "home" ? s.mid : s[key];
 }
 export function calibrationValue(s: Servo, key: CalibrationTarget) {
   return key === "home" ? defaultAngle(s) : s[key];
 }
 export function validCalibration(s: Servo) {
   const anchor = naturalAnchor(s);
-  const home = s.home === undefined ? s.mid : s.home;
+  const home = defaultAngle(s);
   if (![s.min, home, s.max].every(a => Number.isInteger(a) && a >= 0 && a <= 180) || s.min >= s.max)
     return false;
-  if (s.home === undefined || anchor === "home") return s.min < home && home < s.max;
-  return home === s[anchor];
+  if (s.home === undefined && anchor !== "home")
+    return Number.isInteger(s.mid) && s.min < s.mid && s.mid < s.max;
+  if (anchor === "home") return s.min < home && home < s.max;
+  if (anchor === "max") return s.min < home && home <= s.max;
+  return s.min <= home && home < s.max;
 }
 
 // All interior natural poses are at 50%. For a natural stop there are
 // only two anchors, so interpolate linearly even over odd-degree spans.
 export function curveMid(s: Servo) {
   if (s.home === undefined) return s.mid;
-  return naturalAnchor(s) === "home" ? s.home : (s.min + s.max) / 2;
+  if (naturalAnchor(s) === "home") return s.home;
+  const open = s.reverse ? s.min : s.max;
+  return (s.home + open) / 2;
 }
 export function withCurveKnot(s: Servo): Servo {
   if (s.home === undefined) return s;
@@ -166,7 +172,7 @@ export function validProfile(raw: unknown): Profile {
     if (!validCalibration(s))
       throw Error(s.id + " has invalid limits. Recalibrate (" +
         (s.home === undefined ? "Min < legacy midpoint < Max" : naturalAnchor(s) === "home"
-          ? "Min < Home < Max" : naturalAnchor(s) === "min" ? "Home = Min < Max" : "Min < Max = Home") + ").");
+          ? "Min < Home < Max" : naturalAnchor(s) === "min" ? "Min ≤ Home < Max" : "Min < Home ≤ Max") + ").");
   const left = p.servos.find(s => s.id === "JL")!, right = p.servos.find(s => s.id === "JR")!;
   if (left.board !== right.board)
     throw Error("JL and JR must use the same board.");
@@ -228,7 +234,12 @@ export function loadProfileData(raw: unknown): ProfileData {
   return { profile, migratedFromLegacy: true, needsReview: true, warnings };
 }
 export function angle(s: Servo, value: number) {
-  const x = clamp(s.reverse ? 1 - value : value);
+  const v = clamp(value);
+  if (naturalAnchor(s) !== "home" && s.home !== undefined) {
+    const open = s.reverse ? s.min : s.max;
+    return Math.round(s.home + (open - s.home) * v);
+  }
+  const x = clamp(s.reverse ? 1 - v : v);
   const mid = curveMid(s);
   return Math.round(
     x <= 0.5
@@ -237,6 +248,13 @@ export function angle(s: Servo, value: number) {
   );
 }
 export function normalized(s: Servo, a: number) {
+  if (naturalAnchor(s) !== "home" && s.home !== undefined) {
+    const closed = s.home;
+    const open = s.reverse ? s.min : s.max;
+    if (!Number.isFinite(closed) || !Number.isFinite(open) ||
+        (s.reverse ? !(open < closed) : !(closed < open))) return rest[s.dof];
+    return clamp((a - closed) / (open - closed));
+  }
   const mid = curveMid(s);
   // A partially edited draft has no unique inverse. Keep its preview at rest.
   if (!(s.min < mid && mid < s.max)) return rest[s.dof];

@@ -547,17 +547,10 @@ export async function exercise(
   const applyButton = ".hardware-footer .accent";
   const discardButton = ".hardware-footer > button:not([class])";
   type ReferenceTarget = "min" | "home" | "max";
-  const targetButton = (key: ReferenceTarget) => `.rh-reference-targets [data-reference-target="${key}"]`;
-  const stepButton = (delta: -1 | 1) => `.rh-position [data-step="${delta}"]`;
-  const step = (delta: -1 | 1) => click(stepButton(delta));
-  const stopValue = (key: ReferenceTarget) => `parseInt(document.querySelector('${targetButton(key)} strong').textContent, 10)`;
-  const setButton = (key: ReferenceTarget) => `.rh-reference [data-set="${key}"]`;
-  const setStop = async (key: ReferenceTarget) => {
-    await wait(`document.querySelector('${setButton(key)}:enabled') &&
-      document.querySelectorAll('.rh-reference [data-set]:enabled').length === 1`);
-    await click(setButton(key));
-    await wait(`document.querySelector('${setButton(key)}').disabled`);
-  };
+  const targetButton = (key: ReferenceTarget) => `.rh-pose-preview [data-reference-target="${key}"]`;
+  const sweepButton = ".rh-pose-preview [data-reference-sweep]";
+  const stepButton = (delta: -1 | 1 | -10 | 10) => `.rh-position [data-step="${delta}"]`;
+  const step = (delta: -1 | 1 | -10 | 10) => click(stepButton(delta));
   const modelTarget = "document.querySelector('.viewport').dataset.calibrationTarget";
   async function selectReference(key: ReferenceTarget) {
     if (await js(modelTarget) !== key) await click(targetButton(key));
@@ -587,9 +580,11 @@ export async function exercise(
         select.offsetWidth >= (select.ariaLabel.endsWith(' CH') ? 60 : 48)) &&
       document.querySelectorAll('.rh-motors-note').length === 21 &&
       [...document.querySelectorAll('.rh-motors-note')].every(model => /^(SG90|MG90S|MG996R)$/.test(model.textContent)) &&
-      document.querySelectorAll('button.rh-reference-face').length === 3 &&
-      document.querySelectorAll('.rh-cad input[type=number]').length === 3 &&
-      [...document.querySelectorAll('.rh-cad')].every(el => el.scrollWidth <= el.clientWidth + 1) &&
+      document.querySelectorAll('.rh-pose-preview [data-reference-target]').length === 3 &&
+      !!document.querySelector('.rh-pose-preview [data-reference-sweep]') &&
+      !!document.querySelector('.rh-direct-id select[aria-label="Target Board"]') &&
+      !!document.querySelector('.rh-direct-id select[aria-label="Target Channel"]') &&
+      !el('.rh-motors-jaw, [data-jaw-link], .same-stop, .rh-calibration-modes select') &&
       v.left === dock.left && v.right === dock.right && v.bottom === dock.top &&
       panel.left === v.right && panel.top === v.top && panel.bottom === dock.bottom && panel.right === innerWidth &&
       el('.servo-inspector').scrollHeight <= el('.servo-inspector').clientHeight &&
@@ -604,7 +599,7 @@ export async function exercise(
       getComputedStyle(el('.servo-overlay g[data-active=false] line')).strokeWidth === '1.6px' &&
       tags.every((a, i) => a.left >= v.left && a.right <= v.right && a.top >= v.top && a.bottom <= v.bottom &&
         tags.slice(i + 1).every(b => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)) &&
-      !el('.motor input[type=range]') && document.querySelectorAll('.motor input[type=number]').length === 61;
+      !el('.motor input[type=range]') && document.querySelectorAll('.motor input[type=number]').length === 63;
   })()`;
   const studioLayout = `document.querySelector('.workspace').dataset.mode === 'studio' &&
     document.querySelector('.hardware-btn').ariaPressed === 'false' && !document.querySelector('.servo-overlay') &&
@@ -658,20 +653,15 @@ export async function exercise(
     await click(".logs summary");
     await wait("!document.querySelector('details.logs').open");
   }
-  async function checkReferenceCards(label: string, jaw: boolean) {
-    const selectors = [...anchors, ".viewport canvas", ".servo-inspector", ".rh-calibration-heading",
+  async function checkReferenceCards(label: string) {
+    const selectors = [...anchors, ".viewport canvas", ".servo-inspector", ".rh-pose-preview",
       targetButton("min"), targetButton("home"), targetButton("max"), stepButton(-1)];
-    if (jaw) selectors.push(".rh-calibration-modes select");
     const before = await layoutRects(selectors);
     await selectReference("min");
     await wait(`(() => {
-      const faces = [...document.querySelectorAll('.rh-reference-face')];
       return document.querySelectorAll('.rh-position input[type=range]:disabled').length === 1 &&
-        document.querySelectorAll('.rh-position button:disabled').length === 2 &&
-        document.querySelectorAll('.rh-reference [data-set]:disabled').length === 3 &&
-        [...faces, ...document.querySelectorAll('.rh-calibration-heading, .rh-reference, .rh-reference-face strong, .rh-position, .rh-reference [data-set]')]
-          .every(field => field.scrollWidth <= field.clientWidth + 1 && field.scrollHeight <= field.clientHeight + 1) &&
-        faces.every(face => Math.abs(face.offsetWidth - faces[0].offsetWidth) <= 1 && face.getAttribute("aria-pressed") !== null);
+        document.querySelectorAll('.rh-motors-angle[data-preview=true]').length === 1 &&
+        document.querySelector('.rh-pose-preview').scrollWidth <= document.querySelector('.rh-pose-preview').clientWidth + 1;
     })()`);
     await afterPaint();
     const after = await layoutRects(selectors);
@@ -728,11 +718,16 @@ export async function exercise(
     if (height === 720) await checkLogs("logs-empty-minimum", true);
     if (height === 960 || height === 720) {
       await click('.motor[data-servo-id="brow_l_head"] button');
-      await wait("document.querySelector('.servo-inspector header code').textContent === 'brow_l_head'");
-      await checkReferenceCards(`references-${width}x${height}`, false);
+      await wait("document.querySelector('.motor[data-focused=true]').dataset.servoId === 'brow_l_head'");
+      await checkReferenceCards(`references-${width}x${height}`);
       await click('.motor[data-servo-id="JL"] button');
-      await wait("!!document.querySelector('.rh-calibration-modes select')");
-      await checkReferenceCards(`jaw-references-${width}x${height}`, true);
+      await wait("document.querySelector('.motor[data-focused=true]').dataset.servoId === 'JL' && !document.querySelector('.rh-calibration-modes select')");
+      await checkReferenceCards(`jaw-references-${width}x${height}`);
+      if (height === 960) {
+        await selectReference("min");
+        await screenshot("hardware-pose-preview");
+        await click(targetButton("min"));
+      }
     }
     await closeServoInspector();
     if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(anchors))) throw Error("Port status moved on leaving Hardware");
@@ -789,17 +784,15 @@ export async function exercise(
   }
   async function selectGazeServo() {
     await js(`${servoTag("gaze_lr")}.click()`);
-    await wait(`document.querySelector('.servo-inspector header code')?.textContent === 'gaze_lr' &&
-      document.querySelector('.servo-inspector header h3')?.textContent === 'Eye Pan'`);
+    await wait(`document.querySelector('.motor[data-focused=true]')?.dataset.servoId === 'gaze_lr' &&
+      document.querySelector('.rh-direct-mapped')?.textContent === 'Eye Pan (gaze_lr)'`);
   }
   const row = (id: string) => `.motor[data-servo-id="${id}"]`;
   const tableAngle = (id: string, key: ReferenceTarget) => row(id) + ` [data-anchor=${key}] input`;
-  const cadField = (key: ReferenceTarget) => `.rh-cad input[data-cad="${key}"]`;
-  const cadValue = (key: ReferenceTarget) => `document.querySelector('${cadField(key)}').valueAsNumber`;
+  const tableValue = (id: string, key: ReferenceTarget) => `document.querySelector('${tableAngle(id, key)}').valueAsNumber`;
   const tableAngles = (id: string) => `Array.from(document.querySelectorAll('${row(id)} .rh-motors-angle'),
     cell => cell.querySelector('input')?.value ?? cell.textContent).join(',')`;
-  const selection = (id: string) => `document.querySelector('.servo-inspector header code')?.textContent === '${id}' &&
-    document.querySelector('.servo-tag[data-active=true]')?.dataset.servoId === '${id}' &&
+  const selection = (id: string) => `document.querySelector('.servo-tag[data-active=true]')?.dataset.servoId === '${id}' &&
     document.querySelector('.motor[data-focused=true]')?.dataset.servoId === '${id}'`;
   const keyAt = (selector: string, key: string) => js(`{
     const el = document.querySelector(${JSON.stringify(selector)});
@@ -832,48 +825,43 @@ export async function exercise(
     for (const id of order) {
       await click(row(id) + " .rh-motors-select");
       const motor = displayProfile.servos.find(s => s.id === id)!;
-      const key = naturalAnchor(motor);
-      const same = key === "min" ? "= Min" : "= Max";
       await wait(`${selection(id)} &&
-        document.querySelectorAll('button.rh-reference-face').length === 3 &&
-        ${cadValue("min")} === ${cadAngle(motor, "min")} && ${cadValue("home")} === ${cadAngle(motor, "home")} &&
-        ${cadValue("max")} === ${cadAngle(motor, "max")} &&
-        ${key === "home"
-          ? `document.querySelector('${tableAngle(id, "home")}').valueAsNumber === ${defaultAngle(motor)}`
-          : `document.querySelector('${row(id)} [data-anchor=home]').textContent === '${same}'`}`);
+        document.querySelectorAll('.rh-pose-preview [data-reference-target]').length === 3 &&
+        ${tableValue(id, "home")} === ${defaultAngle(motor)} &&
+        ${tableValue(id, "home")} === 90`);
     }
     await click(row("brow_r_tail") + " button");
     await wait(selection("brow_r_tail"));
     await selectReference("min");
     await wait(`document.querySelector('${targetButton("min")} small').textContent === 'Up' &&
-      ${stopValue("min")} === 67 && ${stopValue("home")} === 90 && ${stopValue("max")} === 124`);
+      ${tableValue("brow_r_tail", "min")} === 67 && ${tableValue("brow_r_tail", "home")} === 90 && ${tableValue("brow_r_tail", "max")} === 124`);
     await click(".toast button");
     await screenshot("calibration-reference");
     await click(targetButton("min"));
     await wait(`!${modelTarget}`);
 
-    // A preview card cannot turn a motor or edit a stop, even when focused.
-    await selectReference("min");
-    await keyAt(targetButton("min"), "ArrowUp");
-    await js(`document.querySelector('${targetButton("min")}').dispatchEvent(
-      new WheelEvent("wheel", {deltaY: -200, bubbles: true, cancelable: true}))`);
-    await click(setButton("min"));
-    await step(-1);
-    await wait(`${stopValue("min")} === 67 && ${modelTarget} === 'min' && document.querySelector('${applyButton}').disabled`);
-    await enterValue(tableAngle("brow_r_tail", "min"), "66");
-    await wait(`${stopValue("min")} === 66 && ${modelTarget} === 'min'`);
-    await enterValue(tableAngle("brow_r_tail", "min"), "67");
-    await wait(`${stopValue("min")} === 67 && document.querySelector('${applyButton}').disabled`);
+    // Focus-to-Preview and sweep toggle drive 3D only.
+    await js(`{
+      const field = document.querySelector('${tableAngle("lid_tl", "max")}');
+      field.focus();
+      field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    }`);
+    await wait(`${selection("lid_tl")} && ${modelTarget} === 'max' &&
+      document.querySelector('${row("lid_tl")} [data-anchor=max]')?.dataset.preview === 'true'`);
+    await keyAt(tableAngle("lid_tl", "max"), "Escape");
+    await wait(`!${modelTarget}`);
+    await click(sweepButton);
+    await wait(`document.querySelector('${sweepButton}').dataset.referenceSweep === 'true' && !!${modelTarget}`);
+    await click(sweepButton);
+    await wait(`document.querySelector('${sweepButton}').dataset.referenceSweep === 'false' && !${modelTarget}`);
 
     await click(row("lid_tl") + " button");
     await wait(selection("lid_tl"));
     await selectReference("home");
-    await enterValue(tableAngle("lid_tl", "home"), "119");
-    await wait(`document.querySelector('${tableAngle("lid_tl", "home")}').value === '119' &&
-      ${stopValue("home")} === 119 && ${stopValue("max")} === 162 && ${modelTarget} === 'home'`);
+    await enterValue(tableAngle("lid_tl", "home"), "89");
+    await wait(`${tableValue("lid_tl", "home")} === 89 && ${tableValue("lid_tl", "max")} === 132 && ${modelTarget} === 'home'`);
     await click(discardButton);
-    await wait(`document.querySelector('${tableAngle("lid_tl", "home")}').value === '120'`);
-    await selectReference("max");
+    await wait(`${tableValue("lid_tl", "home")} === 90`);
     await click(row("gaze_ud") + " button");
     await wait(`${selection("gaze_ud")} && !${modelTarget}`);
     const face = await js(`(() => {
@@ -885,34 +873,24 @@ export async function exercise(
       return (await win.webContents.capturePage(face)).toBitmap();
     };
     await selectReference("min");
-    await wait(`${stopValue("min")} === 60`);
+    await wait(`${tableValue("gaze_ud", "min")} === 60`);
     await new Promise(resolve => setTimeout(resolve, 250));
     const low = await geometry();
-    await enterValue(cadField("min"), "350");
-    await wait(`${cadValue("min")} === 350 && ${stopValue("min")} === 60 && ${modelTarget} === 'min'`);
-    if (low.equals(await geometry())) throw Error("Editing the 3D reference did not move the model");
-    await click('[aria-label="Restore 3D Min"]');
-    await wait(`${cadValue("min")} === 330 && !document.querySelector('.hw-draft-status[data-dirty=true]')`);
-    if (!low.equals(await geometry())) throw Error("Restoring the 3D reference did not restore the model");
     await selectReference("home");
     if (low.equals(await geometry())) throw Error("Min and Home show the same eye pose");
     await selectReference("min");
     for (let n = 61; n <= 74; n++) {
       await enterValue(tableAngle("gaze_ud", "min"), String(n));
-      await wait(`${stopValue("min")} === ${n} && ${modelTarget} === 'min'`);
+      await wait(`${tableValue("gaze_ud", "min")} === ${n} && ${modelTarget} === 'min'`);
     }
-    await wait(`document.querySelector('${tableAngle("gaze_ud", "min")}').value === '74'`);
     if (!low.equals(await geometry())) throw Error("Adjusting Min moved the fixed reference");
     await click(discardButton);
     await selectGazeServo();
     for (const [key, value] of [["min", 122], ["home", 140], ["max", 160]] as const)
       await enterValue(tableAngle(servo.id, key), String(value));
-    await wait(`${stopValue("min")} === 122 && ${stopValue("home")} === 140 && ${stopValue("max")} === 160`);
-    await selectReference("home");
-    await enterValue(tableAngle(servo.id, "home"), "141");
-    await wait(`${stopValue("home")} === 141 && ${modelTarget} === 'home'`);
+    await wait(`${tableValue(servo.id, "min")} === 122 && ${tableValue(servo.id, "home")} === 140 && ${tableValue(servo.id, "max")} === 160`);
     await click(discardButton);
-    await wait(`${stopValue("min")} === 44 && ${stopValue("max")} === 130 && !${modelTarget}`);
+    await wait(`${tableValue(servo.id, "min")} === 44 && ${tableValue(servo.id, "max")} === 130 && !${modelTarget}`);
     const xray = "document.querySelector('.view-actions button[aria-pressed]').ariaPressed";
     const initial = await js(xray);
     await keyAt(hardwareToggle, "x");
@@ -923,49 +901,41 @@ export async function exercise(
     await keyAt(hardwareToggle, "x");
     await keyAt(hardwareToggle, "i");
     await wait(`${xray} === '${initial}' && ${hardwareLayout}`);
-    for (const [key, near, boundary] of [["min", 1, 0], ["max", 179, 180]] as const) {
-      await enterValue(tableAngle(servo.id, key), String(near));
-      await enterValue(tableAngle(servo.id, key), String(boundary));
-      await wait(`${stopValue(key)} === ${boundary} && document.querySelector('${setButton(key)}').disabled`);
-    }
-    await click(row("lid_tl") + " button");
-    await selectGazeServo();
-    await wait(`${stopValue("min")} === 0 && ${stopValue("max")} === 180 && !${modelTarget}`);
+
+    // Probe another channel and Assign → selected motor.
+    await setChoice('.rh-direct-id select[aria-label="Target Board"]', 1);
+    await setChoice('.rh-direct-id select[aria-label="Target Channel"]', 15);
+    await wait("document.querySelector('.rh-direct-mapped')?.textContent === 'Unassigned' && !!document.querySelector('.rh-assign-btn')");
+    await click(".rh-assign-btn");
+    await wait(`${servoTag("gaze_lr")}.querySelector('code').textContent === 'B1·CH15'`);
     await click(discardButton);
+    await wait(`${servoTag("gaze_lr")}.querySelector('code').textContent === 'B0·CH5'`);
+
     const fields = tableAngles(servo.id);
     const captured = [servo.min + 1, servo.mid + 1, servo.max - 1];
     for (const [i, key] of (["min", "home", "max"] as const).entries())
       await enterValue(tableAngle(servo.id, key), String(captured[i]));
-    await enterValue(cadField("home"), "359");
-    await wait(`${cadValue("home")} === 359 && ${modelTarget} === 'home'`);
-    await enterValue(cadField("home"), "360");
-    await wait(`${cadValue("home")} === 0`);
-    await enterValue(cadField("home"), "-1");
-    await wait(`${cadValue("home")} === 359`);
-    await wait(`String(${fields}) === '${captured}' && ${stopValue("min")} === ${servo.min + 1}`);
+    await wait(`String(${fields}) === '${captured}' && ${tableValue(servo.id, "min")} === ${servo.min + 1}`);
     await click(".hw-files button[title^=Export]");
     await wait("document.querySelector('.toast')?.textContent.includes('Profile exported')");
     const exported = JSON.parse(await fs.readFile(files.profile, "utf8"));
     if (defaultAngle(exported.servos[idx]) !== captured[1]) throw Error("Export omitted the calibration draft");
-    if (cadAngle(exported.servos[idx], "home") !== 359) throw Error("Missing 3D Home in exported profile");
     await click(".hardware-footer > button:not([class])");
-    await wait(`String(${fields}) === '${[servo.min, servo.mid, servo.max]}' && ${cadValue("home")} === 0`);
+    await wait(`String(${fields}) === '${[servo.min, servo.mid, servo.max]}'`);
     await click(".hw-files button[title^=Import]");
-    await wait(`String(${fields}) === '${captured}' && ${cadValue("home")} === 359 && !document.querySelector('${applyButton}').disabled`);
+    await wait(`String(${fields}) === '${captured}' && !document.querySelector('${applyButton}').disabled`);
     await click(applyButton);
-    await wait(`${stopValue("min")} === ${servo.min + 1} &&
+    await wait(`${tableValue(servo.id, "min")} === ${servo.min + 1} &&
       !document.querySelector('.hw-draft-status[data-dirty=true]') && !document.querySelector('${tableAngle(servo.id, "min")}').disabled`);
     await selectReference("home");
     await closeServoInspector();
     await openServoInspector();
     await selectGazeServo();
-    await wait(`String(${fields}) === '${captured}' && ${cadValue("home")} === 359 && !${modelTarget} && document.querySelector('${applyButton}').disabled`);
+    await wait(`String(${fields}) === '${captured}' && !${modelTarget} && document.querySelector('${applyButton}').disabled`);
     for (const [key, value] of [["min", servo.min], ["home", servo.mid], ["max", servo.max]] as const)
       await enterValue(tableAngle(servo.id, key), String(value));
-    await click('[aria-label="Restore 3D Home"]');
-    await wait(`${cadValue("home")} === 0`);
     await click(applyButton);
-    await wait(`${stopValue("min")} === ${servo.min} &&
+    await wait(`${tableValue(servo.id, "min")} === ${servo.min} &&
       String(${fields}) === '${[servo.min, servo.mid, servo.max]}'`);
   }
   async function checkJogViews(restoredView: string, how: CloseMethod) {
@@ -983,9 +953,9 @@ export async function exercise(
     await wait(`${selection("gaze_ud")} && !${modelTarget}`);
     await selectReference("max");
     await enterValue(tableAngle("gaze_ud", "max"), "125");
-    await wait(`${modelTarget} === 'max' && ${stopValue("max")} === 125`);
+    await wait(`${modelTarget} === 'max' && ${tableValue("gaze_ud", "max")} === 125`);
     await click(discardButton);
-    await wait(`!${modelTarget} && ${stopValue("max")} === 124`);
+    await wait(`!${modelTarget} && ${tableValue("gaze_ud", "max")} === 124`);
     await closeServoInspector(how);
     await wait(`${restoredView} && ${timecode} === ${JSON.stringify(clock)}`);
     await openServoInspector();
@@ -1508,7 +1478,7 @@ export async function exercise(
   menu("calibrate");
   await wait(`!${hasPlayhead} && ${hardwareLayout} &&
     Array.from(document.querySelectorAll('.rh-motors thead th')).some(el => el.textContent === 'Home°') &&
-    !!document.querySelector('.rh-reference-targets')`);
+    !!document.querySelector('.rh-pose-preview')`);
   const conflicts = "document.querySelectorAll('.motor[data-conflict=true]').length";
   const channel = (id: string) => row(id) + " select[aria-label$=CH]";
   const outlined = "Array.from(document.querySelectorAll('.motor[aria-invalid=true]'), row => row.dataset.servoId).sort().join(',')";
@@ -1531,26 +1501,10 @@ export async function exercise(
     field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
   }`);
   await wait(selection("JL"));
-  await wait(`document.querySelector('.rh-motors-jaw [data-jaw-link=linked]') &&
-    document.querySelector('${row("JR")}').dataset.linked === 'true' &&
-    document.querySelector('${row("JR")} button').ariaPressed === 'false'`);
+  await wait(`!document.querySelector('[data-jaw-link], [data-linked=true], .rh-calibration-modes select') &&
+    ${tableValue("JL", "home")} === 90 && ${tableValue("JR", "home")} === 90`);
   await click(".toast button");
-  await screenshot("mapping-jaw-linked");
-  const jawSelector = ".rh-calibration-modes select";
-  await js(`{
-    const field = document.querySelector('${jawSelector}');
-    field.value = 'single';
-    field.dispatchEvent(new Event('change', { bubbles: true }));
-  }`);
-  await wait(`document.querySelector('.rh-motors-jaw [data-jaw-link=single]') &&
-    !document.querySelector('.motor[data-linked=true]') && ${selection("JL")}`);
-  await screenshot("mapping-jaw-single");
-  await js(`{
-    const field = document.querySelector('${jawSelector}');
-    field.value = 'linked';
-    field.dispatchEvent(new Event('change', { bubbles: true }));
-  }`);
-  await wait("!!document.querySelector('.rh-motors-jaw [data-jaw-link=linked]')");
+  await screenshot("mapping-jaw-independent");
   const tableBefore = await mappingLayout();
   await setChoice(jawBoard, 0);
   await wait(`${outlined} === 'JL,lid_tl' && ${redFrame} && !document.querySelector('.hw-error') &&
@@ -1800,14 +1754,10 @@ export async function exercise(
   );
   await selectGazeServo();
   await wait(
-    `!document.querySelector('.servo-inspector .shaft-spec, .servo-inspector .shaft-note, .servo-inspector input[type=number]:not([data-cad])') &&
-      Array.from(document.querySelectorAll('.rh-reference-face span'), el =>
-        el.textContent).join(',') === 'Min,Home,Max' &&
-      !document.querySelector('.servo-inspector').textContent.includes('mid°')`,
-  );
-  await wait(
-    `document.querySelector('.rh-calibration-endpoint')?.textContent.includes('B0 0x40 CH5') &&
-      ${stopValue("min")} === 44 && ${stopValue("max")} === 130`,
+    `document.querySelector('.rh-direct-id select[aria-label="Target Board"]').value === '0' &&
+      document.querySelector('.rh-direct-id select[aria-label="Target Channel"]').value === '5' &&
+      document.querySelector('.rh-direct-mapped').textContent === 'Eye Pan (gaze_lr)' &&
+      ${tableValue("gaze_lr", "min")} === 44 && ${tableValue("gaze_lr", "max")} === 130`,
   );
   await new Promise((r) => setTimeout(r, 150));
   const servoPng = await win.webContents.capturePage();
@@ -1997,123 +1947,49 @@ export async function exercise(
     await afterPaint();
 
     const pingButton = "Array.from(document.querySelectorAll('.connection button')).find(b => b.textContent.trim() === 'PING')";
-    const firstTarget = '.rh-first-position input';
-    const stepReady = "document.querySelector('.servo-inspector').ariaBusy === 'false' && !!document.querySelector('.rh-position [data-step]:enabled')";
-    const motionLocked = "!document.querySelector('.rh-position [data-step]:enabled, .rh-reference [data-set]:enabled')";
-    const unknown = "(!document.querySelector('.rh-confirmation output') || document.querySelector('.rh-confirmation output').textContent === 'Unknown')";
-    const target = "document.querySelector('.rh-calibration-endpoint').textContent";
-    const idle = "document.querySelector('.servo-inspector').ariaBusy === 'false'";
-    const position = (confirm: boolean) => js(`{
-      const old = window.confirm;
-      window.confirm = message => { window.smokePosition = message; return ${confirm}; };
-      try { document.querySelector('.rh-first-position button').click(); }
-      finally { window.confirm = old; }
-    }`);
-    await click(row("JL") + " button");
-    await wait(`${selection("JL")} && !document.querySelector('${firstTarget}') &&
-      document.querySelector('.rh-calibration-notice').textContent.includes('Disconnect linkage') &&
-      document.querySelector('.rh-motors-jaw [data-jaw-link=calibration]') && !document.querySelector('.motor[data-linked=true]')`);
+    const directInput = ".rh-direct-angle input";
+    const directGo = ".rh-direct-angle button";
+    const stepReady = "!!document.querySelector('.rh-position [data-step=\"1\"]:enabled')";
+    const motionLocked = "!document.querySelector('.rh-position [data-step]:enabled')";
+    const unknown = `document.querySelector('${directInput}')?.value === ''`;
+    const targetBoard = '.rh-direct-id select[aria-label="Target Board"]';
+    const targetCh = '.rh-direct-id select[aria-label="Target Channel"]';
+    const goAngle = async (deg: number) => {
+      await enterValue(directInput, String(deg));
+      await click(directGo);
+    };
     await click(row("gaze_ud") + " button");
-    await wait(`${selection("gaze_ud")} && document.querySelector('${firstTarget}')?.value === '' &&
-      document.querySelector('.rh-first-position button').disabled &&
-      ${servoOutput("gaze_ud")} === 'Unknown' && ${motionLocked}`);
+    await wait(`${selection("gaze_ud")} && ${stepReady} && ${unknown}`);
+    await goAngle(75);
+    await wait(`${servoOutput("gaze_ud")} === '75°' && document.querySelector('${directInput}').value === '75'`);
+    await screenshot("hardware-direct-test", ".servo-inspector");
     await selectReference("min");
-    await wait(`${servoOutput("gaze_ud")} === 'Unknown' && ${motionLocked} && ${stopValue("min")} === 60`);
-    await screenshot("calibration-reference-unconfirmed");
-    await enterValue(firstTarget, "75");
-    await position(false);
-    await wait(`window.smokePosition.includes('B0 CH4') && window.smokePosition.includes('75°') &&
-      document.querySelector('${firstTarget}').value === '75'`);
-    await screenshot("hardware-first-target");
-    await position(true);
-    await wait(`${servoOutput("gaze_ud")} === 'Unknown' && ${motionLocked}`);
-    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '75°' && ${stopValue("min")} === 60`);
-    await enterValue(cadField("min"), "350");
-    await wait(`${cadValue("min")} === 350 && ${servoOutput("gaze_ud")} === '75°' && ${stopValue("min")} === 60`);
-    await click('[aria-label="Restore 3D Min"]');
-    await wait(`${cadValue("min")} === 330 && ${servoOutput("gaze_ud")} === '75°'`);
-    const slider = '.rh-position input[type=range]';
-    const point = await js(`(() => {
-      const r = document.querySelector('${slider}').getBoundingClientRect();
-      return { x: Math.round(r.left + r.width * .15), y: Math.round(r.top + r.height / 2) };
-    })()`);
-    press(point);
-    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '74°' && ${modelTarget} === 'min' &&
-      ${stopValue("min")} === 60 && document.querySelector('${setButton("min")}:enabled')`);
-    dragTo(point.x + 100, point.y);
-    release(point.x + 100, point.y);
-    await screenshot("hardware-position");
-    await setStop("min");
-    await wait(`${stopValue("min")} === 74 && ${servoOutput("gaze_ud")} === '74°'`);
-    await step(-1);
-    await wait(`!(${idle}) && ${motionLocked} && ${stopValue("min")} === 74`);
-    await step(-1); // never queued while the first step is awaiting its receipt
-    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '73°' && ${stopValue("min")} === 74`);
-    await keyAt(slider, "ArrowRight");
-    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '74°' && ${stopValue("min")} === 74 &&
-      document.querySelector('${tableAngle("gaze_ud", "min")}').value === '74' &&
-      !document.querySelector('${applyButton}').disabled`);
-    await screenshot("hardware-calibration-74");
-    await click(discardButton);
-    await js(`${pingButton}.click()`);
-    await wait(`!${pingButton}.disabled && ${stepReady} && ${servoOutput("gaze_ud")} === '74°' && ${stopValue("min")} === 60`);
-    await click(row("gaze_lr") + " button");
-    await wait(`document.querySelector('${firstTarget}')?.value === '' && ${servoOutput("gaze_lr")} === 'Unknown'`);
-    await enterValue(firstTarget, "100");
-    await position(true);
-    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '100°'`);
-    await selectReference("home");
-    await setStop("home");
-    await wait(`${stopValue("home")} === 100`);
-    await step(1);
-    await wait(`!(${idle}) && ${motionLocked}`);
-    await selectReference("max");
-    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '101°' && ${modelTarget} === 'max' &&
-      ${stopValue("home")} === 100 && ${stopValue("max")} === 130`);
-    await setStop("max");
-    await wait(`${stopValue("max")} === 101`);
-    await step(1);
-    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '102°' && ${stopValue("max")} === 101`);
-    await setStop("max");
-    await wait(`${stopValue("max")} === 102`);
-    await selectReference("home");
-    await step(-1);
-    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '101°' && ${stopValue("home")} === 100`);
-    await step(-1);
-    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '100°' && ${stopValue("home")} === 100`);
-    await step(1);
-    await wait(`${stepReady} && ${servoOutput("gaze_lr")} === '101°' && ${stopValue("home")} === 100`);
-    await setStop("home");
-    await wait(`${stopValue("home")} === 101 && document.querySelector('${setButton("home")}').disabled`);
-    await enterValue(tableAngle("gaze_lr", "min"), "101");
-    await wait(`document.querySelector('${row("gaze_lr")}').ariaInvalid === 'true' && ${motionLocked} &&
-      !document.querySelector('.hw-error') && document.querySelector('${applyButton}').disabled &&
-      document.querySelector('.hw-files button[title^=Export]').disabled`);
-    await enterValue(tableAngle("gaze_lr", "min"), "100");
-    await wait(`${stepReady} && ${tableAngles("gaze_lr")} === '100,101,102'`);
-    await click(discardButton);
+    await screenshot("hardware-pose-preview");
+    // Direct continuous jump (no 1° restriction).
+    await goAngle(110);
+    await wait(`${servoOutput("gaze_ud")} === '110°'`);
+    await step(-10);
+    await wait(`${servoOutput("gaze_ud")} === '100°'`);
+    // Probe an unmapped channel directly while locked (CAL).
+    await setChoice(targetBoard, 1);
+    await setChoice(targetCh, 15);
+    await wait("document.querySelector('.rh-direct-mapped')?.textContent === 'Unassigned' && " + stepReady);
+    await goAngle(95);
+    await wait(`document.querySelector('${directInput}').value === '95'`);
     await click(row("gaze_ud") + " button");
-    await wait(`${stepReady} && ${servoOutput("gaze_ud")} === '74°'`);
+    await wait(`${selection("gaze_ud")} && ${servoOutput("gaze_ud")} === '100°'`);
+    // STOP clears angles and locks until PING.
     await click(".toolbar .emergency-stop");
-    await js(`${servoTag("lid_tl")}.click()`);
-    await wait(`${unknown} && ${motionLocked}`);
-    await wait(
-      "document.querySelector('.logs pre')?.textContent.includes('OK:STOP')",
-    );
-    await wait(
-      "document.querySelector('.logs pre')?.textContent.includes('PONG,B0:1,B1:1,STOP:1,PWM:500-2500')",
-    );
+    await wait(`${motionLocked} && ${unknown}`);
+    await wait("document.querySelector('.logs pre')?.textContent.includes('OK:STOP')");
+    await wait("document.querySelector('.logs pre')?.textContent.includes('PONG,B0:1,B1:1,STOP:1,PWM:500-2500')");
     const homeButton = "document.querySelector('.view-actions .go-home')";
     const home = () => js(`${homeButton}.click()`);
     await home();
-    await wait(
-      "document.querySelector('.logs pre')?.textContent.includes('ERR:I2C,B1')",
-    );
+    await wait("document.querySelector('.logs pre')?.textContent.includes('ERR:I2C,B1')");
     await wait("document.querySelector('.devices [data-missing=true]')?.textContent === 'B1'");
     await screenshot("board-offline");
-    await wait(`${homeButton}?.disabled === true &&
-      ${motionLocked} &&
-      !document.querySelector('.connection input[type=checkbox]')`);
+    await wait(`${homeButton}?.disabled === true && ${motionLocked} && !document.querySelector('.connection input[type=checkbox]')`);
     await home();
     await step(-1);
     const litBoards = "document.querySelectorAll('.hw-address[data-ping-ok=true]').length";
@@ -2130,61 +2006,33 @@ export async function exercise(
     await closeServoInspector();
     await wait("!document.querySelector('.go-home').disabled");
     await home();
-    await wait(
-      "document.querySelector('.logs pre')?.textContent.includes('OK:READY')",
-    );
+    await wait("document.querySelector('.logs pre')?.textContent.includes('OK:READY')");
     await wait("document.querySelector('span.lock-state')?.dataset.state === 'unlocked' && !document.querySelector('.sync input').checked");
     await screenshot("unlocked-studio");
     await openServoInspector();
     await click(row("lid_tl") + " button");
-    await wait(`${stepReady} && ${servoOutput("lid_tl")} === '120°' && !document.querySelector('${firstTarget}')`);
+    await wait(`${stepReady} && ${servoOutput("lid_tl")} === '90°'`);
     await step(-1);
-    await wait(`${stepReady} && ${servoOutput("lid_tl")} === '119°' && ${stopValue("home")} === 120 && ${stopValue("max")} === 162`);
+    await wait(`${stepReady} && ${servoOutput("lid_tl")} === '89°' && ${tableValue("lid_tl", "home")} === 90 && ${tableValue("lid_tl", "max")} === 132`);
     await step(1);
-    await wait(`${stepReady} && ${servoOutput("lid_tl")} === '120°' && ${stopValue("home")} === 120 &&
-      document.querySelector('.logs pre').textContent.includes('J,0,0,120')`);
-    const canStep = stepReady;
+    await wait(`${stepReady} && ${servoOutput("lid_tl")} === '90°' && document.querySelector('.logs pre').textContent.includes('J,0,0,90')`);
+    // JL moves independently without moving JR.
     await click(row("JL") + " button");
-    await wait(`${selection("JL")} && ${canStep}`);
+    await wait(`${selection("JL")} && ${stepReady}`);
     await step(-1);
-    await wait(`${stepReady} && ${servoOutput("JL")} === '89°' && ${servoOutput("JR")} === '91°' &&
-      ${stopValue("max")} === 90 && ${stopValue("home")} === 90`);
-    await selectReference("home");
-    await setStop("home");
-    await wait(`${stopValue("max")} === 89 && ${stopValue("home")} === 89`);
-    await step(1);
-    await wait(`${stepReady} && ${servoOutput("JL")} === '90°' && ${servoOutput("JR")} === '90°'`);
-    const jawMode = (mode: "single" | "linked") => js(`{
-      const select = document.querySelector('.rh-calibration-modes select');
-      const confirm = window.confirm;
-      window.confirm = () => true;
-      try {
-        select.value = '${mode}';
-        select.dispatchEvent(new Event("change", {bubbles: true}));
-      } finally { window.confirm = confirm; }
-    }`);
-    await jawMode("single");
-    for (const degrees of [89, 88]) {
-      await step(-1);
-      await wait(`${servoOutput("JL")} === '${degrees}°' && ${canStep}`);
-    }
-    await jawMode("linked");
-    await wait(`${motionLocked} && document.querySelector('.rh-calibration-notice').textContent.includes('not aligned')`);
+    await wait(`${servoOutput("JL")} === '89°' && ${servoOutput("JR")} === '90°'`);
     await step(-1);
-    await click(discardButton);
-    await wait(`${stopValue("max")} === 90 && ${servoOutput("JL")} === '88°' && ${motionLocked}`);
+    await wait(`${servoOutput("JL")} === '88°' && ${servoOutput("JR")} === '90°'`);
     await closeServoInspector();
     await wait("document.querySelector('.sync input').disabled && document.querySelector('.sync').title.includes('Jaw not aligned')");
     await openServoInspector();
-    await click(row("gaze_lr") + " button");
     await click(row("lid_tl") + " button");
-    await wait(`${selection("lid_tl")} && ${canStep}`);
+    await wait(`${selection("lid_tl")} && ${stepReady}`);
     const reverse = row("lid_tl") + " input[type=checkbox]";
     await click(reverse);
-    await wait(`${motionLocked} && ${homeButton}.disabled &&
-      document.querySelector('${tableAngle("lid_tl", "home")}').value === '120' &&
+    await wait(`${homeButton}.disabled && ${tableValue("lid_tl", "home")} === 90 &&
       document.querySelector('${targetButton("min")} small').textContent === 'Open' &&
-      document.querySelector('${targetButton("home")} small').textContent === 'Neutral' `);
+      document.querySelector('${targetButton("home")} small').textContent === 'Neutral'`);
     await click(reverse);
     const b1 = '.hw-address[data-board="1"] input';
     await enterValue(b1, "40");
@@ -2194,42 +2042,32 @@ export async function exercise(
     await js(`${pingButton}.click()`);
     await wait(`!${pingButton}.disabled && ${litBoards} === 0`);
     await setChoice(row("lid_tl") + " select[aria-label$=Board]", 1);
-    await wait(`${conflicts} === 2 && ${motionLocked} && document.querySelector('${applyButton}').disabled`);
+    await wait(`${conflicts} === 2 && document.querySelector('${applyButton}').disabled`);
     await setChoice(row("lid_tl") + " select[aria-label$=CH]", 15);
-    await wait(`${conflicts} === 0 && ${motionLocked} && ${unknown} &&
-      ${target}.includes('B0 0x40 CH0') && ${servoTag("lid_tl")}.querySelector('code').textContent === 'B1·CH15'`);
+    await wait(`${conflicts} === 0 && ${servoTag("lid_tl")}.querySelector('code').textContent === 'B1·CH15'`);
     await enterValue(tableAngle("lid_tl", "home"), "101");
     await enterValue(tableAngle("lid_tl", "max"), "102");
     await click(applyButton);
-    await wait(`${target}.includes('B1 0x42 CH15') && ${unknown} && ${motionLocked} &&
-      !${homeButton}.disabled && document.querySelector('.logs pre').textContent.includes('ADDR,40,42')`);
+    await wait(`${unknown} && !${homeButton}.disabled && document.querySelector('.logs pre').textContent.includes('ADDR,40,42')`);
     await home();
-    await wait(`${servoOutput("lid_tl")} === '101°' && ${canStep}`);
+    await wait(`${servoOutput("lid_tl")} === '101°' && ${stepReady}`);
     await step(-1);
-    await wait(`${servoOutput("lid_tl")} === '100°' && ${canStep} &&
+    await wait(`${servoOutput("lid_tl")} === '100°' && ${stepReady} &&
       document.querySelector('.logs pre').textContent.includes('J,1,15,100')`);
-    await wait(`document.querySelector('${applyButton}').disabled`);
-    await selectReference("home");
-    await setStop("home");
+    await enterValue(tableAngle("lid_tl", "home"), "100");
     await wait(`!document.querySelector('${applyButton}').disabled`);
     await click(applyButton);
-    await wait(`${stopValue("home")} === 100 && ${canStep} && document.querySelector('${applyButton}').disabled`);
+    await wait(`${tableValue("lid_tl", "home")} === 100 && ${stepReady} && document.querySelector('${applyButton}').disabled`);
     await click(".toast button");
     await screenshot("hardware-virtual-calibration");
     await checkLogs("logs-virtual-connected");
     await step(1);
-    await wait(`${servoOutput("lid_tl")} === '101°' && ${canStep}`);
+    await wait(`${servoOutput("lid_tl")} === '101°' && ${stepReady}`);
     await step(1);
-    await wait(`${servoOutput("lid_tl")} === '102°' && ${canStep}`);
+    await wait(`${servoOutput("lid_tl")} === '102°' && ${stepReady}`);
     await step(1);
-    await wait(`${servoOutput("lid_tl")} === '103°' && ${canStep} && ${stopValue("max")} === 102 &&
+    await wait(`${servoOutput("lid_tl")} === '103°' && ${stepReady} && ${tableValue("lid_tl", "max")} === 102 &&
       document.querySelector('.logs pre').textContent.includes('J,1,15,103')`);
-    await selectReference("max");
-    await setStop("max");
-    await wait(`${stopValue("max")} === 103`);
-    await click(discardButton);
-    await wait(`${stopValue("max")} === 102 && ${servoOutput("lid_tl")} === '103°'`);
-    await click(row("gaze_lr") + " button");
     await closeServoInspector();
     await wait("document.querySelector('.sync input').disabled && document.querySelector('.sync').title.includes('outside limits')");
     await click(".sync input");
@@ -2240,9 +2078,9 @@ export async function exercise(
     await wait("!document.querySelector('.sync input').checked");
     await openServoInspector();
     await click(row("lid_tl") + " button");
-    await wait(`${selection("lid_tl")} && ${servoOutput("lid_tl")} === '103°' && ${canStep}`);
+    await wait(`${selection("lid_tl")} && ${servoOutput("lid_tl")} === '103°' && ${stepReady}`);
     await step(-1);
-    await wait(`${servoOutput("lid_tl")} === '102°' && ${canStep} && ${stopValue("max")} === 102 &&
+    await wait(`${servoOutput("lid_tl")} === '102°' && ${stepReady} && ${tableValue("lid_tl", "max")} === 102 &&
       document.querySelector('${applyButton}').disabled`);
     await closeServoInspector();
     await wait("!document.querySelector('.sync input').disabled && !document.querySelector('.sync input').checked");
@@ -2250,11 +2088,11 @@ export async function exercise(
     await click(row("lid_tl") + " button");
     await wait(selection("lid_tl"));
     await click(".hw-files button[title^=Load]");
-    await wait(`!document.querySelector('${applyButton}').disabled && ${motionLocked}`);
+    await wait(`!document.querySelector('${applyButton}').disabled`);
     await click(applyButton);
-    await wait(`${target}.includes('B0 0x40 CH0') && ${unknown} && ${motionLocked} && !${homeButton}.disabled`);
+    await wait(`${unknown} && !${homeButton}.disabled`);
     await home();
-    await wait(`${servoOutput("lid_tl")} === '120°' && ${canStep}`);
+    await wait(`${servoOutput("lid_tl")} === '90°' && ${stepReady}`);
     const toolbar = await layoutRects(anchors);
     await closeServoInspector();
     if (JSON.stringify(toolbar) !== JSON.stringify(await layoutRects(anchors))) throw Error("Connecting displaced the toolbar");

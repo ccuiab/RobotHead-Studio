@@ -8,7 +8,6 @@ import {
   servoName,
   validCalibration,
   defaultAngle,
-  naturalAnchor,
   withCurveKnot,
   validProfile,
   type Profile,
@@ -41,8 +40,7 @@ export type ServoPatch = Partial<
 >;
 const servoFields = ["board", "ch", "reverse", "min", "home", "max"] as const;
 function fieldValue(s: Servo, key: typeof servoFields[number]) {
-  // At a natural stop the visible home is an alias, not a separate edit.
-  return key === "home" ? (naturalAnchor(s) === "home" ? defaultAngle(s) : undefined) : s[key];
+  return key === "home" ? defaultAngle(s) : s[key];
 }
 
 // Preserve incomplete draft values until validProfile checks the final stops.
@@ -50,12 +48,7 @@ export function patchServo(s: Servo, patch: ServoPatch): Servo {
   const next = { ...s, ...patch };
   if (patch.min === undefined && patch.home === undefined && patch.max === undefined &&
       (patch.reverse === undefined || s.home === undefined)) return next;
-  const anchor = naturalAnchor(next);
-  if (anchor === "home") next.home = patch.home ?? defaultAngle(next);
-  else {
-    if (patch.home !== undefined && patch[anchor] === undefined) next[anchor] = patch.home;
-    next.home = next[anchor];
-  }
+  next.home = patch.home !== undefined ? patch.home : defaultAngle(s);
   return withCurveKnot(next);
 }
 

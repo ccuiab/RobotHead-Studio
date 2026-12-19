@@ -32,32 +32,30 @@ async function fixture(report = pong) {
     intercept(fn: typeof intercept) { intercept = fn; } };
 }
 
-test("locked calibration requires a fresh explicit target for each route and never enables full motion", async () => {
+test("locked calibration supports direct continuous channel targeting and never enables full motion", async () => {
   const f = await fixture(), { manager, profile, request } = f;
   assert.equal(f.gate.mode, "ready");
   assert.deepEqual(f.writes, ["ADDR,40,41"]);
   for (const raw of ["CALBEGIN", "CAL,0,0,105", "CAM,0,0,105", "OK:CALBEGIN"])
     await assert.rejects(manager.send([raw], profile), /Invalid serial command/);
-  for (const patch of [{ start: false }, { address: 65 }, { ch: 1 }, { reverse: true }, { expanded: 1 },
-    { degrees: 0 }, { degrees: 180.1 }, { degrees: NaN }, { degrees: -1, expanded: true }])
+  for (const patch of [{ address: 65 }, { board: 2 }, { ch: 16 }, { degrees: 180.1 }, { degrees: NaN }, { degrees: -1 }])
     await assert.rejects(manager.calibrate({ ...request(105), ...patch } as CalibrationRequest, profile));
-  const jaw = profile.servos.find(s => s.id === "JL")!;
-  await assert.rejects(manager.calibrate(request(80, true, jaw), profile), /Disconnect the jaw linkage/);
-  const first = request(103);
-  await manager.calibrate(first, profile);
-  await assert.rejects(manager.calibrate(first, profile), /expired/);
+  // Direct continuous move to any valid angle and any board/channel (including jaw or unmapped channels).
+  await manager.calibrate(request(103), profile);
   assert.deepEqual(f.gate.angles, { "0:0": 103 });
   await manager.ping();
   assert.deepEqual(f.gate.angles, { "0:0": 103 });
-  await assert.rejects(manager.calibrate(request(106, false), profile), /1° steps/);
-  await assert.rejects(manager.calibrate(request(103), profile), /1° steps/);
-  await assert.rejects(manager.calibrate(request(profile.servos[1].mid, false, profile.servos[1]), profile), /1° steps/);
-  await manager.calibrate(request(104, false), profile);
-  await manager.calibrate(request(103, false), profile);
-  await manager.calibrate({ ...request(80, true, jaw), singleJaw: true }, profile);
+  // Continuous jump (more than 1 degree) is allowed without re-sending CALBEGIN.
+  await manager.calibrate(request(140), profile);
+  await manager.calibrate(request(20), profile);
+  const jaw = profile.servos.find(s => s.id === "JL")!;
+  await manager.calibrate(request(80, true, jaw), profile);
   assert.equal((f.gate as CalibrationStatus).angles[endpoint(jaw)], 80);
-  assert.deepEqual(f.writes.map(stripNumber), ["ADDR,40,41", "CALBEGIN", "CAL,0,0,103", "PING", "CAL,0,0,104",
-    "CAL,0,0,103", "CALBEGIN", "CAL,1,0,80"]);
+  // Unmapped channel can also be tested directly.
+  await manager.calibrate({ revision: f.gate.revision, board: 1, ch: 15, degrees: 90 }, profile);
+  assert.equal((f.gate as CalibrationStatus).angles["1:15"], 90);
+  assert.deepEqual(f.writes.map(stripNumber), ["ADDR,40,41", "CALBEGIN", "CAL,0,0,103", "PING", "CAL,0,0,140",
+    "CAL,0,0,20", "CAL,1,0,80", "CAL,1,15,90"]);
   for (const command of ["F,0:0=103", "J,0,0,103"])
     await assert.rejects(manager.send([command], profile), /locked/);
   assert.equal(f.ready.includes(true), false);
@@ -84,18 +82,18 @@ test("CAL rejects old firmware, incomplete boards, invalid profiles and stale ma
   assert.deepEqual(f.writes, ["ADDR,40,41"]);
 });
 
-test("STOP cancels both stages, rejects queued retries and requires fresh PING and new target", async () => {
+test("STOP cancels both stages, rejects queued coalesced moves and requires fresh PING", async () => {
   for (const waiting of ["CALBEGIN", "CAL,0,0,105"]) {
     const f = await fixture(), { manager, profile } = f;
     const old = f.request(105);
     f.intercept(line => stripNumber(line) === waiting);
     const pending = assert.rejects(manager.calibrate(old, profile), /Emergency stop/);
     await new Promise(resolve => setImmediate(resolve));
-    await assert.rejects(manager.calibrate(old, profile), /Wait/);
+    const queued = assert.rejects(manager.calibrate(f.request(110), profile), /Emergency stop/);
     const late = f.writes.at(-1)!;
     const stop = manager.stop();
     manager.receive("OK:" + late);
-    await Promise.all([pending, stop]);
+    await Promise.all([pending, queued, stop]);
     assert.match(f.writes.at(-1)!, /^STOP,[1-9]\d*$/);
     if (waiting === "CALBEGIN") assert.equal(f.writes.some(line => line.startsWith("CAL,")), false);
     assert.equal(f.gate.mode, "stopped");
@@ -104,7 +102,9 @@ test("STOP cancels both stages, rejects queued retries and requires fresh PING a
     await manager.ping();
     assert.equal(f.gate.mode, "ready");
     await assert.rejects(manager.calibrate(old, profile), /expired/);
-    await assert.rejects(manager.calibrate(f.request(106, false), profile), /1° steps/);
+    f.intercept(() => false);
+    await manager.calibrate(f.request(106), profile);
+    assert.equal(f.gate.angles["0:0"], 106);
   }
 });
 
@@ -130,7 +130,7 @@ test("bad channel, angle, board or BOOT during CAL cannot establish a target", a
   }
 });
 
-test("a changed route or freshly restored board invalidates earlier calibration steps", async () => {
+test("a changed address or freshly restored board invalidates earlier calibration session", async () => {
   const f = await fixture(), { manager, profile } = f;
   await manager.calibrate(f.request(105), profile);
   const step = f.request(104, false);
@@ -143,7 +143,7 @@ test("a changed route or freshly restored board invalidates earlier calibration 
   profile.addresses[1]++;
   await manager.send([addressCommand(profile)]);
   assert.deepEqual(f.gate.angles, {});
-  await assert.rejects(manager.calibrate(f.request(104, false), profile), /1° steps/);
+  await assert.rejects(manager.calibrate(step, profile), /expired/);
 });
 
 test("a repeated angle needs a unique reply number across steps and reconnects", async () => {
@@ -242,12 +242,11 @@ test("a late STOP receipt cannot confirm a retry on CAL:2 or a legacy connection
   assert.equal(old.writes.at(-1), "STOP");
 });
 
-test("STOP during the acknowledgement guard invalidates the dial edit before it returns", async () => {
+test("STOP immediately clears calibration angles and requires fresh PING", async () => {
   const f = await fixture();
-  const result = assert.rejects(f.manager.calibrate({ ...f.request(90), expanded: true }, f.profile), /expired/);
-  await new Promise(resolve => setImmediate(resolve));
+  await f.manager.calibrate(f.request(90), f.profile);
   assert.equal(f.gate.angles["0:0"], 90);
   await f.manager.stop();
-  await result;
   assert.deepEqual(f.gate.angles, {});
+  assert.equal(f.gate.mode, "stopped");
 });

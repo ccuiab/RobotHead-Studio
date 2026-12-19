@@ -278,6 +278,7 @@ interface Props {
   onManipulate: (patch: Sparse, field: string) => void;
   onSelectServo: (id: string) => void;
   motionHost: (host: HTMLDivElement | null) => void;
+  previewHost?: (host: HTMLDivElement | null) => void;
   onCloseHardware: () => void;
   onShaftInfo: (info: Record<string, ShaftInfo>) => void;
 }
@@ -309,7 +310,7 @@ export default function Viewport(props: Props) {
     const shortcut = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
       const field = e.target instanceof HTMLElement &&
-        (e.target.isContentEditable || e.target.closest("input,select,textarea,[role=textbox],[data-reference-target]"));
+        (e.target.isContentEditable || e.target.closest("input,select,textarea,[role=textbox],[data-reference-target],[data-reference-sweep]"));
       if (
         live.current.shortcutsDisabled ||
         e.defaultPrevented ||
@@ -994,6 +995,7 @@ export default function Viewport(props: Props) {
           </div>
         )}
       </div>
+      <div className="pose-preview-host" ref={props.previewHost} />
       <div className="view-actions">
         {!status && <>
         <button onClick={() => resetView.current()}>

@@ -1,6 +1,5 @@
 import { useId, useLayoutEffect, useRef } from "react";
-import { Link2, Link2Off } from "lucide-react";
-import { calibrationFields, calibrationValue, conflicts, naturalAnchor, servoName, type Profile } from "../shared/hardware";
+import { calibrationFields, calibrationValue, conflicts, servoName, type CalibrationTarget, type Profile } from "../shared/hardware";
 import { groupIds, groupNames, trackOf } from "../shared/model";
 import { motorDraftErrors } from "./hardwareDraft";
 import { shortName, type ServoPatch, type ShaftInfo } from "./servoLayout";
@@ -13,30 +12,25 @@ interface Props {
   conflictIds?: ReadonlySet<string>;
   errors?: ReadonlyMap<string, string>;
   canSwap?: (id: string) => boolean;
-  jawMode?: "linked" | "single" | "calibration";
   shaftInfo?: Record<string, ShaftInfo>;
+  previewTarget?: CalibrationTarget | null;
+  onPreviewFocus?: (servoId: string, target: CalibrationTarget | null) => void;
   onSelect: (id: string) => void;
   onChange: (id: string, patch: ServoPatch) => void;
   onSwap?: (id: string) => void;
 }
 
 const channels = Array.from({ length: 16 }, (_, ch) => ch);
-const jawLabels = {
-  linked: "Jaw motors linked",
-  single: "Jaw motors independent",
-  calibration: "Jaw calibration · one motor at a time",
-};
 
 export default function MotorTable({
   profile, applied, selectedId, busy, conflictIds = new Set(conflicts(profile)),
-  errors = motorDraftErrors(profile, applied, conflictIds), canSwap, jawMode = "linked", shaftInfo, onSelect, onChange, onSwap,
+  errors = motorDraftErrors(profile, applied, conflictIds), canSwap, shaftInfo, previewTarget, onPreviewFocus, onSelect, onChange, onSwap,
 }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLTableSectionElement>(null);
   const selectedRow = useRef<HTMLTableRowElement>(null);
   const errorPrefix = useId();
   const appliedById = new Map(applied.servos.map(servo => [servo.id, servo]));
-  const JawIcon = jawMode === "linked" ? Link2 : Link2Off;
 
   useLayoutEffect(() => {
     const container = scroll.current;
@@ -69,8 +63,6 @@ export default function MotorTable({
           {groupIds.map(group => {
             const servos = profile.servos.filter(servo => trackOf(servo.dof) === group);
             if (!servos.length) return null;
-            const isJaw = group === "jaw";
-            const pairSelected = isJaw && jawMode === "linked" && servos.some(servo => servo.id === selectedId);
             return (
               <tbody key={group}>
                 {servos.map((servo, index) => {
@@ -92,17 +84,9 @@ export default function MotorTable({
                   return (
                     <tr key={id} ref={selected ? selectedRow : undefined} className="motor rh-motors-row"
                       data-servo-id={id} data-board={servo.board} data-focused={selected} data-conflict={conflicted} data-route-dirty={!!changed}
-                      data-linked={pairSelected && !selected ? true : undefined}
                       aria-invalid={error ? true : undefined} aria-describedby={errorId}
                       onClick={select} onFocus={select}>
-                      {index === 0 && <th scope="rowgroup" rowSpan={servos.length}>
-                        {isJaw ? <span className="rh-motors-jaw">
-                          {groupNames[group]}
-                          <span role="img" data-jaw-link={jawMode} aria-label={jawLabels[jawMode]} title={jawLabels[jawMode]}>
-                            <JawIcon size={14} aria-hidden="true" />
-                          </span>
-                        </span> : groupNames[group]}
-                      </th>}
+                      {index === 0 && <th scope="rowgroup" rowSpan={servos.length}>{groupNames[group]}</th>}
                       <th scope="row" title={spec || undefined}>
                         <button type="button" className="rh-motors-select" aria-pressed={selected}
                           aria-describedby={errorId}>{name}</button>
@@ -135,16 +119,23 @@ export default function MotorTable({
                       </td>
                       {calibrationFields.map(([key, label]) => {
                         const value = calibrationValue(servo, key);
-                        const anchor = naturalAnchor(servo);
-                        const alias = key === "home" && anchor !== "home" ? anchor === "min" ? "= Min" : "= Max" : "";
                         return <td key={key} className="rh-motors-angle"
-                          data-anchor={key} title={alias && Number.isFinite(value) ? alias + " · " + value + "°" : undefined}
+                          data-anchor={key}
+                          data-preview={selected && previewTarget === key ? true : undefined}
                           data-changed={saved ? calibrationValue(saved, key) !== value : false}>
-                          {alias ? <span className="same-stop">{Number.isFinite(value) ? alias : "—"}</span> :
-                            <input type="number" aria-label={name + " " + label + " angle"}
-                              aria-describedby={errorId} min={0} max={180} step={1} placeholder="—"
-                              value={Number.isFinite(value) ? value : ""} disabled={busy}
-                              onChange={e => patch({ [key]: e.currentTarget.valueAsNumber })} />}
+                          <input type="number" aria-label={name + " " + label + " angle"}
+                            aria-describedby={errorId} min={0} max={180} step={1} placeholder="—"
+                            value={Number.isFinite(value) ? value : ""} disabled={busy}
+                            onFocus={e => { e.currentTarget.select(); onPreviewFocus?.(id, key); }}
+                            onBlur={() => onPreviewFocus?.(id, null)}
+                            onKeyDown={e => {
+                              if (e.key === "Escape") {
+                                e.preventDefault();
+                                onPreviewFocus?.(id, null);
+                                e.currentTarget.blur();
+                              }
+                            }}
+                            onChange={e => patch({ [key]: e.currentTarget.valueAsNumber })} />
                         </td>;
                       })}
                     </tr>

@@ -86,7 +86,7 @@ def main():
                         calibrating = False
                     if line == "PING":
                         pings += 1
-                    online = 1 if pings == 3 else 3  # First PING following the HOME fault still finds only B0.
+                    online = 1 if pings == 2 else 3  # First PING following the HOME fault still finds only B0.
                     reply(f"PONG,B0:{online & 1},B1:{online >> 1},STOP:{int(stopped)},PWM:500-2500,CAL:2")
                     if line.startswith("ADDR,"):
                         reply("OK:ADDR")
@@ -143,11 +143,8 @@ def main():
                 else:
                     raise AssertionError(line)
         assert proc.returncode == 0
-        assert {"PING", "ADDR,40,41", "J,0,0,120", "STOP"} <= set(lines)
-        assert calibration == ["CALBEGIN", "CAL,0,4,75", "CAL,0,4,74", "CAL,0,4,73", "CAL,0,4,74",
-                               "CALBEGIN", "CAL,0,5,100", "CAL,0,5,101", "CAL,0,5,102",
-                               "CAL,0,5,101", "CAL,0,5,100", "CAL,0,5,101"], calibration
-        assert paired == ["F,1:0=89,1=91", "F,1:0=90,1=90"], paired
+        assert {"PING", "ADDR,40,41", "J,0,0,90", "STOP"} <= set(lines)
+        assert calibration == ["CALBEGIN", "CAL,0,4,75", "CAL,0,4,110", "CAL,0,4,100", "CAL,1,15,95"], calibration
         assert lines[:2] == ["PING", "ADDR,40,41"] and lines[2].startswith("CALBEGIN,")
         assert not any(line.startswith(("F,", "H,", "J,", "RESUME")) for line in lines[:lines.index("HOME,3")])
         assert lines.count("HOME,3") == 4 and lines.count("RESUME") == 3
@@ -155,7 +152,7 @@ def main():
             "ADDR,40,41", "ADDR,40,42", "ADDR,40,41", "ADDR,40,43", "ADDR,40,41",
         ]
         assert [line for line in lines if line.startswith("J,")] == [
-            "J,0,0,119", "J,0,0,120", "J,1,0,89", "J,1,0,88",
+            "J,0,0,89", "J,0,0,90", "J,1,0,89", "J,1,0,88",
             "J,1,15,100", "J,1,15,101", "J,1,15,102", "J,1,15,103", "J,1,15,102",
         ]
         # Neither applying, discarding nor leaving Hardware emits a recovery command.
@@ -182,7 +179,7 @@ def main():
                 expected[15] = 101
             assert line.startswith(f"H,{board}:")
             assert dict(tuple(map(int, pair.split("="))) for pair in line[4:].split(",")) == expected
-        assert [line for line in lines[:restore] if line.startswith("F,")] == paired
+        assert not [line for line in lines[:restore] if line.startswith("F,")]
         # The first manual PING after the stream marks entry into offline draw.
         draw = lines.index("PING", restore)
         assert not any(line.startswith(("F,", "J,", "H,")) for line in lines[draw:])

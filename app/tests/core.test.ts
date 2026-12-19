@@ -91,7 +91,7 @@ test("Nano text protocol encodes complete per-board frames and clamps jog angle"
   const [first, second] = frames(p, { ...rest, jaw_open: 1 });
   assert.equal(
     first,
-    "F,0:0=120,1=60,2=60,3=120,4=90,5=90,6=90,7=90,8=90,9=90",
+    "F,0:0=90,1=90,2=90,3=90,4=90,5=90,6=90,7=90,8=90,9=90",
   );
   assert.match(second, /^F,1:0=30,1=150,/);
   assert.equal(second.split("=").length - 1, 11);

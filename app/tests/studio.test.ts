@@ -109,19 +109,26 @@ test("screen-left/right presets align joystick, both model eyes and default CH5"
   }
 });
 
-test("the servo inspector opens directly on calibration with the named minimum, default and maximum angles", () => {
+test("the servo inspector opens directly on motor ID selection and continuous angle control", () => {
   const profile = defaults();
   const servo = profile.servos.find(s => s.id === "gaze_lr")!;
-  servo.mid = 85;
   const html = renderToStaticMarkup(createElement(ServoInspector, {
-    servo, applied: servo, linked: true, busy: false, referenceTarget: null, onReferenceTarget() {},
-    control: { connected: false, degrees: 85, min: servo.min, max: servo.max, expanded: false, jawLinked: true, blocked: false },
-    onStep() {}, onAdopt() {}, onLinked() {}, onPosition() {}, onCadAngle() {},
+    board: servo.board,
+    ch: servo.ch,
+    addresses: profile.addresses,
+    mappedServos: [servo],
+    selectedServo: servo,
+    degrees: 85,
+    connected: false,
+    canMove: false,
+    busy: false,
+    onTargetChange() {},
+    onMove() {},
   }));
-  assert.match(html, /<h3>Eye Pan<\/h3><code>gaze_lr<\/code>/);
-  assert.doesNotMatch(html, /shaft-spec|shaft-note|mid°/);
-  assert.match(html, /Min.*44°.*Home.*85°.*Max.*130°/);
-  assert.equal((html.match(/data-cad=/g) ?? []).length, 3);
+  assert.match(html, /<h3>Motor Test<\/h3>/);
+  assert.match(html, /Eye Pan \(gaze_lr\)/);
+  assert.doesNotMatch(html, /shaft-spec|shaft-note|data-reference-target|data-set=/);
+  assert.match(html, /type="range"[^>]*min="0" max="180"/);
 });
 
 test("expanded modules show an editable percentage for every slider and keep the gaze and lid controls", () => {

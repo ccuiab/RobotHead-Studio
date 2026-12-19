@@ -77,13 +77,13 @@ function commandKind(lines: string[]): Kind {
 }
 
 function checkProfileMotion(profile: Profile, kind: Kind, lines: string[]) {
-  if (kind !== "home" && kind !== "jog" && kind !== "frame") return;
+  if (kind !== "home" && kind !== "frame") return;
   const angles = commandedAngles(lines);
   const mapped = new Map(profile.servos.map(servo => [endpoint(servo), servo]));
   for (const [route, degrees] of Object.entries(angles)) {
     const servo = mapped.get(route);
     if (!servo) throw Error("Command targets an unmapped channel.");
-    if (kind !== "jog" && (degrees < servo.min || degrees > servo.max))
+    if (degrees < servo.min || degrees > servo.max)
       throw Error("Command exceeds the applied motor limits.");
   }
   if (kind === "home") {
@@ -102,12 +102,6 @@ function checkOrigin(profile: Profile, kind: Kind, lines: string[], previous: Re
     if (reason) throw Error(reason);
   } else if (kind === "jog") {
     if (lines.length !== 1) throw Error("Jog one motor at a time.");
-    const [[route, target]] = Object.entries(commandedAngles(lines));
-    const servo = profile.servos.find(s => endpoint(s) === route)!;
-    const last = previous[route];
-    if (!Number.isInteger(last)) throw Error("Position unknown. Use Go Home.");
-    if ((last < servo.min || last > servo.max || target < servo.min || target > servo.max) &&
-        Math.abs(target - last) !== 1) throw Error("Jog in 1° steps outside limits.");
   }
 }
 
@@ -150,6 +144,7 @@ export class SerialManager {
   private stopping = false;
   private transportFault = false;
   private needsCheck = false;
+  private calibratingActive = false;
   private calibration: CalibrationStatus = { mode: "locked", revision: ++nextRevision, angles: {} };
 
   constructor(
@@ -173,14 +168,17 @@ export class SerialManager {
     return "ready";
   }
 
-  private publishCalibration(angles: Record<string, number> = {}) {
-    this.calibration = { mode: this.calibrationMode(), revision: ++nextRevision, angles };
+  private publishCalibration(angles: Record<string, number> = {}, keepRevision = false) {
+    const mode = this.calibrationMode();
+    const revision = keepRevision && mode === this.calibration.mode ? this.calibration.revision : ++nextRevision;
+    this.calibration = { mode, revision, angles };
     this.calibrationChanged(this.calibration);
   }
 
   private lock(value: boolean) {
     if (this.closed) return;
     this.emergency = value;
+    this.calibratingActive = false;
     if (value) this.acknowledged = {};
     this.publishCalibration();
     this.lockChanged(value);
@@ -351,43 +349,43 @@ export class SerialManager {
   }
 
   async calibrate(request: CalibrationRequest, profile: Profile) {
-    this.requireCurrentProfile(request?.revision, profile);
+    if (this.closed) throw Error("Port disconnected.");
+    if (this.transportFault) throw Error("Port error. Motion locked. Reconnect the port.");
+    if (this.rebooted || !this.addresses || this.addresses !== addressCommand(validProfile(profile)))
+      throw Error("Reconnect the port and verify board addresses.");
+    if (request?.revision !== this.calibration.revision) throw Error("Request expired. Confirm again.");
+    if (this.status.bench || onlineMask(this.status.boards) !== 3) throw Error(boardWarning);
     if (!this.supportsCalibration) throw Error(updateFirmware);
     if (this.calibrationMode() !== "ready" || this.calibration.mode !== "ready")
       throw Error("Calibration locked. Check the motor again.");
-    const servo = profile.servos.find(s => s.id === request.id);
-    if (!servo || request.board !== servo.board || request.ch !== servo.ch ||
-        request.reverse !== servo.reverse || request.address !== profile.addresses[servo.board])
-      throw Error("Apply wiring changes first.");
-    const { start, singleJaw, expanded, degrees } = request;
-    if (typeof start !== "boolean" || typeof singleJaw !== "boolean" || typeof expanded !== "boolean")
-      throw Error("Invalid calibration settings.");
-    if (servo.dof === "jaw_open" && !singleJaw) throw Error("Disconnect the jaw linkage before testing one motor.");
-    const within = (n: number) => Number.isInteger(n) && n >= (expanded ? 0 : servo.min) &&
-      n <= (expanded ? 180 : servo.max);
-    if (!within(degrees)) throw Error("Target exceeds the applied motor limits.");
-    const previous = this.calibration.angles[endpoint(servo)];
-    if (start ? previous !== undefined : !within(previous) || Math.abs(previous - degrees) !== 1)
-      throw Error("Confirm the starting angle, then jog in 1° steps.");
-    if (performance.now() < this.nextJogAt) throw Error("Wait before jogging again.");
-    const target = ["CAL", servo.board, servo.ch, degrees].join(",");
-    const job: Job = { kind: "calibrate", calibration: { ...request }, done: completion(),
-      lines: start ? [numbered("CALBEGIN"), numbered(target)] : [numbered(target)] };
-    // Never queue a step behind another movement or retry an absolute target.
+    if ([this.active, ...this.queue].some(j => j && j.kind !== "calibrate"))
+      throw Error("Port busy. Wait for the current command to finish.");
+    const { board, ch, degrees } = request;
+    if ((board !== 0 && board !== 1) || !Number.isInteger(ch) || ch < 0 || ch > 15 ||
+        !Number.isInteger(degrees) || degrees < 0 || degrees > 180)
+      throw Error("Invalid board, channel or angle (0–180°).");
+    if (request.address !== undefined && request.address !== profile.addresses[board])
+      throw Error("Apply board addresses first.");
+    const target = ["CAL", board, ch, degrees].join(",");
+    // Coalesce queued calibration moves so continuous slider dragging stays responsive.
+    const queuedIndex = this.queue.findIndex(j => j.kind === "calibrate");
+    if (queuedIndex >= 0) {
+      const [latest] = this.queue.splice(queuedIndex, 1);
+      latest.calibration = { ...request };
+      latest.lines = [numbered(target)];
+      this.queue.push(latest);
+      void this.pump();
+      return latest.done.promise;
+    }
+    const job: Job = {
+      kind: "calibrate",
+      calibration: { ...request },
+      done: completion(),
+      lines: [numbered(target)],
+    };
     this.queue.push(job);
     void this.pump();
     await job.done.promise;
-    // Keep the UI busy during the debounce interval, without delaying STOP.
-    const accepted = this.calibration;
-    const readyAt = this.nextJogAt;
-    let remaining = readyAt - performance.now();
-    while (remaining > 0) {
-      await new Promise(resolve => setTimeout(resolve, Math.ceil(remaining)));
-      remaining = readyAt - performance.now();
-    }
-    if (this.closed || this.calibration !== accepted || accepted.mode !== "ready" ||
-        accepted.angles[endpoint(servo)] !== degrees)
-      throw Error("Calibration session expired.");
   }
 
   async send(lines: string[], profile?: Profile, onPong?: Job["onPong"]) {
@@ -467,33 +465,39 @@ export class SerialManager {
       try {
         if (job.kind === "jog" || job.kind === "frame") {
           this.checkMotion(job.kind, job.lines);
-          if (job.kind === "jog") this.nextJogAt = performance.now() + 40;
+          if (job.kind === "jog") this.nextJogAt = performance.now() + 20;
           await this.exchange(job.lines, job.kind !== "frame");
         } else {
-          for (const line of job.lines) {
+          const lines = job.calibration && !this.calibratingActive
+            ? [numbered("CALBEGIN"), ...job.lines]
+            : job.lines;
+          for (const line of lines) {
             if (job.cancelled) throw job.cancelled;
             if (job.kind === "home") this.checkMotion("home", job.lines);
             if (job.calibration && (job.calibration.revision !== this.calibration.revision ||
                 this.calibrationMode() !== "ready")) throw Error("Calibration session expired.");
             await this.exchange([line]);
+            if (line.startsWith("CALBEGIN,")) this.calibratingActive = true;
           }
           if (job.cancelled) throw job.cancelled;
           if (job.kind === "stop") {
             this.stopping = this.needsCheck = false;
+            this.calibratingActive = false;
             this.publishCalibration();
           } else if (job.kind === "home") {
             this.halted = this.needsCheck = this.nanoLocked = false;
+            this.calibratingActive = false;
             this.lock(false);
           } else if (job.kind === "address") {
             this.addresses = "ADDR," + job.lines[0].slice(5).toLowerCase();
             this.rebooted = this.needsCheck = false;
+            this.calibratingActive = false;
             this.publishCalibration();
           } else if (job.calibration) {
-            const { board, ch, degrees, expanded, revision } = job.calibration;
+            const { board, ch, degrees, revision } = job.calibration;
             if (revision !== this.calibration.revision || this.calibrationMode() !== "ready")
               throw Error("Calibration session expired.");
-            this.nextJogAt = performance.now() + (expanded ? 80 : 40);
-            this.publishCalibration({ ...this.calibration.angles, [board + ":" + ch]: degrees });
+            this.publishCalibration({ ...this.calibration.angles, [board + ":" + ch]: degrees }, true);
           }
         }
         if (job.cancelled) throw job.cancelled;

@@ -10,9 +10,9 @@
       "board": 0,
       "ch": 0,
       "reverse": false,
-      "min": 90,
-      "mid": 120,
-      "max": 162
+      "min": 60,
+      "mid": 90,
+      "max": 132
     },
     {
       "id": "lid_bl",
@@ -20,9 +20,9 @@
       "board": 0,
       "ch": 1,
       "reverse": true,
-      "min": 26,
-      "mid": 60,
-      "max": 90
+      "min": 56,
+      "mid": 90,
+      "max": 120
     },
     {
       "id": "lid_tr",
@@ -30,9 +30,9 @@
       "board": 0,
       "ch": 2,
       "reverse": true,
-      "min": 18,
-      "mid": 60,
-      "max": 90
+      "min": 48,
+      "mid": 90,
+      "max": 120
     },
     {
       "id": "lid_br",
@@ -40,9 +40,9 @@
       "board": 0,
       "ch": 3,
       "reverse": false,
-      "min": 90,
-      "mid": 120,
-      "max": 154
+      "min": 60,
+      "mid": 90,
+      "max": 124
     },
     {
       "id": "gaze_ud",

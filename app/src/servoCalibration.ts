@@ -25,6 +25,17 @@ export function calibrationAnchors(servo: Servo) {
   });
 }
 
+export function calibrationPoseLabel(servo: Servo, target: CalibrationTarget): string {
+  if (servo.dof === "jaw_open") {
+    if (target === "home") return "Closed";
+    return (target === "min") === servo.reverse ? "Open" : "Closed";
+  }
+  if (target === "home") return servo.dof.startsWith("gaze_") ? "Center" : "Neutral";
+  const stops = modelStops(servo);
+  if (servo.reverse) stops.reverse();
+  return target === "min" ? stops[0] : stops[1];
+}
+
 interface CalibrationState {
   profile?: Profile;
   // Granted separately from full-head motion by the current serial session.
@@ -88,14 +99,18 @@ export function positionStep(control: JogControl, delta: -1 | 1) {
   return next;
 }
 
-// A jaw's Home aliases its closed endpoint. Set only changes that draft field.
+// Home is independently editable for every motor, including jaw motors.
 export function calibrationStop(servo: Servo, target: CalibrationTarget, control: JogControl) {
   const natural = naturalAnchor(servo);
-  const key = target === "home" ? natural : target;
+  const key = target;
   const value = calibrationValue(servo, key);
   const home = defaultAngle(servo);
-  const lower = key === "min" ? 0 : (key === "max" && natural === "home" ? home : servo.min) + 1;
-  const upper = key === "max" ? 180 : (key === "min" && natural === "home" ? home : servo.max) - 1;
+  const lower = key === "min" ? 0
+    : key === "home" ? (natural === "min" ? servo.min : servo.min + 1)
+    : (natural === "max" ? home : home + 1);
+  const upper = key === "max" ? 180
+    : key === "home" ? (natural === "max" ? servo.max : servo.max - 1)
+    : (natural === "min" ? home : home - 1);
   const current = control.degrees;
   const adopt = control.connected && !control.blocked && validCalibration(servo) &&
     current !== undefined && Number.isInteger(current) && current !== value &&

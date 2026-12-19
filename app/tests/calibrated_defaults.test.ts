@@ -69,20 +69,27 @@ test("all 21 calibrated motors round-trip all commands in either direction, with
   }
 });
 
-test("a natural stop is a single anchor through capture, reverse, narrow travel and reload", () => {
+test("jaw Home is independently editable without overwriting Min/Max and enforces open-stop bounds", () => {
   for (const s of defaults().servos.filter(s => rest[s.dof] !== .5)) {
     const key = naturalAnchor(s);
     assert.notEqual(key, "home");
-    const captured = patchServo(s, { home: s.mid });
-    assert.deepEqual(captured, patchServo(s, { [key]: s.mid }));
-    assert.equal(captured[key], s.mid);
-    const flipped = patchServo(captured, { reverse: !s.reverse });
-    assert.equal(flipped.home, key === "min" ? s.max : s.min);
-    assert.ok(!validCalibration({ ...captured, home: s.mid + 1 }));
-    const narrow = patchServo(s, { min: 104, max: 105 });
-    assert.ok(validCalibration(narrow));
-    for (const degrees of [104, 105]) assert.equal(angle(narrow, normalized(narrow, degrees)), degrees);
-    assert.equal(normalized(narrow, 104.5), .5);
+    const edited = patchServo(s, { home: s.mid });
+    assert.equal(defaultAngle(edited), s.mid);
+    assert.equal(angle(edited, rest[s.dof]), s.mid);
+    assert.equal(edited.min, s.min);
+    assert.equal(edited.max, s.max);
+    assert.ok(validCalibration(edited));
+    const atClosed = patchServo(s, { home: s[key] });
+    assert.ok(validCalibration(atClosed));
+    assert.equal(defaultAngle(atClosed), s[key]);
+    const atOpen = patchServo(s, { home: key === "min" ? s.max : s.min });
+    assert.ok(!validCalibration(atOpen));
+    const outOfRange = patchServo(s, { home: key === "min" ? s.min - 1 : s.max + 1 });
+    assert.ok(!validCalibration(outOfRange));
+    const narrow = patchServo(s, { min: 104, home: 104, max: 105 });
+    const narrowChecked = key === "min" ? narrow : patchServo(s, { min: 104, home: 105, max: 105 });
+    assert.ok(validCalibration(narrowChecked));
+    for (const degrees of [104, 105]) assert.equal(angle(narrowChecked, normalized(narrowChecked, degrees)), degrees);
   }
   const p = defaults();
   p.servos[0] = patchServo(p.servos[0], { min: 104, home: 105, max: 106 });

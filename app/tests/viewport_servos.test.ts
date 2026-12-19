@@ -27,22 +27,29 @@ const state = {
   angles: {}, pose: rest, wide: false, jawLinked: true, busy: false, wiringChanged: false,
 };
 
-test("the selected motor has three preview cards and one Position slider, and locks an unhomed serial endpoint", () => {
+test("direct motor control shows target Board/CH and disables slider when disconnected", () => {
   const profile = defaults(), servo = profile.servos.find(s => s.id === "gaze_lr")!;
-  const render = (port = "") => renderToStaticMarkup(createElement(ServoInspector, {
-    servo, applied: servo, appliedAddress: profile.addresses[servo.board],
-    busy: false, linked: true, control: jogControl(servo, { ...state, port, wide: true }),
-    referenceTarget: "home", onReferenceTarget() {}, onStep() {}, onAdopt() {}, onLinked() {}, onPosition() {}, onCadAngle() {},
+  const render = (connected = false, canMove = false) => renderToStaticMarkup(createElement(ServoInspector, {
+    board: servo.board,
+    ch: servo.ch,
+    addresses: profile.addresses,
+    mappedServos: [servo],
+    selectedServo: servo,
+    degrees: undefined,
+    connected,
+    canMove,
+    busy: false,
+    onTargetChange() {},
+    onMove() {},
   }));
   const html = render();
   assert.ok(html.includes(servo.id));
-  for (const name of ["Min", "Home", "Max", "Applied wiring", "0x40", "Increase position", "Decrease position"])
+  for (const name of ["Target Board", "Target Channel", "0x40", "Increase angle", "Decrease angle"])
     assert.ok(html.includes(name), name);
   assert.match(html, /type="range"[^>]*disabled=""/);
-  assert.doesNotMatch(html, /Extend|Record|Command|shaft-spec|shaft-note/);
-  const unhomed = render("PTY");
-  assert.match(unhomed, /<output[^>]+>Unknown<[/]output>/);
-  assert.equal(unhomed.match(/data-step="-?1" disabled=""/g)?.length, 2);
+  assert.doesNotMatch(html, /Extend|Record|shaft-spec|shaft-note|data-reference-target/);
+  const ready = render(true, true);
+  assert.doesNotMatch(ready, /type="range"[^>]*disabled=""/);
 });
 
 test("both surfaces share confirmed endpoint, board, profile and one-degree expansion gates", async () => {

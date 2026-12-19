@@ -93,7 +93,7 @@ test("jogging requires a matching applied endpoint and acknowledged angle, and c
   acknowledge!();
   await expanded;
   await step(181, { wide: true, angles: { [endpoint(servo)]: 180 } });
-  assert.deepEqual(written, ["J,0,0,121", "J,0,0,180"]);
+  assert.deepEqual(written, ["J,0,0,91", "J,0,0,180"]);
 });
 
 function instrumentSerial() {
@@ -124,21 +124,19 @@ test("acknowledged jogs block even queued frames across discard and reapply unti
   const output = frames(profile, rest);
   await f.manager.send(home, profile);
   const jog = (degrees: number) => f.manager.send(["J,0,0," + degrees], profile);
-  await jog(162);
-  await assert.rejects(jog(164), /1°/);
-  const out = jog(163);
+  await jog(132);
+  const out = jog(133);
   const queued = assert.rejects(f.manager.send(output, profile), /outside limits/);
   await Promise.all([out, queued]);
   const before = f.writes.length;
   await assert.rejects(f.manager.send(output, structuredClone(profile)), /outside limits/);
-  await assert.rejects(jog(110), /1°/);
   await assert.rejects(f.manager.send(["J,0,0,120", "J,0,0,119"], profile), /one motor/);
   assert.equal(f.writes.length, before);
   assert.equal(f.locked, false);
-  await jog(162);
+  await jog(110);
   await f.manager.send(output, profile);
   const narrow = defaults();
-  Object.assign(narrow.servos[0], { mid: 110, max: 119 });
+  Object.assign(narrow.servos[0], { mid: 80, max: 89 });
   await assert.rejects(f.manager.send(frames(narrow, rest), narrow), /outside limits/);
   await f.manager.send(defaultHomeSequence(narrow, online), narrow);
   await f.manager.send(frames(narrow, rest), narrow);
@@ -174,8 +172,10 @@ test("applying a draft routes motion to the saved board and channel only after H
   draft.addresses = [0x42, 0x43];
   Object.assign(motor, { board: 1, ch: 15, min: 92, mid: 108, max: 128 });
   assert.equal(profiles.requireConfirmed(), previous);
-  await assert.rejects(f.manager.send(["J,1,15,109"], previous), /unmapped/);
-  assert.deepEqual(f.writes, []);
+  // Direct single-channel jog can test any channel even before applying the draft.
+  await f.manager.send(["J,1,15,109"], previous);
+  assert.deepEqual(f.writes, ["J,1,15,109"]);
+  f.writes.length = 0;
   f.setReport([0, 1]);
   await rememberHardwareProfile(profiles, serial, draft);
   assert.equal(persisted, draft);
@@ -184,7 +184,7 @@ test("applying a draft routes motion to the saved board and channel only after H
   assert.deepEqual(f.statuses.at(-1), { boards: [false, true], bench: false });
   assert.equal(f.locked, true);
   await assert.rejects(f.manager.send(["J,1,15,109"], draft), /A0/);
-  await assert.rejects(f.manager.send(["J,0,0,108"], draft), /unmapped/);
+  await assert.rejects(f.manager.send(["F,0:0=108"], draft), /unmapped/);
   f.manager.receive(status([1, 1], true));
   await assert.rejects(f.manager.send(["J,1,15,109"], draft), /locked/);
   await f.manager.send(homeSequence(draft, rest, online), draft);

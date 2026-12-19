@@ -334,6 +334,81 @@ small {
   left: 20px;
   color: #b6e1e1;
 }
+.pose-preview-host {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 2;
+  max-width: calc(100% - 132px);
+}
+.rh-pose-preview {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background: #1e252cdd;
+  backdrop-filter: blur(9px);
+  border: 1px solid #4b555e;
+  border-radius: 7px;
+  box-shadow: 0 3px 16px #10151a44;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.rh-pose-motor {
+  padding: 0 6px 0 7px;
+  color: #c7d7df;
+  font-weight: 600;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid #3a454f;
+}
+.rh-pose-stops {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.rh-pose-preview button {
+  height: 24px;
+  padding: 0 7px;
+  gap: 4px;
+  border-color: transparent;
+  background: transparent;
+  color: #c8d5dc;
+  font-size: 11px;
+}
+.rh-pose-preview button:hover {
+  background: #313b45;
+  border-color: #4b5864;
+}
+.rh-pose-preview button b {
+  font-weight: 600;
+}
+.rh-pose-preview button small {
+  color: #8fa2b0;
+  font-size: 10px;
+}
+.rh-pose-preview button[data-active="true"],
+.rh-pose-preview .rh-pose-play[data-reference-sweep="true"] {
+  background: #24464b;
+  border-color: var(--accent);
+  color: #e4ffff;
+}
+.rh-pose-preview button[data-active="true"] small {
+  color: #9de5e2;
+}
+.rh-pose-preview .rh-pose-play {
+  width: 26px;
+  padding: 0;
+  margin-left: 2px;
+  border-left: 1px solid #3a454f;
+  border-radius: 5px;
+  color: var(--accent);
+}
+@media (max-width: 1150px) {
+  .rh-pose-motor { display: none; }
+  .rh-pose-preview button { padding: 0 5px; }
+}
 .view-actions {
   display: flex;
   align-items: center;
@@ -1469,7 +1544,6 @@ button.lock-state:hover { background: #373436; }
 .hw-address [data-pending="true"],
 .hw-draft-status[data-dirty="true"] { color: #ffd08e; }
 
-.rh-motors-angle .same-stop { font-size: 11px; opacity: .8; white-space: nowrap; }
 .hw-controls { font-size: 12px; }
 .hw-controls button, .hw-controls select, .hw-address { height: 31px; }
 .hw-controls button { padding-inline: 10px; }
@@ -1592,5 +1666,6 @@ button.lock-state:hover { background: #373436; }
   .connection header { margin-bottom: 5px; }
   .hardware-footer { padding-block: 6px; }
   .workspace[data-mode="hardware"] .viewtitle { top: 9px; left: 12px; }
+  .workspace[data-mode="hardware"] .pose-preview-host { top: 6px; right: 12px; }
   .workspace[data-mode="hardware"] .view-actions { bottom: 5px; }
 }

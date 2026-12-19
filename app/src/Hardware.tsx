@@ -1,23 +1,22 @@
 import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  Cable, Check, CircuitBoard, Download, Home, PlugZap, Radio, RefreshCw,
-  RotateCcw, LockKeyhole, LockKeyholeOpen, ChevronDown, Terminal, Upload,
+  Cable, Check, CircuitBoard, Download, Home, Play, PlugZap, Radio, RefreshCw,
+  RotateCcw, LockKeyhole, LockKeyholeOpen, ChevronDown, Square, Terminal, Upload,
 } from "lucide-react";
 import type { Pose } from "../shared/model";
-import { editCadAngle } from "../shared/modelCalibration";
 import type { CalibrationStatus } from "../shared/bridge";
 import {
-  boardWarning, conflicts, defaultAngle, defaults, endpoint, frameInterlock, mappingChanged,
+  boardWarning, calibrationFields, conflicts, defaultAngle, defaults, frameInterlock, mappingChanged,
   onlineMask, profileConfirmed, profileWarning, validProfile,
   type BoardStatus, type Profile, type ProfileData, type ProfileStatus,
 } from "../shared/hardware";
 import {
-  calibrationReference, motorDraftErrors, parseAddress, swapRoute, validateDraft,
+  calibrationReference, motorDraftErrors, parseAddress, swapRoute, sweepReference, validateDraft,
   type CalibrationReference, type CalibrationTarget,
 } from "./hardwareDraft";
-import { patchServo, type ServoPatch, type ShaftInfo } from "./servoLayout";
-import { calibrationJogger, calibrationStop, jogControl, positionStep } from "./servoCalibration";
+import { calibrationPoseLabel } from "./servoCalibration";
+import { patchServo, shortName, type ServoPatch, type ShaftInfo } from "./servoLayout";
 import MotorTable from "./MotorTable";
 import ServoInspector from "./ServoInspector";
 
@@ -33,6 +32,7 @@ interface Props {
   open: boolean;
   deviceHost?: HTMLDivElement | null;
   motionHost?: HTMLDivElement | null;
+  previewHost?: HTMLDivElement | null;
   beforeHome?: () => void;
   onAddressEdit?: () => void;
   sync?: boolean;
@@ -64,9 +64,12 @@ const hex = (address: number) => address.toString(16).toUpperCase().padStart(2, 
 export default function Hardware({
   open, focusServoId, onSelectServo, onEditState, shownReference, shaftInfo, profile, pose,
   profileStatus, review, onReview, boardStatus, angles, emergency, calibration,
-  port, logs, save, notify, deviceHost, motionHost, beforeHome, onAddressEdit,
+  port, logs, save, notify, deviceHost, motionHost, previewHost, beforeHome, onAddressEdit,
   sync, syncLocked, syncLockReason, onSync,
 }: Props) {
+  type PreviewMode =
+    | { kind: "focus" | "pinned"; servoId: string; target: CalibrationTarget }
+    | { kind: "sweep"; servoId: string };
   const base = review?.profile ?? profile;
   const [edits, setEdits] = useState<Profile | null>(null);
   const [addressText, setAddressText] = useState<string[] | null>(null);
@@ -75,9 +78,10 @@ export default function Hardware({
   const [busy, setBusy] = useState(false);
   const [pingOK, setPingOK] = useState(false);
   const pingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const [linked, setLinked] = useState(true);
   const inFlight = useRef(false);
-  const [target, setTarget] = useState<{ id: string; key: CalibrationTarget } | null>(null);
+  const [testTarget, setTestTarget] = useState<{ board: number; ch: number } | null>(null);
+  const [previewMode, setPreviewMode] = useState<PreviewMode | null>(null);
+  const [sweepFrame, setSweepFrame] = useState<CalibrationReference | undefined>(undefined);
   const [source, setSource] = useState("");
   const [beforeRoutes, setBeforeRoutes] = useState<Record<string, Profile>>({});
   const current = edits ?? base;
@@ -89,16 +93,16 @@ export default function Hardware({
   const loading = profileStatus === "loading";
   const dirty = useMemo(() => draft !== base && JSON.stringify(draft) !== JSON.stringify(base), [draft, base]);
   const selected = draft.servos.find(s => s.id === focusServoId)!;
-  const referenceTarget = open && target?.id === focusServoId ? target.key : null;
-  function chooseTarget(key: CalibrationTarget | null) {
-    setTarget(key === null ? null : { id: focusServoId, key });
-  }
-  const reference = useMemo(() => referenceTarget ? calibrationReference(selected, referenceTarget) : undefined,
-    [selected, referenceTarget]);
-  const applied = profile.servos.find(s => s.id === focusServoId)!;
+  const activeBoard = testTarget?.board ?? selected.board;
+  const activeCh = testTarget?.ch ?? selected.ch;
+  const activeRoute = activeBoard + ":" + activeCh;
+  const mappedServos = useMemo(
+    () => draft.servos.filter(s => s.board === activeBoard && s.ch === activeCh),
+    [draft, activeBoard, activeCh],
+  );
   const conflictIds = useMemo(() => new Set(conflicts(draft)), [draft]);
   const motorErrors = useMemo(() => motorDraftErrors(draft, profile, conflictIds), [draft, profile, conflictIds]);
-  const { preview, invalid, blocked } = useMemo(() => validateDraft(draft, profile, !!port), [draft, profile, port]);
+  const { preview, invalid } = useMemo(() => validateDraft(draft, profile, !!port), [draft, profile, port]);
   const swaps = new Map<string, Profile>();
   for (const id of conflictIds) {
     const before = beforeRoutes[id];
@@ -129,30 +133,77 @@ export default function Hardware({
   }
   const canHome = !!port && !busy && confirmed && !missingBoard && !dirty && !error &&
     !["fault", "reconnect", "stopping"].includes(calibration.mode);
-  const mismatch = endpoint(selected) !== endpoint(applied) ||
-    selected.reverse !== applied.reverse || profile.addresses[applied.board] !== draft.addresses[selected.board];
-  // Only Position gets the guarded one-degree, full electrical range.
-  // Linked jaws, playback and Go Home remain on the applied calibration.
-  const jogProfile = port ? profile : preview;
-  const motor = jogProfile.servos.find(s => s.id === focusServoId)!;
-  const control = jogControl(motor, {
-    profile: jogProfile, port, confirmed, emergency, boardStatus, angles, pose, wide: true, jawLinked: linked,
-    calibrationReady: calibration.mode === "ready",
-    busy: busy || loading || !open || missingBoard || blocked || error, wiringChanged,
-  });
-  if (port && mismatch) control.degrees = undefined;
-  const outside = control.degrees !== undefined &&
-    (control.degrees < motor.min || control.degrees > motor.max);
-  if (outside && !control.expanded && port) control.blocked = true;
-  const jog = useMemo(() => calibrationJogger(lines => window.studio.send(lines)), []);
+  const calibrationModeReady = !!port && emergency && calibration.mode === "ready" &&
+    !missingBoard && !pendingAddress && confirmed;
+  const homedModeReady = !!port && !emergency && !missingBoard && !pendingAddress && confirmed;
+  const canDirectMove = open && !loading && !busy && (calibrationModeReady || homedModeReady);
+  const currentDegrees = port ? angles[activeRoute] : undefined;
+  const directNotice = !port ? "Connect Nano to test motors"
+    : !confirmed ? "Review and apply the profile first"
+    : pendingAddress ? "Apply board addresses first"
+    : missingBoard ? "Board offline · run PING"
+    : calibration.mode === "stopping" ? "Stopping…"
+    : calibration.mode === "fault" || calibration.mode === "reconnect" ? "Reconnect Nano"
+    : emergency && calibration.mode === "unsupported" ? "Update Nano firmware for direct test"
+    : emergency && calibration.mode === "stopped" ? "Stopped · run PING to resume testing"
+    : emergency && calibration.mode === "check" ? "Run PING to check boards"
+    : emergency && calibration.mode !== "ready" ? "Motion locked"
+    : "";
+
+  const activePreview = open && previewMode?.servoId === focusServoId ? previewMode : null;
+  const sweeping = activePreview?.kind === "sweep";
+  useEffect(() => {
+    if (!sweeping) {
+      setSweepFrame(undefined);
+      return;
+    }
+    const started = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      setSweepFrame(sweepReference(selected, now - started));
+      frame = requestAnimationFrame(tick);
+    };
+    setSweepFrame(sweepReference(selected, 0));
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      setSweepFrame(undefined);
+    };
+  }, [sweeping, selected]);
+  const reference = useMemo<CalibrationReference | undefined>(() => {
+    if (!open || !activePreview) return undefined;
+    if (activePreview.kind === "sweep") return sweepFrame ?? sweepReference(selected, 0);
+    return calibrationReference(selected, activePreview.target);
+  }, [open, activePreview, sweepFrame, selected]);
+  const activePreviewTarget: CalibrationTarget | null = activePreview
+    ? (activePreview.kind === "sweep" ? (reference?.target ?? null) : activePreview.target)
+    : null;
+  useEffect(() => {
+    if (!open || !activePreview) return;
+    function exitPreview(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setPreviewMode(null);
+    }
+    window.addEventListener("keydown", exitPreview);
+    return () => window.removeEventListener("keydown", exitPreview);
+  }, [open, activePreview]);
+  function handlePreviewFocus(servoId: string, target: CalibrationTarget | null) {
+    if (target !== null) {
+      setPreviewMode({ kind: "focus", servoId, target });
+    } else {
+      setPreviewMode(previous =>
+        previous?.kind === "focus" && previous.servoId === servoId ? null : previous,
+      );
+    }
+  }
 
   useLayoutEffect(() => {
     onEditState({ dirty, busy, draft: open ? draft : null, preview: open ? preview : undefined, reference });
   }, [open, dirty, draft, preview, busy, reference, onEditState]);
   useLayoutEffect(() => {
-    setLinked(true);
-    setTarget(null);
-  }, [port, emergency, boardStatus, profile, open, focusServoId, wiringChanged, calibration.mode]);
+    setTestTarget(null);
+  }, [focusServoId, open]);
 
   async function run(operation: () => Promise<unknown>) {
     if (busy || inFlight.current) return;
@@ -175,8 +226,8 @@ export default function Hardware({
     setEdits(next);
     setAddressText(null);
     setSource(description);
-    setLinked(true);
-    chooseTarget(null);
+    setTestTarget(null);
+    setPreviewMode(null);
   }
 
   useEffect(() => {
@@ -189,8 +240,7 @@ export default function Hardware({
     onSelectServo(id);
     if ("board" in patch || "ch" in patch) {
       if (!conflictIds.has(id)) setBeforeRoutes(previous => ({ ...previous, [id]: draft }));
-      chooseTarget(null);
-      setLinked(true);
+      setTestTarget(null);
     }
     setEdits(previous => {
       const p = previous ?? base;
@@ -206,12 +256,6 @@ export default function Hardware({
         return next;
       }) };
     });
-  }
-
-  function changeCadAngle(key: CalibrationTarget, degrees: number) {
-    if (busy || loading) return;
-    chooseTarget(key);
-    setEdits(previous => editCadAngle(previous ?? base, focusServoId, key, degrees));
   }
 
   function swapChannel(id: string) {
@@ -255,38 +299,22 @@ export default function Hardware({
   }
 
   const replaceable = () => !dirty || window.confirm("Replace unsaved hardware changes?");
-  async function calibrate(degrees: number, start: boolean) {
-    if (!port || !open || !confirmed || blocked || error || wiringChanged || !control.calibrationOnly ||
-        (start ? !control.canPosition : control.blocked)) return;
-    const { id, board, ch, reverse } = applied;
-    await window.studio.calibrate({
-      id, board, ch, reverse, degrees, start, address: profile.addresses[board],
-      revision: calibration.revision, singleJaw: !linked, expanded: control.expanded,
-    });
-    return degrees;
-  }
-  function stepPosition(delta: -1 | 1) {
-    const next = positionStep(control, delta);
-    if (next === undefined || inFlight.current || error || wiringChanged || mismatch) return;
-    void run(async () => {
-      if (control.calibrationOnly) return calibrate(next, false);
-      if (await jog(profile, applied, next, control) !== next) return;
-      // Keep controls busy through the full ACK guard. Never queue later taps.
-      const until = performance.now() + (control.expanded ? 80 : 40);
-      while (performance.now() < until)
-        await new Promise(resolve => setTimeout(resolve, Math.ceil(until - performance.now())));
-    });
-  }
-  const referenceShown = !!reference && reference === shownReference;
-  function adoptPosition(target: CalibrationTarget) {
-    if (!referenceShown || target !== referenceTarget || inFlight.current || error || wiringChanged || mismatch) return;
-    const stop = calibrationStop(selected, target, control);
-    if (stop.adopt !== undefined) change(focusServoId, { [stop.key]: stop.adopt });
+  function moveDirect(degrees: number) {
+    if (!canDirectMove) return;
+    const operation = calibrationModeReady
+      ? () => window.studio.calibrate({
+          board: activeBoard,
+          ch: activeCh,
+          degrees,
+          revision: calibration.revision,
+          address: profile.addresses[activeBoard],
+        })
+      : () => window.studio.send(["J," + activeBoard + "," + activeCh + "," + degrees]);
+    void operation().catch(e => notify(String(e)));
   }
   const home = () => {
     if (canHome) void run(() => {
-      chooseTarget(null);
-      setLinked(true);
+      setPreviewMode(null);
       beforeHome?.();
       return window.studio.home(calibration.revision);
     });
@@ -320,8 +348,7 @@ export default function Hardware({
     emergency && calibration.mode === "unsupported" ? "Update firmware" :
     emergency && calibration.mode === "stopped" ? "Stopped · PING to check" :
     emergency && calibration.mode === "check" ? "Run PING" :
-    emergency && !control.calibrationOnly ? "Locked" :
-    control.jawWarning ? "Jaw link locked" : outside && !control.expanded ? "Out of range" : "";
+    emergency && !calibrationModeReady ? "Locked" : "";
   const frameLock = port && !emergency ? frameInterlock(profile, angles) : "";
   const syncHint = open ? "Leave Hardware to sync" : pendingAddress
     ? "Apply or discard the board addresses first" : syncLockReason || frameLock || undefined;
@@ -440,10 +467,50 @@ export default function Hardware({
       Sync to Robot
     </label>
   </>;
+  const posePreview = open ? (
+    <div className="rh-pose-preview" role="group" aria-label="3D pose preview">
+      <span className="rh-pose-motor" title={shortName(selected)}>{shortName(selected)}</span>
+      <div className="rh-pose-stops">
+        {calibrationFields.map(([key, label]) => {
+          const stopPose = calibrationPoseLabel(selected, key);
+          const active = activePreviewTarget === key;
+          const pinned = activePreview?.kind === "pinned" && activePreview.target === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              data-reference-target={key}
+              data-active={active}
+              aria-pressed={active}
+              title={`Preview ${label} (${stopPose}) in 3D`}
+              onClick={() => setPreviewMode(pinned ? null : { kind: "pinned", servoId: focusServoId, target: key })}
+              onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); setPreviewMode(null); } }}
+            >
+              <b>{label}</b>
+              <small>{stopPose}</small>
+            </button>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        className="rh-pose-play"
+        data-reference-sweep={sweeping}
+        aria-pressed={sweeping}
+        aria-label={sweeping ? "Stop 3D sweep" : "Animate 3D travel"}
+        title={sweeping ? "Stop 3D preview" : "Animate Min, Home and Max in 3D"}
+        onClick={() => setPreviewMode(sweeping ? null : { kind: "sweep", servoId: focusServoId })}
+        onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); setPreviewMode(null); } }}
+      >
+        {sweeping ? <Square size={12} aria-hidden="true" /> : <Play size={12} aria-hidden="true" />}
+      </button>
+    </div>
+  ) : null;
   return (
     <>
       {deviceHost ? createPortal(connection, deviceHost) : deviceHost === undefined && connection}
       {motionHost ? createPortal(motion, motionHost) : motionHost === undefined && motion}
+      {previewHost ? createPortal(posePreview, previewHost) : previewHost === undefined && posePreview}
       {open && <>
         {!loading && (!confirmed || missingBoard) && <div className="hardware-warning" role="alert">
           {!confirmed && <>{review?.warnings.join(" ")} {profileWarning} </>}
@@ -451,20 +518,28 @@ export default function Hardware({
         </div>}
 
       <div className="servo-dock">
-        <ServoInspector key={focusServoId + ":" + port + ":" + calibration.mode + ":" + linked}
-          servo={selected} applied={applied} appliedAddress={profile.addresses[applied.board]}
-          busy={busy || loading} control={control} linked={linked}
-          onLinked={value => { chooseTarget(null); setLinked(value); }}
-          onStep={stepPosition} onAdopt={adoptPosition} onPosition={degrees => void run(() => calibrate(degrees, true))}
-          onCadAngle={changeCadAngle}
-          referenceShown={referenceShown} referenceTarget={referenceTarget} onReferenceTarget={chooseTarget} />
+        <ServoInspector
+          board={activeBoard}
+          ch={activeCh}
+          addresses={profile.addresses}
+          onTargetChange={(board, ch) => setTestTarget({ board, ch })}
+          mappedServos={mappedServos}
+          selectedServo={selected}
+          onAssignToSelected={() => change(focusServoId, { board: activeBoard, ch: activeCh })}
+          degrees={currentDegrees}
+          connected={!!port}
+          canMove={canDirectMove}
+          busy={busy || loading}
+          notice={directNotice || undefined}
+          onMove={moveDirect}
+        />
       </div>
 
       <div className="hardware-panel">
         <MotorTable profile={draft} applied={profile} selectedId={focusServoId}
           busy={busy || loading} shaftInfo={shaftInfo} onSelect={onSelectServo} onChange={change}
           conflictIds={conflictIds} errors={motorErrors}
-          jawMode={control.calibrationOnly ? "calibration" : linked ? "linked" : "single"}
+          previewTarget={activePreviewTarget} onPreviewFocus={handlePreviewFocus}
           canSwap={id => !addressError && swaps.has(id)} onSwap={swapChannel} />
       </div>
 

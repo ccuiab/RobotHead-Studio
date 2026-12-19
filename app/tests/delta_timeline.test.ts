@@ -1378,7 +1378,7 @@ test("followed lids use the composed peak, including calibrated reversal and can
   const rows = p.items.filter(i => i.clipId === open.id);
   const at = compileTimeline(p);
   const servo = profile.servos.find(s => s.id === "lid_tl")!;
-  assert.deepEqual([200, 220, 240, 260, 280].map(t => angle(servo, at(t).lid_tl)), [90, 95, 102, 110, 120]);
+  assert.deepEqual([200, 220, 240, 260, 280].map(t => angle(servo, at(t).lid_tl)), [60, 65, 72, 80, 90]);
   const diag = evaluateTimelineDiagnostics(p, profile);
   for (const row of rows) {
     // 30° * t * (.6 + .4t) over 80 ms has terminal slope 525°/s.

@@ -30,16 +30,24 @@ test("one workspace exposes the connection, wiring, calibration and file actions
     "Serial log", "Import profile", "Export draft", "Apply and save profile", 'data-state="locked"'])
     assert.ok(html.includes(label), label);
   assert.equal((html.match(/data-servo-id=/g) ?? []).length, 21);
-  assert.equal((html.match(/data-reference-target="home"/g) ?? []).length, 1);
-  assert.match(html, /<output[^>]*>Unknown<\/output>/);
+  assert.match(html, /aria-label="Target Board"/);
+  assert.match(html, /aria-label="Target Channel"/);
+  assert.match(html, /type="range"[^>]*disabled=""/);
   assert.equal(html.match(/data-step="-?1" disabled=""/g)?.length, 2);
+  // No jaw linkage indicators or aliases; all 21 × 3 calibration inputs are editable.
+  assert.doesNotMatch(html, /data-jaw-link|Jaw mode|same-stop/);
+  assert.equal((html.match(/class="rh-motors-angle"[^>]*><input type="number"/g) ?? []).length, 63);
+  // 3D pose preview pill renders Min / Home / Max buttons and sweep play toggle.
+  assert.match(html, /aria-label="3D pose preview"/);
+  assert.equal((html.match(/data-reference-target=/g) ?? []).length, 3);
+  assert.match(html, /data-reference-sweep=/);
 });
 
-test("hardware distinguishes simulated targets and connected acknowledgements, and never displays a measured angle", () => {
+test("hardware distinguishes offline and connected direct angle control", () => {
   const offline = renderToStaticMarkup(createElement(Hardware, { ...props, port: "" }));
   assert.match(offline, /Offline/);
   assert.doesNotMatch(offline, /No feedback|Single board|hw-close|Previous motor|Next motor/);
-  assert.doesNotMatch(offline, /Confirmed|Measured/);
+  assert.doesNotMatch(offline, /Measured/);
   const online = (angles: Record<string, number>) => renderToStaticMarkup(createElement(Hardware, {
     ...props, emergency: false, angles,
     boardStatus: { boards: [true, true], bench: false },
@@ -49,9 +57,8 @@ test("hardware distinguishes simulated targets and connected acknowledgements, a
   assert.match(online({ ...home, "0:0": 163 }), /disabled="" aria-description="[^"]*outside limits/);
   const ready = online({ ...home, "0:5": 114 });
   assert.match(ready, /data-state="unlocked"/);
-  assert.match(ready, /Confirmed/);
-  assert.match(ready, />114°<\/output>/);
-  assert.match(ready, /B0 0x40 CH5/);
+  assert.match(ready, /aria-label="Target angle"[^>]*value="114"/);
+  assert.match(ready, /B0 \(0x40\)/);
   assert.doesNotMatch(ready, /Measured/);
 });
 

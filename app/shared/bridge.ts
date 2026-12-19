@@ -22,15 +22,15 @@ export interface CalibrationStatus {
 }
 export interface CalibrationRequest {
   revision: number;
-  id: string;
   board: number;
-  address: number;
   ch: number;
-  reverse: boolean;
   degrees: number;
-  start: boolean;
-  singleJaw: boolean;
-  expanded: boolean;
+  id?: string;
+  address?: number;
+  reverse?: boolean;
+  start?: boolean;
+  singleJaw?: boolean;
+  expanded?: boolean;
 }
 export interface StudioAPI {
   showAppMenu?(): void;

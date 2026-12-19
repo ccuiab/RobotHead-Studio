@@ -16,7 +16,7 @@ import { rest } from "../shared/model";
 
 test("all 21 factory channels have the specified closed/low, midpoint and open/high commands", () => {
   const expected: Record<string, number[]> = {
-    lid_tl: [90,120,162], lid_bl: [90,60,26], lid_tr: [90,60,18], lid_br: [90,120,154],
+    lid_tl: [60,90,132], lid_bl: [120,90,56], lid_tr: [120,90,48], lid_br: [60,90,124],
     gaze_ud: [60,90,124], gaze_lr: [44,90,130],
     brow_l_head: [118,90,58], brow_r_head: [62,90,122],
     brow_l_tail: [56,90,113], brow_r_tail: [124,90,67],
@@ -27,9 +27,11 @@ test("all 21 factory channels have the specified closed/low, midpoint and open/h
   };
   const { servos } = defaults();
   assert.deepEqual(servos.map(s => s.id).sort(), Object.keys(expected).sort());
-  for (const servo of servos)
+  for (const servo of servos) {
     assert.deepEqual([0, .5, 1].map(v => angle(servo, v)), expected[servo.id], servo.id);
-  assert.equal(angle(servos.find(s => s.id === "lid_tl")!, .4), 114);
+    assert.equal(angle(servo, rest[servo.dof]), 90, servo.id + " rest");
+  }
+  assert.equal(angle(servos.find(s => s.id === "lid_tl")!, .4), 84);
 });
 
 test("legacy curve knots must be internal and both jaw servos must share a board", () => {

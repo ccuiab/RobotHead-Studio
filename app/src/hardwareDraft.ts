@@ -12,6 +12,32 @@ export function calibrationReference(servo: Servo, target: CalibrationTarget): C
   return { dof: servo.dof, target, value: referenceInput(servo, target) };
 }
 
+const ease = (t: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, Math.min(1, t)));
+
+export function sweepReference(servo: Servo, elapsedMs: number): CalibrationReference {
+  if (servo.dof === "jaw_open") {
+    const openTarget: CalibrationTarget = servo.reverse ? "min" : "max";
+    const t = ((elapsedMs % 1800) + 1800) % 1800;
+    if (t < 550) return { dof: servo.dof, target: openTarget, value: ease(t / 550) };
+    if (t < 900) return { dof: servo.dof, target: openTarget, value: 1 };
+    if (t < 1450) return { dof: servo.dof, target: "home", value: 1 - ease((t - 900) / 550) };
+    return { dof: servo.dof, target: "home", value: 0 };
+  }
+  const vMin = referenceInput(servo, "min");
+  const vHome = referenceInput(servo, "home");
+  const vMax = referenceInput(servo, "max");
+  const lerp = (a: number, b: number, u: number) => a + (b - a) * ease(u);
+  const t = ((elapsedMs % 2800) + 2800) % 2800;
+  if (t < 450) return { dof: servo.dof, target: "min", value: lerp(vHome, vMin, t / 450) };
+  if (t < 750) return { dof: servo.dof, target: "min", value: vMin };
+  if (t < 1200) return { dof: servo.dof, target: "home", value: lerp(vMin, vHome, (t - 750) / 450) };
+  if (t < 1400) return { dof: servo.dof, target: "home", value: vHome };
+  if (t < 1850) return { dof: servo.dof, target: "max", value: lerp(vHome, vMax, (t - 1400) / 450) };
+  if (t < 2150) return { dof: servo.dof, target: "max", value: vMax };
+  if (t < 2600) return { dof: servo.dof, target: "home", value: lerp(vMax, vHome, (t - 2150) / 450) };
+  return { dof: servo.dof, target: "home", value: vHome };
+}
+
 export function motorDraftErrors(draft: Profile, applied: Profile, conflictIds: ReadonlySet<string>) {
   const errors = new Map<string, string>();
   function add(id: string, error: string) {

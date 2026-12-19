@@ -83,7 +83,7 @@ def render(folder, lang):
     h('按任务查找|Find a task')
     add('<nav>')
     for n, title in enumerate(['创建动作与路径|Create an action', '编排时间轴|Time a placement', '保存与放弃草稿|Manage drafts', '音频与检查|Rehearse with sound',
-                               '接线与通道|Wire the boards', '联机与应答|Connect the Nano', '单舵机定位|Position one motor', '标定与配置|Set motor limits',
+                               '接线与通道|Wire the boards', '联机与应答|Connect the Nano', '直接测试舵机|Test one motor', '限位与 3D 预览|Limits and 3D preview',
                                '同步与停止|Sync and stop', '独立播放|Export a show', '故障排查|Troubleshoot'], 2):
         add(f'<a href="#p{n}"><b>{n:02}</b> {tr(title)}</a>')
     add('</nav>')
@@ -182,30 +182,27 @@ def render(folder, lang):
           ('STOP:1', '整机运动锁定。可按第 8 页单独定位。PING 不会解锁。|Whole-head motion is locked. See page 8 for single-motor positioning. PING keeps the lock.'),
           ('PWM / CAL', '固件使用的脉宽范围（µs）和校准协议版本。先核对舵机规格。|Pulse range in µs and calibration protocol version. Check servo compatibility.'))
 
-    page('电机校准|Motor calibration', '单独定位一个舵机|Position one motor',
-         '首次装配时可保持整机 Locked，逐个确认舵机位置。Go Home 会同时驱动整机。|During setup you can keep the head Locked and position one motor at a time. Go Home moves the whole head.')
-    note('首次动作可能很大|First move', '断电后脱开待测连杆，核对舵机型号、脉宽范围、方向和活动空间。确保可以立即切断 V+，再为待测舵机供电。|With power off, detach the linkage. Verify the servo, pulse range, direction and clearance. Keep a V+ cutoff within reach before powering the test motor.', True)
-    h('在 Motor Map 选择通道|Choose a channel in Motor Map')
-    steps('打开 <b>Hardware</b>。选择表格行或模型旁的电机标签。核对名称、驱动板、地址和通道，先应用接线修改。|Open <b>Hardware</b>. Select a row or a motor tag. Verify the motor name, board, address and channel. Apply any wiring edits first.',
-          '当首次定位输入框出现时，在 <b>Position</b> 输入已核实的安全起始角。单击 <b>Move</b>，再次核对目标再确认。示例角度仅用于演示。|When the first target field appears in <b>Position</b>, enter a verified safe starting angle. Select <b>Move</b>, recheck the target and confirm. Values shown here are illustrative.')
-    fig('hardware-first-target', 'Eye Tilt · B0 · 0x40 · CH4。首次定位需明确确认。|Eye Tilt · B0 · 0x40 · CH4. The first move requires confirmation.', (0, 703, 824, 78))
-    h('用 Position 微调|Fine-tune with Position')
-    p('收到应答后，用 <b>−</b>、<b>+</b> 或滑块朝需要的方向调节。每次手势最多改变 1°。等待应答后再继续，观察机构是否顺畅。|After the reply, use <b>−</b>, <b>+</b> or the slider. Each gesture moves at most one degree. Wait for the reply and watch the mechanism before continuing.')
-    fig('hardware-position', '模拟串口已确认 74°。此时 Min 仍是 60°，等待 Set。|The simulated Nano acknowledged 74°. Min remains 60° until Set.', (0, 702, 824, 175))
-    note('如何读数|Read the value', 'Position 是 Nano 最后确认的指令角度。普通舵机没有返回实际轴角。若已成功 Go Home，已知位置的电机可直接微调。|Position shows the last command the Nano acknowledged. These servos provide no shaft feedback. After a successful Go Home, motors with known positions can be adjusted directly.')
+    page('电机校准|Motor calibration', '直接测试单个电机|Test one motor directly',
+         '在 Hardware 中保持整机 Locked 也能直接按物理板卡和通道测试任意舵机。Go Home 会同时驱动整机。|In Hardware you can test any servo directly by board and channel while the head stays Locked. Go Home moves the whole head.')
+    note('注意活动空间|Check clearance', '断电后脱开待测连杆，核对舵机型号、脉宽范围、方向和活动空间。确保可以立即切断 V+，再为待测舵机供电。|With power off, detach the linkage. Verify the servo, pulse range, direction and clearance. Keep a V+ cutoff within reach before powering the test motor.', True)
+    h('在 Motor Test 选择板卡与通道|Choose a board and channel in Motor Test')
+    steps('打开 <b>Hardware</b>。在左下角 <b>Motor Test</b> 直接选择目标板卡（<b>B0 / B1</b>）与通道（<b>CH0–CH15</b>），无需先 Apply 接线修改即可测试。|Open <b>Hardware</b>. In <b>Motor Test</b>, select any target board (<b>B0 / B1</b>) and channel (<b>CH0–CH15</b>) directly without applying wiring edits first.',
+          '面板会显示该通道当前映射的电机（或 <b>Unassigned</b>）。如果测出它对应右侧选中的另一电机，单击 <b>Assign →</b> 即可一键填入其 Board/CH。|The panel shows the mapped motor (or <b>Unassigned</b>). If it belongs to the row selected in <b>Motor Map</b>, click <b>Assign →</b> to update that route.',
+          '拖动 <b>0–180°</b> 滑块、单击 <b>−10 / +10</b>、长按 <b>− / +</b> 连续转动，或在角度框输入整数后单击 <b>Go</b> 直接到达目标角度。|Drag the <b>0–180°</b> slider, click <b>−10 / +10</b>, hold <b>− / +</b> for continuous motion, or enter an angle and select <b>Go</b>.')
+    fig('hardware-direct-test', '左侧 Motor Test 支持直接切换板卡和通道，连续拖动滑块或输入角度测试。|Motor Test lets you pick any board and channel directly and move continuously via slider or angle input.', width=96)
+    note('如何读数与安全|Readout and safety', '角度框显示最后发送并确认的指令角度（普通舵机无轴角反馈）。下颌 JL 与 JR 在硬件调试中始终独立单控，无联动开关。|The angle field reflects the last acknowledged command (no shaft feedback). JL and JR are always controlled independently in Hardware with no linkage toggle.')
 
-    page('电机校准|Motor calibration', '记录限位和归位角|Set limits and Home',
-         '把机构对准参考姿态，再把已确认的指令角度写入配置。选择参考卡片和单击 Set 都不会发出移动指令。|Match the mechanism to a reference pose, then capture the acknowledged command. Selecting a card or pressing Set sends no movement command.')
-    fig('hardware-calibration-74', 'Eye Tilt 校准示例。Min、Home、Max 储存舵机指令角度，下排 3D 数值定义模型姿态。|Eye Tilt example. Min, Home and Max store servo commands. The 3D fields define model poses.', (0, 702, 824, 175))
-    h('将当前位置写入选中的卡片|Capture the current position')
-    steps('选择 <b>Min</b>、<b>Home</b> 或 <b>Max</b> 卡片，等待模型显示 <b>Reference</b>。按卡片下方的方向标签核对目标。|Select <b>Min</b>, <b>Home</b> or <b>Max</b>. Wait for <b>Reference</b> on the model. Check the direction label on the card.',
-          '用 <b>Position</b> 微调实物。确认位置后单击该卡片的 <b>Set</b>。只有当前显示的参考姿态可用，数值须有效且有变化。|Adjust the mechanism with <b>Position</b>. Select <b>Set</b> on the displayed card. Only a valid, changed value with a matching rendered pose can be captured.',
-          '检查 <b>Motor Map</b> 中的新值，用 <b>Apply</b> 应用并保存。底栏 <b>Export</b> 可备份配置，<b>Import</b> 载入后检查再应用。|Check the value in <b>Motor Map</b>. Select <b>Apply</b> to save and activate it. Use <b>Export</b> for a backup. Review an imported profile before applying it.')
-    h('方向、模型与联动|Direction, model and linkage')
+    page('电机校准|Motor calibration', '设置限位与 3D 姿态预览|Set limits and preview 3D poses',
+         '在右侧 Motor Map 直接编辑各电机的 Min°、Home° 与 Max°，并通过 3D 视口实时预览姿态。预览仅作用于 3D 模型，不会移动真机。|Edit Min°, Home° and Max° directly in Motor Map and preview each pose in 3D. Previewing moves only the 3D model, never hardware.')
+    fig('hardware-pose-preview', '3D 视口右上角胶囊和右侧表格聚焦均可实时预览 Min、Home、Max 姿态（纯 3D 演示，不动真机）。|Both the top-right 3D pill and focusing table inputs preview Min, Home and Max in 3D without moving hardware.', (0, 54, 1500, 680), 70)
+    h('直接修改并核对姿态|Edit values and inspect poses')
+    steps('在右侧 <b>Motor Map</b> 点击或用 Tab 切到任意电机的 <b>Min°</b>、<b>Home°</b> 或 <b>Max°</b> 输入框，直接输入新角度（出厂 21 个电机默认 Home° 均为 <b>90°</b>）。|In <b>Motor Map</b>, click or Tab into any <b>Min°</b>, <b>Home°</b> or <b>Max°</b> cell and type a new angle (all 21 factory motors default to <b>90°</b> Home).',
+          '聚焦输入框时，3D 模型自动摆到对应姿态；也可以在 3D 视口右上角胶囊点击 <b>Min / Home / Max</b> 锁定查看，或点 <b>▶</b> 循环演示完整行程。按 <b>Esc</b> 返回 Home。|Focusing a cell previews its 3D pose automatically. You can also pin <b>Min / Home / Max</b> or press <b>▶</b> in the top-right pill to sweep full travel. Press <b>Esc</b> to return to Home.',
+          '核对无误后单击底栏 <b>Apply</b> 应用并保存。用 <b>Export</b> 备份配置，<b>Import</b> 载入后检查再应用。|Select <b>Apply</b> to save and activate the profile. Use <b>Export</b> for a backup and review an imported profile before applying.')
+    h('方向与下颌说明|Direction and jaw notes')
     table(('选项|Control', '作用|Purpose'),
-          ('Reverse', '调整逻辑运动与舵机角度的对应方向。更改后重新核对两端。|Reverse the mapping from logical travel to servo angle. Recheck both endpoints.'),
-          ('3D', '调整模型轴角参考。环形箭头恢复该项默认参考。|Edit the model shaft reference. The circular arrow restores that field’s default.'),
-          ('JL / JR', '下颌由两台舵机反向联动，闭合端也是 Home。断电并脱开连杆后才能单独调试。重新联动前先对齐两侧。|The opposing jaw motors share the closed pose as Home. Power off and detach the linkage before testing one side. Align both sides before linking.'))
+          ('Reverse', '调整逻辑运动与舵机角度的对应方向。切换后 3D 预览方向会立即反转，请重新核对两端。|Reverse logical travel relative to servo angle. The 3D preview flips immediately—recheck both endpoints.'),
+          ('JL / JR', '下颌两台舵机在 Hardware 中始终独立调试，Home° 可单独修改。Go Home 前请确认两侧对齐且行程安全。|Both jaw motors are always tested independently in Hardware with editable Home°. Align both sides before Go Home.'))
     note('配置文件|Profile', '硬件配置独立于动作项目。更换电脑时，分别迁移配置、项目和音频。|Hardware settings live outside the motion project. Transfer the profile, project and audio together.')
 
 
@@ -244,7 +241,7 @@ def render(folder, lang):
 
     page('故障排查|Troubleshooting', '根据状态定位问题|Diagnose by status',
          '出现异常时先停止运动。按 Nano、驱动板、运动锁、同步的顺序检查。|Stop motion first. Check the Nano, the two drivers, the motion lock and then Sync.')
-    fig('board-offline', '模拟 B1 故障。Nano 仍在线，B1 状态灯变红。|Simulated B1 fault. The Nano stays connected and B1 turns red.', (0, 0, 1500, 98))
+    fig('board-offline', '模拟 B1 故障。Nano 仍在线，B1 状态灯变红。|Simulated B1 fault. The Nano stays connected and B1 turns red.', (0, 0, 1500, 54))
     h('连接和应答|Connection and replies')
     table(('现象|Symptom', '检查与恢复|Check and recover'),
           ('找不到端口|No port', '确认 USB 线支持数据，关闭占用串口的软件。在 Nano 菜单中刷新端口列表。|Use a USB data cable, close other serial applications and refresh the list under Nano.'),
@@ -253,7 +250,7 @@ def render(folder, lang):
           ('B0:1,B1:0', '仅第一个地址有应答。断电检查 B1 接线、A0 焊盘与软件地址。两板同为 0x40 也可能出现此结果。|Only the first address replied. Power off and check B1 wiring, A0 and the configured address. Two boards at 0x40 can produce this result.'))
     h('动作与校准|Motion and calibration')
     table(('现象|Symptom', '检查与恢复|Check and recover'),
-          ('Set 变灰|Set disabled', '选择对应参考卡，等模型显示、角度应答及上条命令完成。检查范围、接线修改和新旧值是否相同。|Select the reference and wait for the model and reply. Check the range, unapplied wiring and whether the value already matches.'),
+          ('Motor Test 不可用|Motor Test disabled', '确认已连接串口、B0/B1 指示灯为绿色且无待应用的地址修改。急停后先单击 PING 复查。|Verify the port is connected, B0 and B1 are green and no board address edit is pending. After STOP, click PING first.'),
           ('无法同步|Sync unavailable', '退出 Hardware，检查三个指示灯和锁状态。悬停查看限位或下颌对齐提示。|Leave Hardware. Check all indicators and the lock. Hover over Sync for a limit or jaw alignment warning.'),
           ('修改未播放|Edits missing', '黄框表示仍是草稿。选择 Update 后再播放时间轴，并保存项目。|A yellow outline means a draft. Select Update, replay the timeline and save the project.'))
     add('<div class="refs">')

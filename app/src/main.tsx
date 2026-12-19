@@ -168,6 +168,7 @@ function Studio() {
   const hardwareButton = useRef<HTMLButtonElement>(null);
   const [deviceHost, setDeviceHost] = useState<HTMLDivElement | null>(null);
   const [motionHost, setMotionHost] = useState<HTMLDivElement | null>(null);
+  const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
   const [shownReference, setShownReference] = useState<HardwareEditState["reference"]>();
   const [hardwareEdits, setHardwareEdits] = useState<HardwareEditState>({ dirty: false, busy: false, draft: null });
   const showPlayhead = view.kind === "timeline" && !hardwareOpen;
@@ -952,6 +953,7 @@ function Studio() {
           onShaftInfo={next => setShaftInfo({ ...servoSpecs, ...next })}
           onSelectServo={id => { if (!hardwareEdits.busy) setSelectedServoId(id); }}
           motionHost={setMotionHost}
+          previewHost={setPreviewHost}
           onCloseHardware={closeHardware}
           activeGroup={expandedGroup}
           onPick={selectGroup}
@@ -1054,7 +1056,7 @@ function Studio() {
         />
         <Hardware
           open={hardwareOpen}
-          deviceHost={deviceHost} motionHost={motionHost}
+          deviceHost={deviceHost} motionHost={motionHost} previewHost={previewHost}
           beforeHome={() => { enable(false); stop(); }}
           onAddressEdit={() => { enable(false); stop(); }}
           sync={sync}

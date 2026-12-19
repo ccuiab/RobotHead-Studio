@@ -696,7 +696,7 @@ export function evaluateTimelineDiagnostics(
         // A straight, single-ramp command uses its rounded endpoint travel.
         // Unequal slopes need the actual peak. Keep sub-degree path edges
         // continuous so adding vertices cannot change the path speed.
-        if (curveMid(m) * 2 === m.min + m.max && !(s.item.track === "gaze" && s.source.gazePath)) {
+        if (((m.dof === "jaw_open" && m.home !== undefined) || curveMid(m) * 2 === m.min + m.max) && !(s.item.track === "gaze" && s.source.gazePath)) {
           const travel = Math.abs(angle(m, to) - angle(m, s.from));
           measure(s, m, travel, travel * 1000 / duration);
         } else {
