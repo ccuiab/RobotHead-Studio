@@ -1,0 +1,45 @@
+[workspace]
+name = "robothead-studio"
+channels = ["conda-forge"]
+platforms = [
+    # Match the macOS 14+ NumPy/SciPy wheels used for the reference GLB hash.
+    { name = "osx-arm64-14", platform = "osx-arm64", macos = "14.0" },
+    "osx-64", "win-64", "linux-64",
+]
+
+[dependencies]
+python = "3.12.*"
+nodejs = "24.*"
+
+[pypi-dependencies]
+numpy = "==2.5.5"
+scipy = "==1.18.1"
+trimesh = "==5.2.4"
+pypdf = ">=7,<8"
+
+[tasks]
+setup = "node app/scripts/install.cjs"
+dev = { cmd = "npm run dev", cwd = "app" }
+typecheck = { cmd = "npm run typecheck", cwd = "app" }
+test = { cmd = "npm test", cwd = "app" }
+build = { cmd = "npm run build", cwd = "app" }
+smoke = { cmd = "npm run smoke", cwd = "app" }
+build-mac = { cmd = "npm run build:mac", cwd = "app" }
+build-win = { cmd = "npm run build:win", cwd = "app" }
+test-tools = { cmd = "python -B -m unittest test_safety_tools", cwd = "tools" }
+convert-cad = "python tools/convert_cad_to_glb.py"
+check-interference = { cmd = "npm run build:interference -- --check", cwd = "app" }
+guides = "python tools/guide/build.py"
+
+[target.osx.tasks]
+check-serial = "python tools/check_virtual_serial.py"
+
+[feature.audio.dependencies]
+ffmpeg = "9.*"
+
+[feature.audio.tasks]
+render-score = "python tools/render_entertainer.py"
+
+[environments]
+default = { features = [], solve-group = "studio" }
+audio = { features = ["audio"], solve-group = "studio" }

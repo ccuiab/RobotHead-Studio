@@ -2,7 +2,17 @@
 
 [Overview](README.md) · [Desktop builds, example project and illustrated PDF guides](https://github.com/ccuiab/RobotHead-Studio/releases/latest)
 
-Run `node app/scripts/install.cjs` at the repository root. The installer uses the npm lockfile. From `app/`, `npm run dev` builds both processes and starts Electron. `npm start` reuses the previous build.
+Install [Pixi](https://pixi.prefix.dev/latest/installation/) and run these commands at the repository root.
+
+```sh
+pixi install --locked
+pixi run setup
+pixi run dev
+```
+
+[The Pixi workspace](pixi.toml) pins Python 3.12, Node.js 24 and the Python tools through `pixi.lock`. The setup task calls `app/scripts/install.cjs` to install Electron and its dependencies from `app/package-lock.json`. Repeat setup when that lockfile changes. The dev task builds both processes and starts Electron. Run `pixi task list` to see the available tasks.
+
+For direct npm commands, enter `pixi shell` at the root and change to `app/`. For example, `npm start` reuses the previous build.
 
 The [five pre-release snapshots](https://github.com/ccuiab/RobotHead-Studio/commits/f80f5c1c3bbb557e4973957956055180484076f1/) cover the first editor through the portable Windows build. These historical sources omit the local 3D model.
 
@@ -73,42 +83,50 @@ The macOS and Windows releases already contain the fixed preview model. The sour
 
 To regenerate it, obtain the matching reference files from [Will Cogley’s archive](https://willcogley.notion.site/) under the applicable terms. Place one `Reference Assembly*.obj` and `BambuPrintfile.3mf` in `CAD/` at the repository root. The converter expects that assembly’s part names, topology and order. The 3MF supplies the tongue and lateral eye linkage.
 
-Use Python 3.12 and a meshoptimizer shared library that exports `meshopt_simplify`. Set `MESHOPTIMIZER_LIBRARY` to its absolute path if detection fails. On macOS run
+The reference model was built on Apple Silicon. The Pixi environment there requires macOS 14 or later to select the NumPy and SciPy wheels used for that build. Other numerical libraries can change floating-point rounding and the GLB hash checked by the interference table. Use a meshoptimizer shared library that exports `meshopt_simplify`. Set `MESHOPTIMIZER_LIBRARY` to its absolute path if detection fails.
 
 ```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r tools/requirements.txt
-.venv/bin/python tools/convert_cad_to_glb.py
-cd app
-npm run build:interference -- --check
-npm run dev
+pixi run convert-cad
+pixi run check-interference
+pixi run dev
 ```
 
-The converter writes `app/public/models/robot_head.glb`. CAD coordinates become `(X, Z, -Y)`, with 100 mm per scene unit and lid cranks bound 24° from closure. If the geometry or travel changes deliberately, inspect it, regenerate with `npm run build:interference` and rerun the checks. Individual calibration edits reuse the table. Keep the [model credit](app/build/RobotHead-Model.txt) with the packaged visualization.
+The converter writes `app/public/models/robot_head.glb`. CAD coordinates become `(X, Z, -Y)`, with 100 mm per scene unit and lid cranks bound 24° from closure. If the geometry or travel changes deliberately, inspect it, regenerate with `pixi run npm --prefix app run build:interference` and rerun the checks. Individual calibration edits reuse the table. Keep the [model credit](app/build/RobotHead-Model.txt) with the packaged visualization.
 
 ## Example show
 
 [The Entertainer](examples/The%20Entertainer/) pairs 108 placements on seven tracks with a 61.2-second stereo score. The first two statements lead into an original reed and wood-bar exchange at 24 s. The theme returns at 43.2 s. A final wink lands at 58.8 s, then all axes return Home.
 
-To regenerate the score, run `python3 tools/render_entertainer.py` with NumPy and FFmpeg with libvorbis on PATH. Set `FFMPEG` to select another executable. From `app/`, use `node --import tsx scripts/export-entertainer.ts <new-directory>` to write the JSON and copy the soundtrack. Keep both files together. The tests compare the published project to the generator and check the audio duration, all 20 axes, contact flags, timing and Nano flash estimates.
+Run `pixi run render-score` to overwrite the example soundtrack. This task uses a separate Pixi environment with FFmpeg and libvorbis. Encoded bytes can differ between builds. Set `FFMPEG` to select another executable. From `app/` in `pixi shell`, use `node --import tsx scripts/export-entertainer.ts <new-directory>` to write the JSON and copy the soundtrack. Keep both files together. The tests compare the published project to the generator and check the audio duration, all 20 axes, contact flags, timing and Nano flash estimates.
 
 ## Verify and package
 
-From `app/`, use `npm run typecheck`, `npm test`, `npm run build` and `npm run smoke`. Tests require a C++17 compiler and the Python dependencies above. Set `CXX` or `PYTHON` to override detection. The smoke test runs in a hidden window. It checks the editor, calibration layout, contact lookup, project round trips and Arduino export on both builds. The assembly adds geometry tests and 3D interaction checks. Development settings live under `.cache/studio/`. Smoke tests use isolated data.
+Run these checks at the repository root with a C++17 compiler available.
 
-From the repository root, `python3 tools/check_virtual_serial.py` exercises the macOS app against a pseudo-terminal. With Arduino CLI and the Arduino AVR core installed in `.cache/arduino/`, run `sh tools/compile_firmware.sh` and `node tools/verify_export_compile.mjs` to compile the Nano sketches without uploading.
+```sh
+pixi run typecheck
+pixi run test
+pixi run build
+pixi run smoke
+```
 
-Use `npm run build:mac` or `npm run build:win` in `app/`. The packaging scripts compact the build copy of the GLB, preserve the source model and place the desktop products in `app/release/`.
+Use `pixi run test-tools` for just the Python tests. The full suite also runs them through Pixi. Set `CXX` or `PYTHON` to override the compiler or test interpreter.
+
+The smoke test runs in a hidden window. It checks the editor, calibration layout, contact lookup, project round trips and Arduino export on both builds. The assembly adds geometry tests and 3D interaction checks. Development settings live under `.cache/studio/`. Smoke tests use isolated data.
+
+From the repository root, `pixi run check-serial` exercises the macOS app against a pseudo-terminal. With Arduino CLI and the Arduino AVR core installed in `.cache/arduino/`, run `sh tools/compile_firmware.sh` and `pixi run node tools/verify_export_compile.mjs` to compile the Nano sketches without uploading.
+
+Use `pixi run build-mac` or `pixi run build-win` at the root. The packaging scripts compact the build copy of the GLB, preserve the source model and place the desktop products in `app/release/`.
 
 ## Build the illustrated guides
 
 The English and Simplified Chinese A4 guides share [one source](tools/guide/build.py) and [print styles](tools/guide/guide.css). Run the model-enabled smoke test and virtual serial check first. The latter captures simulated board replies and calibration states. From the repository root, run
 
 ```sh
-python3 tools/guide/build.py
+pixi run guides
 ```
 
-Use Python 3.12 with `pypdf` 6 for page checks and outline generation. Set `CHROME` to a local Chromium executable when needed. Use a system with Simplified Chinese fonts. The script reads `.cache/studio-smoke/` and writes both PDFs under `app/release/`. Use `--captures` or `--out` to override those locations. Verify each page and internal task link before publishing.
+Pixi supplies `pypdf` for page checks and outline generation. Set `CHROME` to a local Chromium executable when needed. Use a system with Simplified Chinese fonts. The script reads `.cache/studio-smoke/` and writes both PDFs under `app/release/`. Use `--captures` or `--out` to override those locations. Verify each page and internal task link before publishing.
 
 ## Publish a release
 

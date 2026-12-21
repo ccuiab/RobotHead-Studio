@@ -31,12 +31,12 @@ For playback without the computer, **Standalone Firmware** embeds the saved time
 
 ## Build from source
 
-Use Node.js 22.12 or later and npm. The source checkout runs as an editor without the mesh. Follow the [assembly instructions](DEVELOPMENT.md#local-cad-assembly) for a 3D build. From the repository root, run
+Install [Pixi](https://pixi.prefix.dev/latest/installation/) to set up Node.js, npm and the Python tools. On Apple Silicon the development environment requires macOS 14 or later. The source checkout runs as an editor without the mesh. Follow the [assembly instructions](DEVELOPMENT.md#local-cad-assembly) for a 3D build. From the repository root, run
 
 ```sh
-node app/scripts/install.cjs
-cd app
-npm run dev
+pixi install --locked
+pixi run setup
+pixi run dev
 ```
 
 ## Credits and license
