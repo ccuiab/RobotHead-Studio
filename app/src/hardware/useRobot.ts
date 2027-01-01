@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import {
   boardWarning, defaults, frameInterlock, frames, mappingChanged, onlineMask, profileWarning,
   type BoardStatus, type Profile,
-} from "../core/hardware";
-import type { Pose } from "../core/model";
-import type { CalibrationStatus } from "../electron/bridge";
-import { frameThrottle } from "./transport";
+} from "../../core/hardware";
+import type { Pose } from "../../core/model";
+import type { CalibrationStatus } from "../../electron/bridge";
+import { frameThrottle } from "../transport";
 
 // Serial callbacks outlive renders. Recheck the live lock and mapping at dispatch,
 // even for a scrub frame that was queued while transmission was still enabled.

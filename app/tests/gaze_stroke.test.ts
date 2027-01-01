@@ -3,8 +3,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { addClipStep, preset } from "../core/model";
-import { GazePad } from "../src/GazePad";
-import { drawGazePath, gazePoint, manualStep, simplifyStroke, type GazeStep } from "../src/gazeStroke";
+import { GazePad } from "../src/editor/GazePad";
+import { drawGazePath, gazePoint, manualStep, simplifyStroke, type GazeStep } from "../src/editor/gazeStroke";
 
 const origin = { x: 0.2, y: 0.3 };
 const corner = { x: 0.8, y: 0.3 };

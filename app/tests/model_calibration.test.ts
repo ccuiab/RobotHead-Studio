@@ -3,13 +3,13 @@ import test from "node:test";
 import {
   angle, calibrationValue, defaults, frames, loadProfileData, mappingChanged, type Profile, validProfile,
 } from "../core/hardware";
-import { servoMechDeltaRad, shaftRotationAtAngle } from "../core/kinematics";
+import { servoMechDeltaRad, shaftRotationAtAngle } from "../src/viewport/kinematics";
 import { cadAngle, crankDegrees, editCadAngle, shaftDegrees, wrapDegrees } from "../core/modelCalibration";
 import { modelDegrees } from "../core/modelTravel";
 import { servoSpecs } from "../core/servoSpecs";
 import { dofs, rest } from "../core/model";
-import { calibrationReference } from "../src/hardwareDraft";
-import { patchServo } from "../src/servoLayout";
+import { calibrationReference } from "../src/hardware/hardwareDraft";
+import { patchServo } from "../src/hardware/servoLayout";
 
 const motor = (p: Profile, id: string) => p.servos.find(s => s.id === id)!;
 const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-8, a + " ≠ " + b);

@@ -1,6 +1,6 @@
-import { rest, type Clip, type Item, type Project } from "../core/model";
-import { compileClip, targetDraft } from "../core/motion";
-import type { Profile } from "../core/hardware";
+import { rest, type Clip, type Item, type Project } from "../../core/model";
+import { compileClip, targetDraft } from "../../core/motion";
+import type { Profile } from "../../core/hardware";
 
 export interface DraftState {
   draft: Clip;

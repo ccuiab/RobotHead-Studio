@@ -1,11 +1,11 @@
 import * as T from "three";
-import type { Profile } from "../core/hardware";
-import { applyModelPose, displayedShaftRotation, modelPose } from "../core/kinematics";
-import { gazeYaw, rest, type Pose } from "../core/model";
-import { crankDegrees } from "../core/modelCalibration";
-import { modelDegrees, modelInput } from "../core/modelTravel";
-import { servoSpecs } from "../core/servoSpecs";
-import type { CalibrationReference } from "./hardwareDraft";
+import type { Profile } from "../../core/hardware";
+import { applyModelPose, displayedShaftRotation, modelPose } from "./kinematics";
+import { gazeYaw, rest, type Pose } from "../../core/model";
+import { crankDegrees } from "../../core/modelCalibration";
+import { modelDegrees, modelInput } from "../../core/modelTravel";
+import { servoSpecs } from "../../core/servoSpecs";
+import type { CalibrationReference } from "../hardware/hardwareDraft";
 
 export function unitAxis(shaft: T.Object3D) {
   const axis = new T.Vector3().fromArray(shaft.userData.axis ?? [1, 0, 0]);

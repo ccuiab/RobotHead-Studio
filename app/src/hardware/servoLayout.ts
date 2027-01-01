@@ -1,4 +1,3 @@
-import { servoMechDeltaRad } from "../core/kinematics";
 import {
   angle,
   endpoint,
@@ -12,7 +11,7 @@ import {
   validProfile,
   type Profile,
   type Servo,
-} from "../core/hardware";
+} from "../../core/hardware";
 
 export interface ShaftInfo {
   modelType?: string;
@@ -23,8 +22,6 @@ export interface ShaftInfo {
 
 export const shortName = (s: Servo) =>
   s.id === "JL" ? "Left Jaw" : s.id === "JR" ? "Right Jaw" : servoName(s);
-
-export const servoShaftDeltaRad = servoMechDeltaRad;
 
 export function safeJog(profile: Profile, s: Servo, target: number, jawLinked = true) {
   const degrees = servoAngleClamped(s, target, false);

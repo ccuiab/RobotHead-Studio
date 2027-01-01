@@ -4,10 +4,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { angle, defaultAngle, defaults, endpoint, naturalAnchor, normalized, type Servo } from "../core/hardware";
 import { rest } from "../core/model";
-import ServoInspector from "../src/ServoInspector";
-import { calibrationAnchors, calibrationPoseLabel, calibrationStop, calibrationJogger, jogControl, positionStep } from "../src/servoCalibration";
-import { sweepReference } from "../src/hardwareDraft";
-import { patchServo } from "../src/servoLayout";
+import ServoInspector from "../src/hardware/ServoInspector";
+import { calibrationAnchors, calibrationPoseLabel, calibrationStop, calibrationJogger, jogControl, positionStep } from "../src/hardware/servoCalibration";
+import { sweepReference } from "../src/hardware/hardwareDraft";
+import { patchServo } from "../src/hardware/servoLayout";
 
 const profile = defaults();
 const servo = profile.servos[0];

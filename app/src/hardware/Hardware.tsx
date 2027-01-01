@@ -4,13 +4,12 @@ import {
   Cable, Check, CircuitBoard, Download, Home, Play, PlugZap, Radio, RefreshCw,
   RotateCcw, LockKeyhole, LockKeyholeOpen, ChevronDown, Square, Terminal, Upload,
 } from "lucide-react";
-import type { Pose } from "../core/model";
-import type { CalibrationStatus } from "../electron/bridge";
+import type { CalibrationStatus } from "../../electron/bridge";
 import {
   boardWarning, calibrationFields, conflicts, defaultAngle, defaults, frameInterlock, mappingChanged,
   onlineMask, profileConfirmed, profileWarning, validProfile,
   type BoardStatus, type Profile, type ProfileData, type ProfileStatus,
-} from "../core/hardware";
+} from "../../core/hardware";
 import {
   calibrationReference, motorDraftErrors, parseAddress, swapRoute, sweepReference, validateDraft,
   type CalibrationReference, type CalibrationTarget,
@@ -40,10 +39,8 @@ interface Props {
   focusServoId: string;
   onSelectServo: (id: string) => void;
   onEditState: (state: HardwareEditState) => void;
-  shownReference?: CalibrationReference;
   shaftInfo?: Record<string, ShaftInfo>;
   profile: Profile;
-  pose: Pose;
   profileStatus: ProfileStatus;
   review: ProfileData | null;
   onReview: (review: ProfileData) => void;
@@ -60,7 +57,7 @@ interface Props {
 const hex = (address: number) => address.toString(16).toUpperCase().padStart(2, "0");
 
 export default function Hardware({
-  open, focusServoId, onSelectServo, onEditState, shownReference, shaftInfo, profile, pose,
+  open, focusServoId, onSelectServo, onEditState, shaftInfo, profile,
   profileStatus, review, onReview, boardStatus, angles, emergency, calibration,
   port, logs, save, notify, deviceHost, motionHost, previewHost, beforeHardwareChange,
   sync, syncLocked, onSync,

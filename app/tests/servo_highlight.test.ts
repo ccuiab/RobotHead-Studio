@@ -6,7 +6,7 @@ import { defaults } from "../core/hardware";
 import { poseInterferences } from "../core/interference";
 import table from "../core/interferenceTable.json";
 import { rest } from "../core/model";
-import { createContactHighlight, createServoHighlight, servoCase } from "../src/servoHighlight";
+import { createContactHighlight, createServoHighlight, servoCase } from "../src/viewport/servoHighlight";
 
 test("selected case follows the loaded model, excluding wires, shafts, and previous selections", { skip: !hasCad }, async () => {
   const scene = await loadModel();

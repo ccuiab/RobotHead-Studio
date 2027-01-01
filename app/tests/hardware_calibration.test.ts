@@ -5,8 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { SerialManager } from "../electron/serialManager";
 import { ProfileStore, rememberHardwareProfile } from "../electron/profileStore";
-import { motorDraftErrors, parseAddress, swapRoute } from "../src/hardwareDraft";
-import { calibrationJogger, jogControl } from "../src/servoCalibration";
+import { motorDraftErrors, parseAddress, swapRoute } from "../src/hardware/hardwareDraft";
+import { calibrationJogger, jogControl } from "../src/hardware/servoCalibration";
 import {
   commandedAngles, conflicts, defaultAngle, defaultHomeSequence, defaults, endpoint, frames, frameInterlock, homeSequence, mappingChanged, validProfile,
   type BoardStatus, type Profile,

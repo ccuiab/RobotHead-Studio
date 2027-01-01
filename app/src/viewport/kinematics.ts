@@ -1,9 +1,9 @@
 import { Object3D, Vector3 } from "three";
 import { bindElasticBrow } from "./elasticBrow";
-import { defaults, endpoint, normalized, type Profile, type Servo } from "./hardware";
-import type { Pose } from "./model";
-import { shaftDegrees } from "./modelCalibration";
-import { servoSpecs } from "./servoSpecs";
+import { defaults, endpoint, normalized, type Profile, type Servo } from "../../core/hardware";
+import type { Pose } from "../../core/model";
+import { shaftDegrees } from "../../core/modelCalibration";
+import { servoSpecs } from "../../core/servoSpecs";
 
 // Points are in the assembly's glTF bind frame. X identifies the station
 // along a pin; only Y and Z enter revolute constraints or bar lengths.

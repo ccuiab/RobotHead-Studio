@@ -3,11 +3,11 @@ import test from "node:test";
 import * as T from "three";
 import { loadModel } from "./modelFixture";
 import { defaults } from "../core/hardware";
-import { applyRigKinematics } from "../core/kinematics";
+import { applyRigKinematics } from "../src/viewport/kinematics";
 import { groupIds, rest, type Dof, type Group, type Pose } from "../core/model";
 import {
   beginPartDrag, highlightedMeshesForGroup, resolvePartDragTarget, updatePartDrag, type PartDragSession,
-} from "../src/partManipulator";
+} from "../src/viewport/partManipulator";
 
 async function load() {
   const scene = await loadModel();

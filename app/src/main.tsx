@@ -47,10 +47,10 @@ import {
 } from "../core/hardware";
 import type { Action } from "../electron/bridge";
 import { inspectionTime, timelineInterferences } from "../core/interference";
-import Viewport, { defaultServoForHighlight } from "./Viewport";
-import type { ShaftInfo } from "./servoLayout";
+import Viewport, { defaultServoForHighlight } from "./viewport/Viewport";
+import type { ShaftInfo } from "./hardware/servoLayout";
 import { servoSpecs } from "../core/servoSpecs";
-import { Editor, Library } from "./Editor";
+import { Editor, Library } from "./editor/Editor";
 import {
   StudioHistory, type HistoryStep, type ProjectStep,
   draftChanged,
@@ -58,20 +58,20 @@ import {
   standaloneDraftPose,
   timelineEditorSelection,
   type DraftState,
-} from "./studioHistory";
-import Timeline from "./Timeline";
+} from "./editor/studioHistory";
+import Timeline from "./editor/Timeline";
 import ExportDialog from "./ExportDialog";
 import type { Firmware } from "../core/arduinoExport";
-import Hardware, { type HardwareEditState } from "./Hardware";
+import Hardware, { type HardwareEditState } from "./hardware/Hardware";
 import EmergencyStop from "./EmergencyStop";
 import { usePlayback, type Wave } from "./transport";
-import { useRobot } from "./useRobot";
-import { manualStep } from "./gazeStroke";
-import { gazePreview } from "./gazePreview";
+import { useRobot } from "./hardware/useRobot";
+import { manualStep } from "./editor/gazeStroke";
+import { gazePreview } from "./editor/gazePreview";
 import "./studio.css";
-import "./motors.css";
-import "./calibrationTargets.css";
-import "./gazePath.css";
+import "./hardware/motors.css";
+import "./hardware/calibrationTargets.css";
+import "./editor/gazePath.css";
 
 declare const __FIRMWARE__: Firmware;
 
@@ -165,7 +165,6 @@ function Studio() {
   const [deviceHost, setDeviceHost] = useState<HTMLDivElement | null>(null);
   const [motionHost, setMotionHost] = useState<HTMLDivElement | null>(null);
   const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
-  const [shownReference, setShownReference] = useState<HardwareEditState["reference"]>();
   const [hardwareEdits, setHardwareEdits] = useState<HardwareEditState>({ dirty: false, busy: false, draft: null });
   const showPlayhead = view.kind === "timeline" && !hardwareOpen;
   const [selectedServoId, setSelectedServoId] = useState(() => defaultServoForHighlight(profile, expandedGroup ?? ""));
@@ -740,7 +739,7 @@ function Studio() {
           hardwareOpen={hardwareOpen}
           selectedServoId={selectedServoId}
           angles={hardwareOpen ? calibrationAngles : undefined}
-          reference={hardwareOpen ? hardwareEdits.reference : undefined} onReferenceShown={setShownReference}
+          reference={hardwareOpen ? hardwareEdits.reference : undefined}
           connected={!!port}
           routingDraft={hardwareOpen ? hardwareEdits.draft : null}
           shortcutsDisabled={switching || exportOpen}
@@ -860,10 +859,10 @@ function Studio() {
             robot.toggleSync(confirmed);
           }}
           focusServoId={selectedServoId} onSelectServo={setSelectedServoId}
-          onEditState={setHardwareEdits} shaftInfo={shaftInfo} shownReference={shownReference}
+          onEditState={setHardwareEdits} shaftInfo={shaftInfo}
           profile={profile} profileStatus={profileStatus} review={review}
           onReview={v => { goOffline(); setReview(v); }}
-          pose={rest} angles={calibrationAngles}
+          angles={calibrationAngles}
           boardStatus={boardStatus} calibration={calibration} emergency={emergency} port={port} logs={logs}
           save={saveProfile} notify={notify}
         />

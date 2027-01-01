@@ -3,8 +3,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { defaults } from "../core/hardware";
-import MotorTable from "../src/MotorTable";
-import ServoInspector from "../src/ServoInspector";
+import MotorTable from "../src/hardware/MotorTable";
+import ServoInspector from "../src/hardware/ServoInspector";
 
 const noop = () => {};
 const tableHandlers = { onSelect: noop, onChange: noop };

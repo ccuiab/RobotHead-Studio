@@ -6,7 +6,7 @@ import { demonstration } from "../core/demonstration";
 import { defaults } from "../core/hardware";
 import { evaluateTimelineDiagnostics } from "../core/motion";
 import { newProject, projectLimitMs } from "../core/model";
-import Timeline, { followScroll, rulerWindow } from "../src/Timeline";
+import Timeline, { followScroll, rulerWindow } from "../src/editor/Timeline";
 
 test("playback keeps room ahead, clamps to the last viewport and recovers from a later manual position", () => {
   assert.equal(followScroll(0, 760, 1000, 4000), 0);

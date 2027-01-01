@@ -4,8 +4,8 @@ import { defaults } from "../core/hardware";
 import { compileClip, compileTimeline } from "../core/motion";
 import { insertClip } from "../core/timeline";
 import { newProject, preset, rest } from "../core/model";
-import { gazePreview } from "../src/gazePreview";
-import { drawGazePath } from "../src/gazeStroke";
+import { gazePreview } from "../src/editor/gazePreview";
+import { drawGazePath } from "../src/editor/gazeStroke";
 
 const profile = defaults();
 const point = { x: .8, y: .4 };

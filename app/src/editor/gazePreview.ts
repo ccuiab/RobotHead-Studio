@@ -1,6 +1,6 @@
-import { compileClip } from "../core/motion";
-import { rest, type Clip, type Project } from "../core/model";
-import type { Profile } from "../core/hardware";
+import { compileClip } from "../../core/motion";
+import { rest, type Clip, type Project } from "../../core/model";
+import type { Profile } from "../../core/hardware";
 
 // Drawing a stroke auditions the editor draft independently of any placement.
 export function gazePreview(project: Project, clip: Clip, index: number, profile: Profile) {

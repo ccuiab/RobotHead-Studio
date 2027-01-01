@@ -8,7 +8,7 @@ import {
 import { evaluateTimelineDiagnostics } from "../core/motion";
 import { insertClip } from "../core/timeline";
 import { newProject, preset, rest } from "../core/model";
-import { patchServo, rebaseCalibrationDraft, safeJog } from "../src/servoLayout";
+import { patchServo, rebaseCalibrationDraft, safeJog } from "../src/hardware/servoLayout";
 
 const online = { boards: [true, true] as [boolean, boolean], bench: false };
 

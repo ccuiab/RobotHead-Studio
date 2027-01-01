@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { angle, defaults, endpoint, type Profile, type Servo } from "../core/hardware";
 import { rest } from "../core/model";
-import { calibrationJogger, jogControl } from "../src/servoCalibration";
+import { calibrationJogger, jogControl } from "../src/hardware/servoCalibration";
 
 function fixture() {
   const profile = defaults();

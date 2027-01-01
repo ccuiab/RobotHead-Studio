@@ -4,13 +4,12 @@ import { projectWithPresets } from "../core/demonstration";
 import { BufferAttribute, CatmullRomCurve3, CircleGeometry, Matrix4, Mesh, Object3D, Quaternion, Raycaster, Vector3, Vector4 } from "three";
 import { loadModel } from "./modelFixture";
 import { angle, defaults, endpoint } from "../core/hardware";
-import { jointsFor, type Point, solveFiveBar } from "../core/kinematics";
+import { jointsFor, type Point, servoMechDeltaRad, solveFiveBar } from "../src/viewport/kinematics";
 import { dofs, rest, type Pose } from "../core/model";
 import { modelDegrees, modelLimits } from "../core/modelTravel";
 import { servoSpecs } from "../core/servoSpecs";
-import { applyPose, limitFan, mountFor } from "../src/Viewport";
-import { calibrationReference } from "../src/hardwareDraft";
-import { servoShaftDeltaRad } from "../src/servoLayout";
+import { applyPose, limitFan, mountFor } from "../src/viewport/Viewport";
+import { calibrationReference } from "../src/hardware/hardwareDraft";
 
 async function load() {
   const scene = await loadModel();
@@ -435,7 +434,7 @@ test("every registered pin and independently measured GLB bore closes through th
       const disc = get("servo_shaft_" + id);
       assert.ok(disc.quaternion.angleTo(jaw.quaternion) < 1e-6);
       assert.ok(
-        Math.abs(jaw.rotation.x - servoShaftDeltaRad(profile.servos.find(s => s.id === "JL")!, pose.jaw_open)) < 1e-10,
+        Math.abs(jaw.rotation.x - servoMechDeltaRad(profile.servos.find(s => s.id === "JL")!, pose.jaw_open)) < 1e-10,
       );
     }
   }
@@ -859,7 +858,7 @@ test("fan endpoints and needle match the actual horn in the moving mount frame",
         { ...cad, jaw_open: 0.72, gaze_ud: 0.91, [s.dof]: v },
         profile,
       );
-      const turn = servoShaftDeltaRad(s, v);
+      const turn = servoMechDeltaRad(s, v);
       needle.rotation.z = turn;
       const pointer = new Vector3(
         ...(shaft.userData.hornDir as Point),

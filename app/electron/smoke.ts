@@ -6,8 +6,7 @@ import { compileTimeline } from "../core/motion";
 import { insertClip } from "../core/timeline";
 import { validateProject } from "../core/project";
 import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration, legacyDemonstration, projectWithPresets } from "../core/demonstration";
-import { angle, commandedAngles, defaultAngle, defaults, frames, naturalAnchor, type ProfileData } from "../core/hardware";
-import { cadAngle } from "../core/modelCalibration";
+import { angle, commandedAngles, defaultAngle, defaults, frames, type ProfileData } from "../core/hardware";
 
 export async function fixture(dir: string) {
   await fs.mkdir(dir, { recursive: true });

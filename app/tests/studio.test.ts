@@ -37,12 +37,12 @@ import {
   type Project,
 } from "../core/model";
 import { validateProject } from "../core/project";
-import { Editor, Library, trackColor } from "../src/Editor";
-import { draftChanged, openDraft, standaloneDraftPose, timelineEditorSelection } from "../src/studioHistory";
+import { Editor, Library, trackColor } from "../src/editor/Editor";
+import { draftChanged, openDraft, standaloneDraftPose, timelineEditorSelection } from "../src/editor/studioHistory";
 import { servoSpecList } from "../core/servoSpecs";
-import { applyPose } from "../src/Viewport";
-import ServoInspector from "../src/ServoInspector";
-import Timeline, { rulerWindow } from "../src/Timeline";
+import { applyPose } from "../src/viewport/Viewport";
+import ServoInspector from "../src/hardware/ServoInspector";
+import Timeline, { rulerWindow } from "../src/editor/Timeline";
 
 test("insertion can end at 24 hours but cannot shift past it", () => {
   const p = projectWithPresets(),

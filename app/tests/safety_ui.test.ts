@@ -6,15 +6,15 @@ import { Group } from "three";
 import { commandedAngles, defaults, frames, loadProfileData } from "../core/hardware";
 import { compileTimeline } from "../core/motion";
 import { newProject, rest } from "../core/model";
-import Hardware from "../src/Hardware";
+import Hardware from "../src/hardware/Hardware";
 import EmergencyStop from "../src/EmergencyStop";
 import ExportDialog from "../src/ExportDialog";
-import { castsPartShadow, watchContextRestore } from "../src/Viewport";
+import { castsPartShadow, watchContextRestore } from "../src/viewport/Viewport";
 import { dropPosition } from "../electron/smoke";
 
 const noop = () => {};
 const props = {
-  profile: defaults(), pose: rest, profileStatus: "ready" as const, review:null, onReview:noop,
+  profile: defaults(), profileStatus: "ready" as const, review:null, onReview:noop,
   boardStatus: { boards: [true, false] as [boolean, boolean], bench: false },
   calibration: { mode: "locked" as const, revision: 0, angles: {} },
   open:true, focusServoId:"gaze_lr", onSelectServo:noop, onEditState:noop,

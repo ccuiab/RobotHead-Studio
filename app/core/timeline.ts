@@ -4,7 +4,7 @@ import {
   clamp, clipTracks, gapBefore, instanceKey, itemStepTimings, linkLegacyInstances,
   overlaps, packTimings, placedSteps, projectLimitMs, scaleTimings, sequentialSteps, stepEnd, trackNames,
   trailingHold, uid, validGazePath, validPlacementTiming, validStepTimings,
-  type Clip, type Easing, type Item, type Project, type StepTiming, type Track,
+  type Clip, type Easing, type Item, type Project, type StepTiming,
 } from "./model";
 
 export function explodeItem(p: Project, itemId: string): Project {

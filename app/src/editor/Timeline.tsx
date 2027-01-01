@@ -20,8 +20,8 @@ import {
   type Project,
   type Clip,
   type Item,
-} from "../core/model";
-import { diagnoseMotion, type MinDurationInfo, type Motion } from "../core/motion";
+} from "../../core/model";
+import { diagnoseMotion, type MinDurationInfo, type Motion } from "../../core/motion";
 import {
   moveOrResizeInstance,
   dragInstanceDivider,
@@ -34,11 +34,11 @@ import {
   snapResizeInstanceEdge,
   snapThresholdMs,
   deleteInstance,
-} from "../core/timeline";
-import { servoName, type Profile } from "../core/hardware";
-import { inspectionTime, type Interference } from "../core/interference";
+} from "../../core/timeline";
+import { servoName, type Profile } from "../../core/hardware";
+import { inspectionTime, type Interference } from "../../core/interference";
 import { trackColor, TrackBadges, TimeInput } from "./Editor";
-import type { Wave } from "./transport";
+import type { Wave } from "../transport";
 
 export const timecode = (ms: number) => {
   const t = Math.floor(ms);

@@ -8,7 +8,7 @@ import { Mesh, type Object3D } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { rest, type Dof, type Sparse } from "../core/model";
 import { modelInput, modelLimits } from "../core/modelTravel";
-import { applyRigKinematics } from "../core/kinematics";
+import { applyRigKinematics } from "../src/viewport/kinematics";
 import { intersects, snapshot } from "./cadContact";
 
 function grid(d: Dof, step = 4) {

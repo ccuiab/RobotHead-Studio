@@ -10,26 +10,26 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { angle, conflicts, endpoint, type Profile, type Servo } from "../core/hardware";
+import { angle, conflicts, endpoint, type Profile, type Servo } from "../../core/hardware";
 import { applyPose, nodesFor, unitAxis } from "./modelPose";
 export { applyPose } from "./modelPose";
-import { outsideTable, poseInterferences } from "../core/interference";
-import type { CalibrationReference } from "./hardwareDraft";
+import { outsideTable, poseInterferences } from "../../core/interference";
+import type { CalibrationReference } from "../hardware/hardwareDraft";
 import {
   layoutCallouts,
-  servoShaftDeltaRad,
   shortName,
   type ShaftInfo,
-} from "./servoLayout";
+} from "../hardware/servoLayout";
 import {
   displayedShaftRotation,
+  servoMechDeltaRad,
   jointsFor,
   modelPose,
-} from "../core/kinematics";
+} from "./kinematics";
 import { createContactHighlight, createServoHighlight } from "./servoHighlight";
-import { servoSpecs } from "../core/servoSpecs";
+import { servoSpecs } from "../../core/servoSpecs";
 import { Box, RotateCcw, Focus } from "lucide-react";
-import { type Pose, type Sparse, type Group, groupNames, rest, samePose, trackOf } from "../core/model";
+import { type Pose, type Sparse, type Group, groupNames, rest, samePose, trackOf } from "../../core/model";
 import {
   beginPartDrag, highlightedMeshesForGroup, resolvePartDragTarget, updatePartDrag, type PartDragSession,
 } from "./partManipulator";
@@ -178,7 +178,7 @@ function overlayMesh(
 
 export function limitFan(servo: Servo) {
   const fan = new T.Group();
-  const endpoints = [0, rest[servo.dof], 1].map((v) => servoShaftDeltaRad(servo, v));
+  const endpoints = [0, rest[servo.dof], 1].map((v) => servoMechDeltaRad(servo, v));
   const low = Math.min(...endpoints),
     high = Math.max(...endpoints);
   const radius = 0.24;
@@ -268,7 +268,6 @@ interface Props {
   selectedServoId: string;
   angles?: Record<string, number>;
   reference?: CalibrationReference;
-  onReferenceShown?: (reference?: CalibrationReference) => void;
   connected: boolean;
   routingDraft: Profile | null;
   shortcutsDisabled: boolean;
@@ -385,18 +384,6 @@ export default function Viewport(props: Props) {
 
       let dirtyFrames = 2;
       let paintedRoot = false;
-      // A selected card is not enough to enable Set. The corresponding frame
-      // must have rendered successfully, including after a lost WebGL context.
-      let shownReference: CalibrationReference | undefined;
-      const clearReference = () => {
-        shownReference = undefined;
-        live.current.onReferenceShown?.();
-      };
-      renderer.domElement.addEventListener("webglcontextlost", clearReference);
-      cleanup.push(() => {
-        renderer.domElement.removeEventListener("webglcontextlost", clearReference);
-        clearReference();
-      });
       const controls = new OrbitControls(camera, renderer.domElement);
       const markDirty = () => {
         dirtyFrames = 2;
@@ -519,7 +506,7 @@ export default function Viewport(props: Props) {
         live.current.onShaftInfo(details);
         setStatus(null);
       };
-      new GLTFLoader().load("./models/robot_head.glb", gltf => attachModel(gltf.scene), undefined, e => {
+      new GLTFLoader().load("../models/robot_head.glb", gltf => attachModel(gltf.scene), undefined, e => {
         if (!disposed) {
           setStatus("Model failed to load");
           console.error(e);
@@ -894,10 +881,6 @@ export default function Viewport(props: Props) {
           lastTime = now;
           if (dirtyFrames > 0) {
             renderer.render(scene, camera);
-            if (root && shownReference !== state.reference && !renderer.getContext().isContextLost()) {
-              shownReference = state.reference;
-              state.onReferenceShown?.(shownReference);
-            }
             dirtyFrames--;
             if (root && !paintedRoot) {
               paintedRoot = true;

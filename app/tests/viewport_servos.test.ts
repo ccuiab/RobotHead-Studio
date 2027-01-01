@@ -6,21 +6,21 @@ import { CircleGeometry, Group, Mesh, PerspectiveCamera, Quaternion, Raycaster, 
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { hasCad, loadModel } from "./modelFixture";
 import { defaults, endpoint, validProfile } from "../core/hardware";
+import { servoMechDeltaRad } from "../src/viewport/kinematics";
 import { servoSpecs } from "../core/servoSpecs";
 import { groups, rest } from "../core/model";
-import { calibrationJogger, jogControl } from "../src/servoCalibration";
-import ServoInspector from "../src/ServoInspector";
+import { calibrationJogger, jogControl } from "../src/hardware/servoCalibration";
+import ServoInspector from "../src/hardware/ServoInspector";
 import {
   applyPose, defaultServoForHighlight, easeOutCubic, limitFan,
   mountFor, resetFrontView,
-} from "../src/Viewport";
+} from "../src/viewport/Viewport";
 import {
   applyServoIdEdit,
   layoutCallouts,
   rebaseCalibrationDraft,
   safeJog,
-  servoShaftDeltaRad,
-} from "../src/servoLayout";
+} from "../src/hardware/servoLayout";
 
 const state = {
   port: "", confirmed: true, emergency: false, boardStatus: { boards: [true, true] as [boolean, boolean], bench: false },
@@ -271,15 +271,15 @@ test("calibration accepts integer limits with an inclusive default and nonzero t
 test("mechanical travel starts at CAD zero and is independent of wiring and command ranges", () => {
   const s = defaults().servos.find((s) => s.id === "lip_ul")!;
   const calibrated = { ...s, min: 13, mid: 61, max: 177 };
-  assert.ok(servoShaftDeltaRad(calibrated, 0.5) === 0);
-  assert.equal(servoShaftDeltaRad(calibrated, 1), servoShaftDeltaRad(s, 1));
+  assert.ok(servoMechDeltaRad(calibrated, 0.5) === 0);
+  assert.equal(servoMechDeltaRad(calibrated, 1), servoMechDeltaRad(s, 1));
   assert.equal(
-    servoShaftDeltaRad({ ...calibrated, reverse: !s.reverse }, 1),
-    servoShaftDeltaRad(s, 1),
+    servoMechDeltaRad({ ...calibrated, reverse: !s.reverse }, 1),
+    servoMechDeltaRad(s, 1),
   );
   for (const servo of defaults().servos)
     assert.ok(
-      Math.abs(servoShaftDeltaRad(servo, servoSpecs[servo.id].cadZeroValue)) ===
+      Math.abs(servoMechDeltaRad(servo, servoSpecs[servo.id].cadZeroValue)) ===
         0,
     );
 });
@@ -350,7 +350,7 @@ test("21 mounted shafts always rotate from neutral about their local unit axes",
       const expected = neutral
         .clone()
         .multiply(
-          new Quaternion().setFromAxisAngle(axis, servoShaftDeltaRad(s, pose[s.dof])),
+          new Quaternion().setFromAxisAngle(axis, servoMechDeltaRad(s, pose[s.dof])),
         );
       assert.ok(
         root
@@ -419,7 +419,7 @@ test("fan lies in the neutral physical shaft plane and spans the applied asymmet
     );
   const { fan } = limitFan(servo);
   const shape = (fan.children[0] as Mesh<CircleGeometry>).geometry.parameters;
-  const ends = [0, 1].map((v) => servoShaftDeltaRad(servo, v));
+  const ends = [0, 1].map((v) => servoMechDeltaRad(servo, v));
   assert.ok(Math.abs(shape.thetaStart - Math.min(...ends)) < 1e-10);
   assert.ok(Math.abs(shape.thetaLength - Math.abs(ends[1] - ends[0])) < 1e-10);
 });
@@ -429,6 +429,6 @@ test("a narrowed 80/90/100 calibration retains the asymmetric 64 degree CAD fan 
   const { fan } = limitFan(s);
   const shape = (fan.children[0] as Mesh<CircleGeometry>).geometry.parameters;
   assert.ok(Math.abs(shape.thetaLength * 180 / Math.PI - 64) < 1e-10);
-  assert.ok(Math.abs(Math.abs(servoShaftDeltaRad(s, .75)) * 180 / Math.PI - 17) < 1e-10);
-  assert.ok(Math.abs(Math.abs(servoShaftDeltaRad(s, .25)) * 180 / Math.PI - 15) < 1e-10);
+  assert.ok(Math.abs(Math.abs(servoMechDeltaRad(s, .75)) * 180 / Math.PI - 17) < 1e-10);
+  assert.ok(Math.abs(Math.abs(servoMechDeltaRad(s, .25)) * 180 / Math.PI - 15) < 1e-10);
 });
