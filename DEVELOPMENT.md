@@ -18,30 +18,25 @@ The [five pre-release snapshots](https://github.com/ccuiab/RobotHead-Studio/comm
 
 ## Code map
 
-Paths in this table are relative to [app](app/).
+The editor and the Electron main process share [app/core](app/core/). It has no dependencies on React, Three.js, Electron or the filesystem. The renderer uses the typed [StudioAPI](app/electron/bridge.ts) exposed by the preload script for device access and files.
 
-| Files | Responsibility |
+| Location | Responsibility |
 | --- | --- |
-| `src/main.tsx`, `studioHistory.ts`, `transport.ts`, `offlinePreview.ts` | Manage the project, drafts, undo, playback, offline previews and queued USB frames. |
-| `src/Editor.tsx`, `GazePad.tsx`, `gazeStroke.ts`, `gazePreview.ts` | Edit up to four steps per action. A drawn gaze path occupies one step. |
-| `src/Timeline.tsx`, `shared/model.ts`, `migration.ts` | Place linked actions, retime steps and compile sparse axis changes. Read legacy projects and split old mouth tracks. |
-| `src/Hardware.tsx`, `MotorTable.tsx`, `ServoInspector.tsx` | Render the shared connection and motion controls, provide direct Board/CH continuous testing, edit all 63 limit/Home fields and preview poses in 3D. |
-| `src/hardwareDraft.ts`, `servoCalibration.ts`, `servoLayout.ts` | Reconcile profile edits, guard jogs, swap occupied channels and position motor labels. |
-| `shared/hardware_profile.json`, `hardware.ts`, `servoSpecs.ts` | Define factory wiring, validate profiles, map normalized inputs to electrical angles and encode commands. |
-| `shared/modelTravel.ts`, `modelCalibration.ts` | Define mechanical limits and translate logical input into rotation about a fixed CAD shaft. |
-| `src/Viewport.tsx`, `modelPose.ts`, `partManipulator.ts`, `servoHighlight.ts` | Render the assembly, project drag directions and draw selected motors or contact pairs. |
-| `shared/kinematics.ts`, `elasticBrow.ts` | Solve four-bar and five-bar linkages, move nested parts and deform brows between their mounts. |
-| `scripts/cadContact.ts`, `build-interference.ts` | Test mesh intersections offline and generate `shared/interferenceTable.json`. |
-| `shared/interference.ts` | Look up contacts, find intervals and identify the actions that contributed to each pose. |
-| `electron/main.ts`, `preload.ts`, `shared/bridge.ts` | Keep files, menus and device access in the main process behind a typed bridge. |
-| `electron/audioPaths.ts`, `profileStore.ts`, `arduinoSketch.ts` | Resolve audio beside projects, store applied calibration separately and save Arduino sketches in matching folders. |
-| `electron/serialManager.ts`, `src/EmergencyStop.tsx`, [Nano firmware](app/firmware/robot_head_nano/robot_head_nano.ino) | Match replies to commands, track board state and lock motion after a stop or fault. |
-| `src/ExportDialog.tsx`, `shared/arduinoExport.ts`, `arduinoPlayer.ts` | Generate the live sketch or a standalone player with sparse changes in flash. |
-| `shared/demonstration.ts`, `scripts/export-entertainer.ts` | Recreate the example project and copy its soundtrack to a new directory. |
+| [app/core](app/core/) | `model.ts` defines actions and timing. `project.ts` reads, migrates and validates projects. `timeline.ts` edits placements. `motion.ts` compiles the axis lanes and checks speed and travel. |
+| [app/core/hardware.ts](app/core/hardware.ts) | Validate calibration, map 20 axes to 21 commands and check the frame interlock. `interference.ts` uses the CAD contact table for warnings. |
+| [app/src](app/src/) | `main.tsx` coordinates the workspaces and file actions. `transport.ts` owns the playhead, audio clock, offline previews and frame queue. |
+| [editor](app/src/editor/) | Edit actions, gaze paths and timeline blocks. `studioHistory.ts` keeps drafts and undo history together. |
+| [hardware](app/src/hardware/) | Edit the motor map, test channels and preview limits. `useRobot.ts` tracks device replies and checks each queued frame before sending. |
+| [viewport](app/src/viewport/) | Apply linkage kinematics, render the Three.js assembly and handle picking, dragging and highlights. |
+| [app/electron](app/electron/) | Manage windows, project files, audio paths and profiles. `serialManager.ts` matches replies, confirms homing and locks motion after a stop or fault. |
+| [firmware](firmware/) | [Live](firmware/live/live.ino) handles USB commands. The [standalone player](firmware/standalone/player.h) runs a show from flash. Both use the [PCA9685 driver](firmware/common/pca9685.h). |
+| [app/scripts](app/scripts/) and [tools](tools/) | Build the firmware templates, contact table, example, guides and packages. Run compilation and simulated serial checks alongside [app/tests](app/tests/). |
 
 ## From action to output
 
-A saved action contains targets, durations and gaps. A placement references it on each affected track. The compiler builds one lane per axis. Targets interpolate linearly and hold until superseded. Playback, scrubbing and standalone export sample this common timeline. Live output uses the applied profile and a minimum frame interval of 40 ms.
+A saved action contains targets, durations and gaps. A placement references it on each affected track. The compiler builds one lane per axis. Targets interpolate linearly and hold until superseded. Playback, scrubbing, diagnostics and standalone export share the compiled motion. A drag preview uses separate temporary lanes. Live output uses the applied profile and a minimum frame interval of 40 ms.
+
+At build time, [firmware.ts](app/scripts/firmware.ts) inlines the shared driver into both firmware templates. [arduinoExport.ts](app/core/arduinoExport.ts) supplies the applied addresses and, for standalone playback, the encoded motion and startup options. Each export is a single Arduino sketch.
 
 The 19 centered axes use 0.5 for Home. The jaw uses 0 and drives JL and JR in opposition during animation and export. All 21 factory motors default to **90°** Home (the four eyelid `Min`/`Max` stops are shifted by ±30° to preserve mechanical travel), and jaw motors support independently editable `Home°` (`Min < Home ≤ Max` reversed, `Min ≤ Home < Max` forward). A v2 project carries `lidHome: 0.5`. Old eyelid targets and deltas are halved once. Older hardware profiles retain their stops for review. Legacy 1000–2000 µs commands convert to the 500–2500 µs scale with `round(45 + oldAngle / 2)`.
 
