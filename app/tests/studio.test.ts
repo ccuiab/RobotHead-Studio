@@ -4,14 +4,19 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { hasCad, loadModel } from "./modelFixture";
-import { frames, defaults } from "../shared/hardware";
-import { legacyDemonstration, projectWithPresets } from "../shared/demonstration";
+import { frames, defaults } from "../core/hardware";
+import { legacyDemonstration, projectWithPresets } from "../core/demonstration";
+import { compileClip, compileTimeline, evaluateTimeline, evaluateTimelineDiagnostics } from "../core/motion";
 import {
-  compileClip,
-  compileTimeline,
-  evaluateTimeline,
   insertClip,
-  evaluateTimelineDiagnostics,
+  storeClip,
+  moveOrResizeInstance,
+  dragInstanceDivider,
+  editInstanceStepGap,
+  repairInstanceMinDurations,
+  deleteInstance,
+} from "../core/timeline";
+import {
   groupIds,
   groups,
   groupNames,
@@ -20,25 +25,19 @@ import {
   newProject,
   preset,
   projectLimitMs,
-  storeClip,
   tracks,
   trackNames,
   trackOf,
-  moveOrResizeInstance,
-  dragInstanceDivider,
   addClipStep,
   setClipStepDuration,
   setClipStepGap,
-  editInstanceStepGap,
-  repairInstanceMinDurations,
-  deleteInstance,
-  validateProject,
   type Clip,
   type Group,
   type Project,
-} from "../shared/model";
+} from "../core/model";
+import { validateProject } from "../core/project";
 import { Editor, Library, draftChanged, openDraft, standaloneDraftPose, timelineEditorSelection, trackColor } from "../src/Editor";
-import { servoSpecList } from "../shared/servoSpecs";
+import { servoSpecList } from "../core/servoSpecs";
 import { applyPose } from "../src/Viewport";
 import ServoInspector from "../src/ServoInspector";
 import Timeline, { rulerWindow } from "../src/Timeline";

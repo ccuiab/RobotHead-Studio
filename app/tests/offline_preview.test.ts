@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projectWithPresets } from "../shared/demonstration";
-import { compileClip, preset, type Pose } from "../shared/model";
+import { projectWithPresets } from "../core/demonstration";
+import { compileClip } from "../core/motion";
+import { preset, type Pose } from "../core/model";
 import { startOfflinePreview } from "../src/offlinePreview";
 import { drawGazePath } from "../src/gazeStroke";
 

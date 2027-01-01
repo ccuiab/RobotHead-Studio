@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SerialManager } from "../electron/serialManager";
-import type { CalibrationRequest, CalibrationStatus } from "../shared/bridge";
-import { addressCommand, defaults, endpoint } from "../shared/hardware";
+import type { CalibrationRequest, CalibrationStatus } from "../electron/bridge";
+import { addressCommand, defaults, endpoint } from "../core/hardware";
 
 const stripNumber = (line: string) => /^(CAL|STOP,)/.test(line) ? line.slice(0, line.lastIndexOf(",")) : line;
 const pong = "PONG,B0:1,B1:1,STOP:1,PWM:500-2500,CAL:2";

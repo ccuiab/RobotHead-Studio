@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Cpu, Download, X } from "lucide-react";
-import type { Project } from "../shared/model";
-import { profileWarning, type Profile } from "../shared/hardware";
+import type { Project } from "../core/model";
+import { profileWarning, type Profile } from "../core/hardware";
 import EmergencyStop from "./EmergencyStop";
 import {
   defaultArduinoOptions,
@@ -12,7 +12,7 @@ import {
   hexAddress,
   realtimeMemory,
   type ArduinoExportOptions,
-} from "../shared/arduinoExport";
+} from "../core/arduinoExport";
 
 type Props = {
   project: Project;

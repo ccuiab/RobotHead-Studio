@@ -4,8 +4,10 @@ import {
   angle, calibrationValue, commandedAngles, defaultAngle, defaultHomeSequence,
   defaults, endpoint, frames, homeSequence, loadProfileData, naturalAnchor, normalized,
   validCalibration, validProfile,
-} from "../shared/hardware";
-import { evaluateTimelineDiagnostics, insertClip, newProject, preset, rest } from "../shared/model";
+} from "../core/hardware";
+import { evaluateTimelineDiagnostics } from "../core/motion";
+import { insertClip } from "../core/timeline";
+import { newProject, preset, rest } from "../core/model";
 import { patchServo, rebaseCalibrationDraft, safeJog } from "../src/servoLayout";
 
 const online = { boards: [true, true] as [boolean, boolean], bench: false };

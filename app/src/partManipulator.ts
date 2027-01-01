@@ -1,7 +1,7 @@
 import * as T from "three";
-import type { Profile } from "../shared/hardware";
+import type { Profile } from "../core/hardware";
 import { applyPose } from "./modelPose";
-import { clamp, groups, trackOf, type Dof, type Group, type Pose, type Sparse } from "../shared/model";
+import { clamp, groups, trackOf, type Dof, type Group, type Pose, type Sparse } from "../core/model";
 
 const controls = new Map<string, readonly Dof[]>([
   ["eye_L", groups.gaze], ["eye_R", groups.gaze],

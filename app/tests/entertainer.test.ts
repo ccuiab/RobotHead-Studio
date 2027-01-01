@@ -5,14 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { audioCandidates, savedAudioPath } from "../electron/audioPaths";
-import { encodeArduinoTimeline } from "../shared/arduinoExport";
-import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration } from "../shared/demonstration";
-import { defaults } from "../shared/hardware";
-import { parseProjectJSON } from "../shared/migration";
-import {
-  compileTimeline, dofs, evaluateTimelineDiagnostics, newProject, rest, sequentialSteps,
-  setClipStepDuration, setClipStepGap,
-} from "../shared/model";
+import { encodeArduinoTimeline } from "../core/arduinoExport";
+import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration } from "../core/demonstration";
+import { defaults } from "../core/hardware";
+import { parseProjectJSON } from "../core/project";
+import { compileTimeline, evaluateTimelineDiagnostics } from "../core/motion";
+import { dofs, newProject, rest, sequentialSteps, setClipStepDuration, setClipStepGap } from "../core/model";
 
 test("a new project reopens blank and rests without an action or soundtrack", () => {
   const project = newProject();

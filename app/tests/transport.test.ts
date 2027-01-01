@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { clearPlaybackTimers, frameThrottle, startPlaybackTimers, type PlaybackTimers } from "../src/transport";
-import { compileClip, dofs, followLids, preset, rest, samePose } from "../shared/model";
+import { compileClip, followLids } from "../core/motion";
+import { dofs, preset, rest, samePose } from "../core/model";
 
 test("compileClip applies sparse deltas from an explicit base pose", () => {
   const c = preset("jaw", {jaw_open:.2}, 200);

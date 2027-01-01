@@ -16,18 +16,13 @@ import {
 } from "lucide-react";
 import {
   newProject,
-  insertClip,
   instanceKey,
   clipTracks,
   groupIds,
   groups,
   tracks,
   trackNames,
-  compileTimeline,
-  compileClip,
   itemStepTimings,
-  evaluateTimelineDiagnostics,
-  storeClip,
   rest,
   preset,
   clamp,
@@ -38,7 +33,9 @@ import {
   type Item,
   type Group,
   type Track,
-} from "../shared/model";
+} from "../core/model";
+import { insertClip, storeClip } from "../core/timeline";
+import { compileTimeline, compileClip, evaluateTimelineDiagnostics } from "../core/motion";
 import {
   defaults,
   frames,
@@ -53,12 +50,12 @@ import {
   type ProfileData,
   type ProfileStatus,
   type Profile,
-} from "../shared/hardware";
-import type { Action, AudioFile, CalibrationStatus } from "../shared/bridge";
-import { inspectionTime, timelineInterferences } from "../shared/interference";
+} from "../core/hardware";
+import type { Action, AudioFile, CalibrationStatus } from "../electron/bridge";
+import { inspectionTime, timelineInterferences } from "../core/interference";
 import Viewport, { defaultServoForHighlight } from "./Viewport";
 import type { ShaftInfo } from "./servoLayout";
-import { servoSpecs } from "../shared/servoSpecs";
+import { servoSpecs } from "../core/servoSpecs";
 import {
   Editor,
   Library,

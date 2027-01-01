@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import {
   addressCommand, defaults, loadProfileData, mappingChanged, profileWarning, validProfile,
   type Profile, type ProfileData,
-} from "../shared/hardware";
+} from "../core/hardware";
 
 // Importing a legacy file also latches review across drawer and renderer reloads.
 export class ProfileStore {

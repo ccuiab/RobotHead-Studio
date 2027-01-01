@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defaults } from "../shared/hardware";
-import { compileClip, compileTimeline, insertClip, newProject, preset, rest } from "../shared/model";
+import { defaults } from "../core/hardware";
+import { compileClip, compileTimeline } from "../core/motion";
+import { insertClip } from "../core/timeline";
+import { newProject, preset, rest } from "../core/model";
 import { gazePreview } from "../src/gazePreview";
 import { drawGazePath } from "../src/gazeStroke";
 

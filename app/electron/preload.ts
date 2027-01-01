@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { StudioAPI } from "../shared/bridge";
+import type { StudioAPI } from "./bridge";
 function listen<T>(channel: string, cb: (v: T) => void) {
   const fn = (_: Electron.IpcRendererEvent, v: T) => cb(v);
   ipcRenderer.on(channel, fn);

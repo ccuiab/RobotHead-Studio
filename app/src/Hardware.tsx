@@ -4,13 +4,13 @@ import {
   Cable, Check, CircuitBoard, Download, Home, Play, PlugZap, Radio, RefreshCw,
   RotateCcw, LockKeyhole, LockKeyholeOpen, ChevronDown, Square, Terminal, Upload,
 } from "lucide-react";
-import type { Pose } from "../shared/model";
-import type { CalibrationStatus } from "../shared/bridge";
+import type { Pose } from "../core/model";
+import type { CalibrationStatus } from "../electron/bridge";
 import {
   boardWarning, calibrationFields, conflicts, defaultAngle, defaults, frameInterlock, mappingChanged,
   onlineMask, profileConfirmed, profileWarning, validProfile,
   type BoardStatus, type Profile, type ProfileData, type ProfileStatus,
-} from "../shared/hardware";
+} from "../core/hardware";
 import {
   calibrationReference, motorDraftErrors, parseAddress, swapRoute, sweepReference, validateDraft,
   type CalibrationReference, type CalibrationTarget,

@@ -17,11 +17,10 @@ import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
-import { validateProject } from "../shared/model";
-import { parseProjectJSON } from "../shared/migration";
-import { addressCommand, loadProfileData, profileWarning, validProfile } from "../shared/hardware";
+import { parseProjectJSON, validateProject } from "../core/project";
+import { addressCommand, loadProfileData, profileWarning, validProfile } from "../core/hardware";
 import { ProfileStore, rememberHardwareProfile } from "./profileStore";
-import type { Action, AudioFile, CalibrationRequest } from "../shared/bridge";
+import type { Action, AudioFile, CalibrationRequest } from "./bridge";
 
 const windows = process.platform === "win32";
 const captionHeight = 48;

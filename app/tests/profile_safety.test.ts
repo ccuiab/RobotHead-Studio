@@ -7,8 +7,8 @@ import { ProfileStore } from "../electron/profileStore";
 import {
   angle, commandedAngles, defaults, expansionAngle, frames, homeSequence, loadProfileData,
   mappingChanged, profileConfirmed, validProfile, type BoardStatus,
-} from "../shared/hardware";
-import { rest } from "../shared/model";
+} from "../core/hardware";
+import { rest } from "../core/model";
 
 function legacy() {
   const { pwmUs, ...factory } = defaults();

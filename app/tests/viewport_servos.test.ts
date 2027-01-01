@@ -5,9 +5,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CircleGeometry, Group, Mesh, PerspectiveCamera, Quaternion, Raycaster, Vector2, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { hasCad, loadModel } from "./modelFixture";
-import { defaults, endpoint, validProfile } from "../shared/hardware";
-import { servoSpecs } from "../shared/servoSpecs";
-import { groups, rest } from "../shared/model";
+import { defaults, endpoint, validProfile } from "../core/hardware";
+import { servoSpecs } from "../core/servoSpecs";
+import { groups, rest } from "../core/model";
 import { calibrationJogger, jogControl } from "../src/servoCalibration";
 import ServoInspector from "../src/ServoInspector";
 import {

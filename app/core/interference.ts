@@ -1,7 +1,8 @@
 import table from "./interferenceTable.json";
 import type { Profile, Servo } from "./hardware";
 import { crankDegrees } from "./modelCalibration";
-import { rest, type compileTimeline, type Dof, type Item, type Pose } from "./model";
+import { rest, type Dof, type Item, type Pose } from "./model";
+import { type compileTimeline } from "./motion";
 import { modelDegrees, modelInput, modelLimits } from "./modelTravel";
 
 const { axes } = table;

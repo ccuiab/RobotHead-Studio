@@ -1,4 +1,4 @@
-import type { Project } from "../shared/model";
+import type { Project } from "../core/model";
 import type { DraftState } from "./Editor";
 
 export type HistoryStep =

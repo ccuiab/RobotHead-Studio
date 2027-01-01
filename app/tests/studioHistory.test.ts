@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { newProject, preset } from "../shared/model";
+import { newProject, preset } from "../core/model";
 import { StudioHistory } from "../src/studioHistory";
 import { openDraft, type DraftState } from "../src/Editor";
 

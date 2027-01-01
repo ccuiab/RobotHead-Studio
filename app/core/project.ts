@@ -1,22 +1,12 @@
 import {
-  clamp,
-  clipTracks,
-  dofs,
-  linkLegacyInstances,
-  rest,
-  projectLimitMs,
-  uid,
-  validateV2Project,
-  type ActionStep,
-  type Clip,
-  type Dof,
-  type Item,
-  type Project,
-  type Sparse,
+  clamp, clipTracks, dofs, finite, groups, linkLegacyInstances, modeNames, naturalValues,
+  overlaps, projectLimitMs, representableStep, rest, savedEasings, tracks, uid,
+  validGazePath, validPlacementTiming,
+  type ActionStep, type Clip, type Dof, type Item, type Project, type Sparse,
 } from "./model";
 
 type SavedItem = Omit<Item, "track"> & { track: Item["track"] | "mouth" };
-export type SavedProject = Omit<Project, "items"> & { items: SavedItem[] };
+type SavedProject = Omit<Project, "items"> & { items: SavedItem[] };
 
 // A zero relative change holds whichever lip position the preceding timeline established.
 function holdLips(c: Pick<Clip, "id" | "name" | "durationMs">): Clip {
@@ -26,7 +16,7 @@ function holdLips(c: Pick<Clip, "id" | "name" | "durationMs">): Clip {
   ] };
 }
 
-export function splitMouthTracks(project: SavedProject): Project {
+function splitMouthTracks(project: SavedProject): Project {
   const combined = new Set(project.items.filter(i => i?.track === "mouth").map(i => i.clipId));
   if (!combined.size) return project as Project;
   const clips = project.clips.map(c => {
@@ -169,7 +159,7 @@ function convert(c: LegacyClip, fade: number, combined: boolean): Clip {
     });
   return { id: c.id, name: c.name, durationMs: c.durationMs, steps };
 }
-export function migrateProject(raw: unknown): Project {
+export function validateProject(raw: unknown): Project {
   const p = raw as LegacyProject;
   if (p?.version !== 1) return validateV2Project(raw);
   if (!Array.isArray(p.clips) || !Array.isArray(p.items)) invalid();
@@ -208,5 +198,130 @@ export function parseProjectJSON(text: string): Project {
   } catch {
     throw Error("Cannot read project JSON. Check the file.");
   }
-  return linkLegacyInstances(migrateProject(raw));
+  return linkLegacyInstances(validateProject(raw));
+}
+// In a valid prefix all rows still playing on one track are split siblings.
+// The furthest end detects a different instance, even behind a shorter sibling.
+// Rows of the same clip can never overlap, including within an instance.
+function hasOverlap(items: readonly Item[]) {
+  for (const track of tracks) {
+    const lane = items.filter(i => i.track === track).sort((a, b) => a.startMs - b.startMs);
+    let longest: Item | undefined;
+    const lastByClip = new Map<string, Item>();
+    for (const item of lane) {
+      const previous = lastByClip.get(item.clipId);
+      if ((longest && overlaps(longest, item)) || (previous && overlaps(previous, item))) return true;
+      if (!longest || item.startMs + item.durationMs > longest.startMs + longest.durationMs)
+        longest = item;
+      lastByClip.set(item.clipId, item);
+    }
+  }
+  return false;
+}
+
+function validateV2Project(raw: unknown): Project {
+  const saved = raw as SavedProject;
+  const fail = (): never => {
+    throw Error("Invalid project. Check the version, steps and track ranges.");
+  };
+  if (
+    !saved ||
+    saved.version !== 2 ||
+    (saved.lidHome !== undefined && saved.lidHome !== 0.5) ||
+    typeof saved.name !== "string" ||
+    typeof saved.follow !== "boolean" ||
+    !(saved.audioPath === null || typeof saved.audioPath === "string") ||
+    !Array.isArray(saved.clips) ||
+    !Array.isArray(saved.items)
+  )
+    fail();
+  const p = splitMouthTracks(saved);
+  const ids = new Set<string>();
+  for (const c of p.clips) {
+    if (
+      !c ||
+      !c.id ||
+      typeof c.id !== "string" ||
+      ids.has(c.id) ||
+      typeof c.name !== "string" ||
+      !finite(c.durationMs, Number.MIN_VALUE, projectLimitMs) ||
+      !Array.isArray(c.steps) ||
+      !c.steps.length
+    )
+      fail();
+    ids.add(c.id);
+    for (const step of c.steps) {
+      if (
+        !step ||
+        typeof step.mode !== "string" ||
+        !Object.hasOwn(modeNames, step.mode) ||
+        (step.legacyLidDelta !== undefined && (step.legacyLidDelta !== true || step.mode !== "delta")) ||
+        !savedEasings.includes(step.easing) ||
+        !finite(step.offsetMs, 0, c.durationMs) ||
+        !finite(step.durationMs, Number.MIN_VALUE, c.durationMs) ||
+        !representableStep(step) ||
+        step.offsetMs + step.durationMs > c.durationMs + 1e-7 ||
+        !step.values ||
+        typeof step.values !== "object" ||
+        Array.isArray(step.values) ||
+        !Object.keys(step.values).length ||
+        !validGazePath(step)
+      )
+        fail();
+      for (const [d, v] of Object.entries(step.values))
+        if (
+          !dofs.includes(d as Dof) ||
+          !(step.mode === "rest"
+            ? Number.isFinite(v)
+            : finite(v, step.mode === "delta" ? -1 : 0, 1))
+        )
+          fail();
+    }
+  }
+  const clips = new Map(p.clips.map(clip => [clip.id, { clip, used: clipTracks(clip) }]));
+  ids.clear();
+  for (const i of p.items) {
+    const entry = clips.get(i?.clipId);
+    const used = entry?.used;
+    if (
+      !i ||
+      !used ||
+      // A legacy combined row with no matching channels remains a silent lips row.
+      !(used.includes(i.track) || (i.legacyPlaceholder === true && i.track === "lips" && !used.includes("cheeks"))) ||
+      typeof i.id !== "string" ||
+      !i.id ||
+      ids.has(i.id) ||
+      !finite(i.startMs, 0, 86400000) ||
+      !finite(i.durationMs, Number.MIN_VALUE, projectLimitMs) ||
+      !validPlacementTiming(entry.clip, i) ||
+      i.startMs + i.durationMs > projectLimitMs ||
+      (i.instanceId !== undefined && typeof i.instanceId !== "string") ||
+      (i.easingOverride !== undefined &&
+        !savedEasings.includes(i.easingOverride))
+    )
+      fail();
+    ids.add(i.id);
+  }
+  if (hasOverlap(p.items)) fail();
+  if (p.lidHome === 0.5 && p.clips.every(c => c.steps.every(s => s.mode !== "rest" && s.easing === "linear")) &&
+      p.items.every(i => !Object.hasOwn(i, "easingOverride"))) return p;
+  return {
+    ...p,
+    lidHome: 0.5,
+    clips: p.clips.map((c) => ({
+      ...c,
+      steps: c.steps.map((s): ActionStep => {
+        if (s.mode === "rest") return { ...s, easing: "linear", mode: "target", values: naturalValues(s.values) };
+        if (p.lidHome === undefined && groups.lids.some(d => s.values[d] !== undefined)) {
+          // Preserve old blinks and explicit Go Home targets without writing
+          // back to the source project. New projects may open past Home.
+          const values = { ...s.values };
+          for (const d of groups.lids) if (values[d] !== undefined) values[d] *= 0.5;
+          return { ...s, easing: "linear", values, ...(s.mode === "delta" && { legacyLidDelta: true }) };
+        }
+        return { ...s, easing: "linear" };
+      }),
+    })),
+    items: p.items.map(({ easingOverride, ...item }) => item),
+  };
 }

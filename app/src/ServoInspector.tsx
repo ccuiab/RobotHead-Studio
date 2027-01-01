@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRightLeft, ChevronsLeft, ChevronsRight, Minus, Plus } from "lucide-react";
-import { clamp } from "../shared/model";
-import type { Servo } from "../shared/hardware";
+import { clamp } from "../core/model";
+import type { Servo } from "../core/hardware";
 import { shortName } from "./servoLayout";
 
 export interface ServoInspectorProps {

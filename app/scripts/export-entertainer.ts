@@ -1,8 +1,8 @@
 // From app/: node --import tsx scripts/export-entertainer.ts <new directory>
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { demonstration, DEMO_AUDIO } from "../shared/demonstration";
-import { validateProject } from "../shared/model";
+import { demonstration, DEMO_AUDIO } from "../core/demonstration";
+import { validateProject } from "../core/project";
 
 if (!process.argv[2]) throw Error("Specify a new example directory.");
 const folder = resolve(process.argv[2]);

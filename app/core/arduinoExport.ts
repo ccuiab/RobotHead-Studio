@@ -1,5 +1,6 @@
 import { angle, servoName, validProfile, type Profile } from "./hardware";
-import { compileTimeline, rest, type Pose, type Project } from "./model";
+import { compileTimeline } from "./motion";
+import { rest, type Pose, type Project } from "./model";
 import { arduinoPlayer } from "./arduinoPlayer";
 
 export interface ArduinoExportOptions {

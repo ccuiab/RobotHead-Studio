@@ -11,8 +11,8 @@ import {
   type BoardStatus,
   servoAngleClamped,
   validProfile,
-} from "../shared/hardware";
-import { rest } from "../shared/model";
+} from "../core/hardware";
+import { rest } from "../core/model";
 
 test("all 21 factory channels have the specified closed/low, midpoint and open/high commands", () => {
   const expected: Record<string, number[]> = {

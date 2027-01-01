@@ -2,8 +2,8 @@ import {
   angle, calibrationFields, calibrationValue, commandedAngles, defaultAngle, endpoint, expansionAngle, jog,
   naturalAnchor, alignedJaw, onlineMask, servoAngleClamped, validCalibration,
   type BoardStatus, type Profile, type Servo,
-} from "../shared/hardware";
-import type { Pose } from "../shared/model";
+} from "../core/hardware";
+import type { Pose } from "../core/model";
 import { safeJog } from "./servoLayout";
 import type { CalibrationTarget } from "./hardwareDraft";
 

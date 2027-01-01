@@ -1,5 +1,5 @@
-import type { Project } from "./model";
-import type { BoardStatus, Profile, ProfileData } from "./hardware";
+import type { Project } from "../core/model";
+import type { BoardStatus, Profile, ProfileData } from "../core/hardware";
 export type Action =
   | "new"
   | "open"

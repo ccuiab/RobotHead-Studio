@@ -1,11 +1,19 @@
 import { defaults } from "./hardware";
 import {
-  newProject, preset, blinkClip, rest,
-  browMacros, mouth, mouthMacros, values, uid, type Clip, type Sparse,
-  insertClip,
-  clipMinDuration,
-  evaluateTimeline,
+  newProject,
+  preset,
+  blinkClip,
+  rest,
+  browMacros,
+  mouth,
+  mouthMacros,
+  values,
+  uid,
+  type Clip,
+  type Sparse,
 } from "./model";
+import { insertClip } from "./timeline";
+import { clipMinDuration, evaluateTimeline } from "./motion";
 
 export function projectWithPresets() {
   return {

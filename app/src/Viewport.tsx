@@ -10,10 +10,10 @@ import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { angle, conflicts, endpoint, type Profile, type Servo } from "../shared/hardware";
+import { angle, conflicts, endpoint, type Profile, type Servo } from "../core/hardware";
 import { applyPose, nodesFor, unitAxis } from "./modelPose";
 export { applyPose } from "./modelPose";
-import { outsideTable, poseInterferences } from "../shared/interference";
+import { outsideTable, poseInterferences } from "../core/interference";
 import type { CalibrationReference } from "./hardwareDraft";
 import {
   layoutCallouts,
@@ -25,11 +25,11 @@ import {
   displayedShaftRotation,
   jointsFor,
   modelPose,
-} from "../shared/kinematics";
+} from "../core/kinematics";
 import { createContactHighlight, createServoHighlight } from "./servoHighlight";
-import { servoSpecs } from "../shared/servoSpecs";
+import { servoSpecs } from "../core/servoSpecs";
 import { Box, RotateCcw, Focus } from "lucide-react";
-import { type Pose, type Sparse, type Group, groupNames, rest, samePose, trackOf } from "../shared/model";
+import { type Pose, type Sparse, type Group, groupNames, rest, samePose, trackOf } from "../core/model";
 import {
   beginPartDrag, highlightedMeshesForGroup, resolvePartDragTarget, updatePartDrag, type PartDragSession,
 } from "./partManipulator";

@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { Matrix4, Quaternion, Vector3 } from "three";
-import profile from "../shared/hardware_profile.json";
-import type { Dof } from "../shared/model";
-import { modelLimits } from "../shared/modelTravel";
-import { servoSpecs, servoSpecList } from "../shared/servoSpecs";
+import profile from "../core/hardware_profile.json";
+import type { Dof } from "../core/model";
+import { modelLimits } from "../core/modelTravel";
+import { servoSpecs, servoSpecList } from "../core/servoSpecs";
 
 type Vec = [number, number, number];
 interface CadNode {

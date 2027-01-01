@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { absoluteAudioPath, audioCandidates, savedAudioPath } from "../electron/audioPaths";
 import { saveArduinoSketch, sketchName } from "../electron/arduinoSketch";
-import { parseProjectJSON } from "../shared/migration";
-import { insertClip, newProject, preset } from "../shared/model";
+import { parseProjectJSON, validateProject } from "../core/project";
+import { insertClip } from "../core/timeline";
+import { newProject, preset } from "../core/model";
 
 test("project import handles UTF-8 BOM, rejects malformed JSON and rejects array-valued modes", () => {
   const clip = preset("张嘴", { jaw_open: 0.2 }, 300);
@@ -57,4 +58,17 @@ test("Arduino save creates a matching sketch folder and protects an occupied fol
     throw Error("disk error");
   }), /disk error/);
   await mkdir(join(dir, "failed"));
+});
+
+test("project validation preserves row order and checks nested split siblings on each track", () => {
+  const clips = ["a", "b", "c"].map(id => ({ ...preset(id, { jaw_open: 1 }, 1000), id }));
+  const row = (clipId: string, startMs: number, durationMs: number, instanceId = "split") =>
+    ({ id: clipId + startMs, instanceId, track: "jaw" as const, clipId, startMs, durationMs });
+  const items = [row("b", 20, 10), row("a", 0, 200), row("b", 30, 10), row("c", 200, 10, "next")];
+  const project = { ...newProject(), clips, items };
+  const before = structuredClone(project);
+  assert.deepEqual(validateProject(project), before);
+  assert.deepEqual(project, before);
+  for (const conflict of [row("c", 100, 10, "other"), row("b", 25, 1), row("a", 199, 2)])
+    assert.throws(() => validateProject({ ...project, items: [...items, conflict] }), /Invalid project/);
 });

@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { angle, defaults } from "../shared/hardware";
-import { legacyDemonstration, projectWithPresets } from "../shared/demonstration";
-import { migrateProject } from "../shared/migration";
+import { angle, defaults } from "../core/hardware";
+import { legacyDemonstration, projectWithPresets } from "../core/demonstration";
 import {
   MAX_CLIP_STEPS,
   addClipStep,
@@ -14,16 +13,26 @@ import {
   blinkClip,
   placedSteps,
   itemStepTimings,
+  instanceKey,
+  projectLimitMs,
+  jawBeat,
+  newProject,
+  preset,
+  rest,
+  type ActionMode,
+  type Clip,
+  type Easing,
+  type Item,
+  type Project,
+  type StepTiming,
+} from "../core/model";
+import {
   editInstanceStepDuration,
   editInstanceStepGap,
   dragInstanceDivider,
   repairInstanceMinDurations,
   checkDurationRepair,
   bundleItemsAsClip,
-  compileTimeline,
-  clipMinDuration,
-  computeItemMinDuration,
-  instanceKey,
   resizeInstanceEdge,
   moveOrResizeInstance,
   snapInsertStart,
@@ -31,26 +40,20 @@ import {
   snapResizeInstanceEdge,
   snapThresholdMs,
   deleteInstance,
-  projectLimitMs,
+  explodeItem,
+  insertClip,
+  storeClip,
+} from "../core/timeline";
+import {
+  compileTimeline,
+  clipMinDuration,
+  computeItemMinDuration,
   ease,
   evaluateTimeline,
   evaluateTimelineDiagnostics,
-  explodeItem,
-  insertClip,
   itemSpeedInfo,
-  jawBeat,
-  newProject,
-  preset,
-  rest,
-  storeClip,
-  validateProject,
-  type ActionMode,
-  type Clip,
-  type Easing,
-  type Item,
-  type Project,
-  type StepTiming,
-} from "../shared/model";
+} from "../core/motion";
+import { validateProject } from "../core/project";
 
 // Fixed calibration for hand-computed timing examples. Keep the 36° jaw,
 // 60° pan, and 40° inner brow cases independent of new factory endpoints.
@@ -420,7 +423,7 @@ test("v2 legacy easing and placement overrides load, play and save as uniform li
       const json = JSON.stringify(legacy);
       const loaded = validateProject(JSON.parse(json));
       assert.deepEqual(loaded, clean);
-      assert.deepEqual(migrateProject(legacy), clean);
+      assert.deepEqual(validateProject(legacy), clean);
       assert.equal(JSON.stringify(legacy), json);
       assert.deepEqual(validateProject(JSON.parse(JSON.stringify(loaded))), clean);
       for (const project of [legacy, loaded]) {
@@ -655,7 +658,7 @@ test("v1 sparse keyframes and independent item fades migrate to clean, round-tri
       },
     ],
   };
-  const next = migrateProject(legacy);
+  const next = validateProject(legacy);
   assert.equal(next.version, 2);
   assert.equal(next.name, legacy.name);
   assert.equal(next.clips.find(c => c.id === "c")?.name, legacy.clips[0].name);

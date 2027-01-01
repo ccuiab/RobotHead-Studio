@@ -1,4 +1,4 @@
-import { servoMechDeltaRad } from "../shared/kinematics";
+import { servoMechDeltaRad } from "../core/kinematics";
 import {
   angle,
   endpoint,
@@ -12,7 +12,7 @@ import {
   validProfile,
   type Profile,
   type Servo,
-} from "../shared/hardware";
+} from "../core/hardware";
 
 export interface ShaftInfo {
   modelType?: string;

@@ -1,10 +1,13 @@
 import type { BrowserWindow } from "electron";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { clipTracks, compileTimeline, groupIds, groupNames, insertClip, newProject, preset, rest, validateProject } from "../shared/model";
-import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration, legacyDemonstration, projectWithPresets } from "../shared/demonstration";
-import { angle, commandedAngles, defaultAngle, defaults, frames, naturalAnchor, type ProfileData } from "../shared/hardware";
-import { cadAngle } from "../shared/modelCalibration";
+import { clipTracks, groupIds, groupNames, newProject, preset, rest } from "../core/model";
+import { compileTimeline } from "../core/motion";
+import { insertClip } from "../core/timeline";
+import { validateProject } from "../core/project";
+import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration, legacyDemonstration, projectWithPresets } from "../core/demonstration";
+import { angle, commandedAngles, defaultAngle, defaults, frames, naturalAnchor, type ProfileData } from "../core/hardware";
+import { cadAngle } from "../core/modelCalibration";
 
 export async function fixture(dir: string) {
   await fs.mkdir(dir, { recursive: true });

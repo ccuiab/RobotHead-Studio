@@ -3,8 +3,8 @@ import { randomInt } from "node:crypto";
 import {
   addressCommand, boardWarning, commandedAngles, defaultHomeSequence, endpoint, frameInterlock, motionMask, onlineMask, validAddress, validProfile,
   type Boards, type BoardStatus, type Profile,
-} from "../shared/hardware";
-import type { CalibrationRequest, CalibrationStatus } from "../shared/bridge";
+} from "../core/hardware";
+import type { CalibrationRequest, CalibrationStatus } from "./bridge";
 
 const pong = /^PONG,B0:([01]),B1:([01]),STOP:([01]),PWM:500-2500(?:,CAL:([12]))?$/;
 const updateFirmware = "Update the live control firmware to calibrate individual motors.";

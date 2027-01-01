@@ -1,17 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { projectWithPresets } from "../shared/demonstration";
-import {
-  newProject,
-  preset,
-  insertClip,
-  evaluateTimeline,
-  rest,
-  validateProject,
-  uid,
-  groups,
-  values,
-} from "../shared/model";
+import { projectWithPresets } from "../core/demonstration";
+import { newProject, preset, rest, uid, groups, values } from "../core/model";
+import { insertClip } from "../core/timeline";
+import { evaluateTimeline } from "../core/motion";
+import { validateProject } from "../core/project";
 import {
   defaults,
   angle,
@@ -21,7 +14,7 @@ import {
   validProfile,
   addressCommand,
   normalized,
-} from "../shared/hardware";
+} from "../core/hardware";
 test("sparse concurrent tracks, direct seeking and sustained endpoints", () => {
   const a = preset("扫视", { gaze_lr: 1 }, 1000, true),
     b = preset("眨眼", values("lids", [0, 0, 0, 0]), 200);

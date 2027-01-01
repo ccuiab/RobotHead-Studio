@@ -1,4 +1,4 @@
-import { clamp, type ActionStep, type Clip, type Sparse } from "../shared/model";
+import { clamp, type ActionStep, type Clip, type Sparse } from "../core/model";
 
 export interface GazePoint { x: number; y: number }
 export type GazeStep = ActionStep & { gazePath?: GazePoint[] };

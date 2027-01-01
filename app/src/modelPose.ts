@@ -1,10 +1,10 @@
 import * as T from "three";
-import type { Profile } from "../shared/hardware";
-import { applyModelPose, displayedShaftRotation, modelPose } from "../shared/kinematics";
-import { gazeYaw, rest, type Pose } from "../shared/model";
-import { crankDegrees } from "../shared/modelCalibration";
-import { modelDegrees, modelInput } from "../shared/modelTravel";
-import { servoSpecs } from "../shared/servoSpecs";
+import type { Profile } from "../core/hardware";
+import { applyModelPose, displayedShaftRotation, modelPose } from "../core/kinematics";
+import { gazeYaw, rest, type Pose } from "../core/model";
+import { crankDegrees } from "../core/modelCalibration";
+import { modelDegrees, modelInput } from "../core/modelTravel";
+import { servoSpecs } from "../core/servoSpecs";
 import type { CalibrationReference } from "./hardwareDraft";
 
 export function unitAxis(shaft: T.Object3D) {

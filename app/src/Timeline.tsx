@@ -13,30 +13,30 @@ import {
   tracks,
   trackNames,
   instanceKey,
-  compileTimeline,
-  moveOrResizeInstance,
   itemStepTimings,
   sequentialSteps,
+  clamp,
+  type Track,
+  type Project,
+  type Clip,
+  type Item,
+} from "../core/model";
+import { compileTimeline, type MinDurationInfo, evaluateTimelineDiagnostics } from "../core/motion";
+import {
+  moveOrResizeInstance,
   dragInstanceDivider,
   editInstanceStepDuration,
   editInstanceStepGap,
   checkDurationRepair,
-  type MinDurationInfo,
   type StepDivider,
   snapInsertStart,
   snapMoveInstance,
   snapResizeInstanceEdge,
   snapThresholdMs,
   deleteInstance,
-  evaluateTimelineDiagnostics,
-  clamp,
-  type Track,
-  type Project,
-  type Clip,
-  type Item,
-} from "../shared/model";
-import { servoName, type Profile } from "../shared/hardware";
-import { inspectionTime, timelineInterferences, type Interference } from "../shared/interference";
+} from "../core/timeline";
+import { servoName, type Profile } from "../core/hardware";
+import { inspectionTime, timelineInterferences, type Interference } from "../core/interference";
 import { trackColor, TrackBadges, TimeInput } from "./Editor";
 export interface Wave {
   path: string;

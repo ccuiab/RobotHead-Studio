@@ -1,13 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { defaults } from "../shared/hardware";
-import { parseProjectJSON } from "../shared/migration";
+import { defaults } from "../core/hardware";
+import { parseProjectJSON, validateProject } from "../core/project";
 import {
-  addClipStep, compileClip, compileTimeline, editInstanceStepDuration, editInstanceStepGap,
-  evaluateTimelineDiagnostics, insertClip, itemStepTimings, moveOrResizeInstance, newProject,
-  placedSteps, preset, repairInstanceMinDurations, rest, storeClip, targetDraft, validateProject,
-  type Clip, type GazePoint,
-} from "../shared/model";
+  addClipStep,
+  itemStepTimings,
+  newProject,
+  placedSteps,
+  preset,
+  rest,
+  type Clip,
+  type GazePoint,
+} from "../core/model";
+import { compileClip, compileTimeline, evaluateTimelineDiagnostics, targetDraft } from "../core/motion";
+import {
+  editInstanceStepDuration,
+  editInstanceStepGap,
+  insertClip,
+  moveOrResizeInstance,
+  repairInstanceMinDurations,
+  storeClip,
+} from "../core/timeline";
 
 const center = { x: .5, y: .5 };
 const right = { x: 1, y: .5 };

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projectWithPresets } from "../shared/demonstration";
+import { projectWithPresets } from "../core/demonstration";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { defaults } from "../shared/hardware";
-import { addClipStep, removeClipStep, type Clip } from "../shared/model";
+import { defaults } from "../core/hardware";
+import { addClipStep, removeClipStep, type Clip } from "../core/model";
 import { Editor, openDraft } from "../src/Editor";
 
 const project = projectWithPresets();

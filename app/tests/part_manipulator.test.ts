@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as T from "three";
 import { loadModel } from "./modelFixture";
-import { defaults } from "../shared/hardware";
-import { applyRigKinematics } from "../shared/kinematics";
-import { groupIds, rest, type Dof, type Group, type Pose } from "../shared/model";
+import { defaults } from "../core/hardware";
+import { applyRigKinematics } from "../core/kinematics";
+import { groupIds, rest, type Dof, type Group, type Pose } from "../core/model";
 import {
   beginPartDrag, highlightedMeshesForGroup, resolvePartDragTarget, updatePartDrag, type PartDragSession,
 } from "../src/partManipulator";

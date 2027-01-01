@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { addClipStep, preset } from "../shared/model";
+import { addClipStep, preset } from "../core/model";
 import { GazePad } from "../src/GazePad";
 import { drawGazePath, gazePoint, manualStep, simplifyStroke, type GazeStep } from "../src/gazeStroke";
 

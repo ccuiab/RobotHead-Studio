@@ -9,11 +9,12 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const appRequire = createRequire(join(root, "app/package.json"));
 const { require: loadTS } = appRequire("tsx/cjs/api");
 const { demonstration, legacyDemonstration } = loadTS(
-  "../app/shared/demonstration.ts",
+  "../app/core/demonstration.ts",
   import.meta.url,
 );
-const { defaults } = loadTS("../app/shared/hardware.ts", import.meta.url);
-const { insertClip, newProject, preset, rest } = loadTS("../app/shared/model.ts", import.meta.url);
+const { defaults } = loadTS("../app/core/hardware.ts", import.meta.url);
+const { insertClip } = loadTS("../app/core/timeline.ts", import.meta.url);
+const { newProject, preset, rest } = loadTS("../app/core/model.ts", import.meta.url);
 const { saveArduinoSketch } = loadTS("../app/electron/arduinoSketch.ts", import.meta.url);
 const {
   generateStandaloneArduino,
@@ -21,7 +22,7 @@ const {
   estimateArduinoExport,
   defaultArduinoOptions,
   realtimeMemory,
-} = loadTS("../app/shared/arduinoExport.ts", import.meta.url);
+} = loadTS("../app/core/arduinoExport.ts", import.meta.url);
 
 const project = demonstration(),
   profile = defaults(),

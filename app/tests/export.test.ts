@@ -1,28 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { demonstration } from "../shared/demonstration";
-import { angle, commandedAngles, defaults, endpoint, frames, type Profile, type Servo } from "../shared/hardware";
-import {
-  blinkClip,
-  compileTimeline,
-  dofs,
-  evaluateTimeline,
-  insertClip,
-  moveOrResizeInstance,
-  newProject,
-  preset,
-  rest,
-  validateProject,
-  type Project,
-} from "../shared/model";
+import { demonstration } from "../core/demonstration";
+import { angle, commandedAngles, defaults, endpoint, frames, type Profile, type Servo } from "../core/hardware";
+import { blinkClip, dofs, newProject, preset, rest, type Project } from "../core/model";
+import { compileTimeline, evaluateTimeline } from "../core/motion";
+import { insertClip, moveOrResizeInstance } from "../core/timeline";
+import { validateProject } from "../core/project";
 import {
   defaultArduinoOptions as options,
   encodeArduinoTimeline,
   estimateArduinoExport,
   generateRealtimeArduino,
   generateStandaloneArduino,
-} from "../shared/arduinoExport";
+} from "../core/arduinoExport";
 
 const date = "2026-12-10T12:00:00Z";
 const profile = defaults();

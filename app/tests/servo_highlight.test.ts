@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as T from "three";
 import { hasCad, loadModel } from "./modelFixture";
-import { defaults } from "../shared/hardware";
-import { poseInterferences } from "../shared/interference";
-import table from "../shared/interferenceTable.json";
-import { rest } from "../shared/model";
+import { defaults } from "../core/hardware";
+import { poseInterferences } from "../core/interference";
+import table from "../core/interferenceTable.json";
+import { rest } from "../core/model";
 import { createContactHighlight, createServoHighlight, servoCase } from "../src/servoHighlight";
 
 test("selected case follows the loaded model, excluding wires, shafts, and previous selections", { skip: !hasCad }, async () => {

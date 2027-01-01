@@ -10,8 +10,8 @@ import { calibrationJogger, jogControl } from "../src/servoCalibration";
 import {
   commandedAngles, conflicts, defaultAngle, defaultHomeSequence, defaults, endpoint, frames, frameInterlock, homeSequence, mappingChanged, validProfile,
   type BoardStatus, type Profile,
-} from "../shared/hardware";
-import { rest } from "../shared/model";
+} from "../core/hardware";
+import { rest } from "../core/model";
 
 const online: BoardStatus = { boards: [true, true], bench: false };
 const status = (boards: [number, number], locked: boolean) =>

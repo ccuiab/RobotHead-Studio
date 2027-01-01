@@ -3,16 +3,17 @@ import test from "node:test";
 import { hasCad, cadPath } from "./modelFixture";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { defaultArduinoOptions, encodeArduinoTimeline, generateStandaloneArduino } from "../shared/arduinoExport";
-import { demonstration, legacyDemonstration } from "../shared/demonstration";
-import { defaults } from "../shared/hardware";
-import { outsideTable, poseInterferences, timelineInterferences } from "../shared/interference";
-import table from "../shared/interferenceTable.json";
-import {
-  compileClip, compileTimeline, dofs, insertClip, newProject, preset, rest, validateProject, type Clip, type Sparse,
-} from "../shared/model";
-import { editCadAngle } from "../shared/modelCalibration";
-import { modelDegrees, modelInput, modelLimits } from "../shared/modelTravel";
+import { defaultArduinoOptions, encodeArduinoTimeline, generateStandaloneArduino } from "../core/arduinoExport";
+import { demonstration, legacyDemonstration } from "../core/demonstration";
+import { defaults } from "../core/hardware";
+import { outsideTable, poseInterferences, timelineInterferences } from "../core/interference";
+import table from "../core/interferenceTable.json";
+import { compileClip, compileTimeline } from "../core/motion";
+import { dofs, newProject, preset, rest, type Clip, type Sparse } from "../core/model";
+import { insertClip } from "../core/timeline";
+import { validateProject } from "../core/project";
+import { editCadAngle } from "../core/modelCalibration";
+import { modelDegrees, modelInput, modelLimits } from "../core/modelTravel";
 
 function arrange(...entries: [Clip, number][]) {
   let p = newProject();

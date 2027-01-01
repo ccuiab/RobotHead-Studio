@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { demonstration } from "../shared/demonstration";
-import { defaults } from "../shared/hardware";
-import { evaluateTimelineDiagnostics, newProject, projectLimitMs } from "../shared/model";
+import { demonstration } from "../core/demonstration";
+import { defaults } from "../core/hardware";
+import { evaluateTimelineDiagnostics } from "../core/motion";
+import { newProject, projectLimitMs } from "../core/model";
 import Timeline, { followScroll, rulerWindow } from "../src/Timeline";
 
 test("playback keeps room ahead, clamps to the last viewport and recovers from a later manual position", () => {

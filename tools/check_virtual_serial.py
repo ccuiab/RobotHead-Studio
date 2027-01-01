@@ -163,7 +163,7 @@ def main():
         assert lines[remap - 1] == lines[restore - 1] == "STOP"
         editor_remap = lines.index("ADDR,40,43")
         assert lines[editor_remap - 1:editor_remap + 3] == ["STOP", "ADDR,40,43", "STOP", "ADDR,40,41"]
-        factory = json.loads((ROOT / "app/shared/hardware_profile.json").read_text())["servos"]
+        factory = json.loads((ROOT / "app/core/hardware_profile.json").read_text())["servos"]
         homes = [line for line in lines if line.startswith("H,")]
         assert len(homes) == 6
         for i, line in enumerate(homes):

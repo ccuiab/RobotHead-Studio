@@ -1,4 +1,4 @@
-import type { Pose } from "../shared/model";
+import type { Pose } from "../core/model";
 
 // Supply frames only to the canvas. The caller owns the resting view after
 // completion. No transport, serial timer or per-frame React state is involved.

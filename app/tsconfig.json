@@ -17,7 +17,7 @@
   },
   "include": [
     "src",
-    "shared",
+    "core",
     "tests",
     "scripts/build-interference.ts"
   ]

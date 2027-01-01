@@ -1,6 +1,6 @@
-import { type CalibrationTarget, endpoint, mappingChanged, validAddress, validCalibration, validProfile, validRoute, type Profile, type Servo } from "../shared/hardware";
-import { referenceInput } from "../shared/modelCalibration";
-export type { CalibrationTarget } from "../shared/hardware";
+import { type CalibrationTarget, endpoint, mappingChanged, validAddress, validCalibration, validProfile, validRoute, type Profile, type Servo } from "../core/hardware";
+import { referenceInput } from "../core/modelCalibration";
+export type { CalibrationTarget } from "../core/hardware";
 
 export interface CalibrationReference {
   dof: Servo["dof"];

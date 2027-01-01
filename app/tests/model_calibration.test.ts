@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   angle, calibrationValue, defaults, frames, loadProfileData, mappingChanged, type Profile, validProfile,
-} from "../shared/hardware";
-import { servoMechDeltaRad, shaftRotationAtAngle } from "../shared/kinematics";
-import { cadAngle, crankDegrees, editCadAngle, shaftDegrees, wrapDegrees } from "../shared/modelCalibration";
-import { modelDegrees } from "../shared/modelTravel";
-import { servoSpecs } from "../shared/servoSpecs";
-import { dofs, rest } from "../shared/model";
+} from "../core/hardware";
+import { servoMechDeltaRad, shaftRotationAtAngle } from "../core/kinematics";
+import { cadAngle, crankDegrees, editCadAngle, shaftDegrees, wrapDegrees } from "../core/modelCalibration";
+import { modelDegrees } from "../core/modelTravel";
+import { servoSpecs } from "../core/servoSpecs";
+import { dofs, rest } from "../core/model";
 import { calibrationReference } from "../src/hardwareDraft";
 import { patchServo } from "../src/servoLayout";
 

@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef } from "react";
-import { calibrationFields, calibrationValue, conflicts, servoName, type CalibrationTarget, type Profile } from "../shared/hardware";
-import { groupIds, groupNames, trackOf } from "../shared/model";
+import { calibrationFields, calibrationValue, conflicts, servoName, type CalibrationTarget, type Profile } from "../core/hardware";
+import { groupIds, groupNames, trackOf } from "../core/model";
 import { motorDraftErrors } from "./hardwareDraft";
 import { shortName, type ServoPatch, type ShaftInfo } from "./servoLayout";
 

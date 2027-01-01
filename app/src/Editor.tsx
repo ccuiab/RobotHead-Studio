@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { cadAngles } from "../shared/modelCalibration";
-import { timelineInterferences, type Interference } from "../shared/interference";
+import { cadAngles } from "../core/modelCalibration";
+import { timelineInterferences, type Interference } from "../core/interference";
 import {
   Eye,
   ScanEye,
@@ -19,9 +19,7 @@ import {
   groupNames,
   rest,
   labels,
-  compileClip,
   instanceKey,
-  targetDraft,
   uid,
   clipTracks,
   MAX_CLIP_STEPS,
@@ -39,8 +37,9 @@ import {
   type Item,
   type Sparse,
   type Track,
-} from "../shared/model";
-import type { Profile } from "../shared/hardware";
+} from "../core/model";
+import { compileClip, targetDraft } from "../core/motion";
+import type { Profile } from "../core/hardware";
 import { GazePad } from "./GazePad";
 import { drawGazePath, manualStep } from "./gazeStroke";
 

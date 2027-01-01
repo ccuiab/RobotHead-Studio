@@ -6,9 +6,9 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { Mesh, type Object3D } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { rest, type Dof, type Sparse } from "../shared/model";
-import { modelInput, modelLimits } from "../shared/modelTravel";
-import { applyRigKinematics } from "../shared/kinematics";
+import { rest, type Dof, type Sparse } from "../core/model";
+import { modelInput, modelLimits } from "../core/modelTravel";
+import { applyRigKinematics } from "../core/kinematics";
 import { intersects, snapshot } from "./cadContact";
 
 function grid(d: Dof, step = 4) {
@@ -151,7 +151,7 @@ async function main() {
   "r": ${right}
 }
 `;
-  const file = "shared/interferenceTable.json";
+  const file = "core/interferenceTable.json";
   if (process.argv.includes("--check")) {
     assert(output === await readFile(file, "utf8"), "Stale interference table");
   } else await writeFile(file, output);

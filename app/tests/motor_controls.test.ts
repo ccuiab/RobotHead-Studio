@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { defaults } from "../shared/hardware";
+import { defaults } from "../core/hardware";
 import MotorTable from "../src/MotorTable";
 import ServoInspector from "../src/ServoInspector";
 
