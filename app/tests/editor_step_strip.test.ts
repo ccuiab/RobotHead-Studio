@@ -5,7 +5,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { defaults } from "../core/hardware";
 import { addClipStep, removeClipStep, type Clip } from "../core/model";
-import { Editor, openDraft } from "../src/Editor";
+import { Editor } from "../src/Editor";
+import { openDraft } from "../src/studioHistory";
 
 const project = projectWithPresets();
 const left = project.clips.find(c => c.name === "Look Left")!;

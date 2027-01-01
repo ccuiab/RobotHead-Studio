@@ -38,33 +38,8 @@ import {
 import { servoName, type Profile } from "../core/hardware";
 import { inspectionTime, type Interference } from "../core/interference";
 import { trackColor, TrackBadges, TimeInput } from "./Editor";
-export interface Wave {
-  path: string;
-  buffer: AudioBuffer;
-  points: string;
-}
-export function wavePoints(b: AudioBuffer) {
-  const channels = Array.from({ length: b.numberOfChannels }, (_, i) =>
-    b.getChannelData(i),
-  );
-  const bins = Math.min(2200, b.length),
-    top: string[] = [],
-    bottom: string[] = [];
-  for (let i = 0; i < bins; i++) {
-    let low = 0,
-      high = 0;
-    const end = Math.floor(((i + 1) * b.length) / bins);
-    for (let j = Math.floor((i * b.length) / bins); j < end; j++)
-      for (const a of channels) {
-        low = Math.min(low, a[j]);
-        high = Math.max(high, a[j]);
-      }
-    const x = ((1000 * i) / Math.max(1, bins - 1)).toFixed(2);
-    top.push(x + "," + (18 - 17 * high).toFixed(1));
-    bottom.push(x + "," + (18 - 17 * low).toFixed(1));
-  }
-  return [...top, ...bottom.reverse()].join(" ");
-}
+import type { Wave } from "./transport";
+
 export const timecode = (ms: number) => {
   const t = Math.floor(ms);
   return (

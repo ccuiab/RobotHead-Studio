@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { newProject, preset } from "../core/model";
-import { StudioHistory } from "../src/studioHistory";
-import { openDraft, type DraftState } from "../src/Editor";
+import { StudioHistory, openDraft, type DraftState } from "../src/studioHistory";
 
 const original = openDraft(preset("Original", { gaze_lr: .4 }, 250));
 const other = openDraft(preset("Other", { jaw_open: .3 }, 200));

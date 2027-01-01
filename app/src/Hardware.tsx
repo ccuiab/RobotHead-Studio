@@ -33,11 +33,9 @@ interface Props {
   deviceHost?: HTMLDivElement | null;
   motionHost?: HTMLDivElement | null;
   previewHost?: HTMLDivElement | null;
-  beforeHome?: () => void;
-  onAddressEdit?: () => void;
+  beforeHardwareChange?: () => void;
   sync?: boolean;
   syncLocked?: boolean;
-  syncLockReason?: string;
   onSync?: () => void;
   focusServoId: string;
   onSelectServo: (id: string) => void;
@@ -64,8 +62,8 @@ const hex = (address: number) => address.toString(16).toUpperCase().padStart(2, 
 export default function Hardware({
   open, focusServoId, onSelectServo, onEditState, shownReference, shaftInfo, profile, pose,
   profileStatus, review, onReview, boardStatus, angles, emergency, calibration,
-  port, logs, save, notify, deviceHost, motionHost, previewHost, beforeHome, onAddressEdit,
-  sync, syncLocked, syncLockReason, onSync,
+  port, logs, save, notify, deviceHost, motionHost, previewHost, beforeHardwareChange,
+  sync, syncLocked, onSync,
 }: Props) {
   type PreviewMode =
     | { kind: "focus" | "pinned"; servoId: string; target: CalibrationTarget }
@@ -315,7 +313,7 @@ export default function Hardware({
   const home = () => {
     if (canHome) void run(() => {
       setPreviewMode(null);
-      beforeHome?.();
+      beforeHardwareChange?.();
       return window.studio.home(calibration.revision);
     });
   };
@@ -351,7 +349,7 @@ export default function Hardware({
     emergency && !calibrationModeReady ? "Locked" : "";
   const frameLock = port && !emergency ? frameInterlock(profile, angles) : "";
   const syncHint = open ? "Leave Hardware to sync" : pendingAddress
-    ? "Apply or discard the board addresses first" : syncLockReason || frameLock || undefined;
+    ? "Apply or discard the board addresses first" : frameLock || undefined;
   const available = port ? [port] : ports;
   const locked = !port || emergency;
   const connection = (
@@ -419,7 +417,7 @@ export default function Hardware({
                     onFocus={e => e.target.select()}
                     onChange={e => {
                       const text = e.target.value.trim().replace(/^0x/i, "").toUpperCase();
-                      if (sync) onAddressEdit?.();
+                      if (sync) beforeHardwareChange?.();
                       setAddressText(addr.map((a, j) => i === j ? text : a));
                     }} />
                   <small data-online={!changed && !!port && boardStatus.boards[i]} data-pending={changed}>{status}</small>
@@ -463,7 +461,7 @@ export default function Hardware({
     </button>
     <label className="sync" title={syncHint}>
       <input type="checkbox" checked={!!sync && !open} disabled={open || busy || pendingAddress || !!frameLock || syncLocked}
-        aria-description={syncLockReason || frameLock || undefined} onChange={onSync} />
+        aria-description={frameLock || undefined} onChange={onSync} />
       Sync to Robot
     </label>
   </>;

@@ -34,11 +34,11 @@ import {
   type Clip,
   type Project,
   type Group,
-  type Item,
   type Sparse,
   type Track,
 } from "../core/model";
-import { compileClip, targetDraft } from "../core/motion";
+import type { DraftState } from "./studioHistory";
+import { compileClip } from "../core/motion";
 import type { Profile } from "../core/hardware";
 import { GazePad } from "./GazePad";
 import { drawGazePath, manualStep } from "./gazeStroke";
@@ -61,35 +61,6 @@ export const trackColor: Record<Track, string> = {
   cheeks: "#c58fd4",
   tongue: "#89bb95",
 };
-export interface DraftState {
-  draft: Clip;
-  selectedStep: number;
-  modified: boolean;
-}
-export function openDraft(draft: Clip, profile?: Profile): DraftState {
-  return { draft: targetDraft(draft, profile), selectedStep: 0, modified: false };
-}
-export function timelineEditorSelection(editor: DraftState, clip: Clip, item: Item, profile?: Profile) {
-  const draft = editor.draft.id === clip.id ? editor : openDraft(clip, profile);
-  return {
-    group: item.track, time: item.startMs + item.durationMs,
-    draft,
-  } as const;
-}
-
-// Ignore insertion order in sparse channel maps when an edit is reversed by hand.
-export function draftChanged(draft: Clip, saved: Clip) {
-  const contents = (clip: Clip) => JSON.stringify(clip, (_, value) =>
-    value && typeof value === "object" && !Array.isArray(value)
-      ? Object.fromEntries(Object.keys(value).sort().map(k => [k, value[k]]))
-      : value);
-  return contents(draft) !== contents(targetDraft(saved));
-}
-
-export function standaloneDraftPose({ draft, selectedStep }: DraftState, follow: boolean, profile?: Profile) {
-  const step = draft.steps[selectedStep];
-  return compileClip(draft, rest, follow, profile)(step.offsetMs + step.durationMs);
-}
 export function TrackBadges({ modules }: { modules: Track[] }) {
   return (
     <span className="module-badges">

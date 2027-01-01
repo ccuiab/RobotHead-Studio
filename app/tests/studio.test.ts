@@ -37,7 +37,8 @@ import {
   type Project,
 } from "../core/model";
 import { validateProject } from "../core/project";
-import { Editor, Library, draftChanged, openDraft, standaloneDraftPose, timelineEditorSelection, trackColor } from "../src/Editor";
+import { Editor, Library, trackColor } from "../src/Editor";
+import { draftChanged, openDraft, standaloneDraftPose, timelineEditorSelection } from "../src/studioHistory";
 import { servoSpecList } from "../core/servoSpecs";
 import { applyPose } from "../src/Viewport";
 import ServoInspector from "../src/ServoInspector";

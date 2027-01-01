@@ -3,7 +3,7 @@ import test from "node:test";
 import { projectWithPresets } from "../core/demonstration";
 import { compileClip } from "../core/motion";
 import { preset, type Pose } from "../core/model";
-import { startOfflinePreview } from "../src/offlinePreview";
+import { startOfflinePreview } from "../src/transport";
 import { drawGazePath } from "../src/gazeStroke";
 
 test("offline previews restart from rest, hold between steps, follow paths and ignore cancelled frames", t => {
