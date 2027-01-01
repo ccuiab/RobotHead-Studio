@@ -61,7 +61,7 @@ import {
 } from "./studioHistory";
 import Timeline from "./Timeline";
 import ExportDialog from "./ExportDialog";
-import firmwareSource from "../firmware/robot_head_nano/robot_head_nano.ino?raw";
+import type { Firmware } from "../core/arduinoExport";
 import Hardware, { type HardwareEditState } from "./Hardware";
 import EmergencyStop from "./EmergencyStop";
 import { usePlayback, type Wave } from "./transport";
@@ -72,6 +72,8 @@ import "./studio.css";
 import "./motors.css";
 import "./calibrationTargets.css";
 import "./gazePath.css";
+
+declare const __FIRMWARE__: Firmware;
 
 const fresh = () => preset("", { gaze_lr: rest.gaze_lr, gaze_ud: rest.gaze_ud }, 500);
 type ViewportSource =
@@ -869,7 +871,7 @@ function Studio() {
       {exportOpen && (
         <ExportDialog
           motion={motion}
-          firmwareSource={firmwareSource}
+          firmware={__FIRMWARE__}
           soundtrackMs={(wave?.buffer.duration ?? 0) * 1000}
           profile={profile}
           allowed={confirmed}

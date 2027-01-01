@@ -1,3 +1,4 @@
+import { firmware } from "../scripts/firmware";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hasCad, cadPath } from "./modelFixture";
@@ -114,7 +115,8 @@ test("red steps remain exportable and 3D-only edits update the warning without c
   assert.equal(at(500).lid_tl, 1);
   const narrow = editCadAngle(profile, "lid_tl", "max", 354);
   assert.deepEqual(timelineInterferences(compileTimeline(p, narrow)), []);
-  const code = (s: typeof profile) => generateStandaloneArduino(p, s, defaultArduinoOptions, "2026-12-12");
+  const code = (s: typeof profile) => generateStandaloneArduino(firmware, s, "2026-12-12", defaultArduinoOptions,
+    encodeArduinoTimeline(p, s, defaultArduinoOptions.sampleMs));
   const encoded = encodeArduinoTimeline(p, profile, 40);
   assert.deepEqual(encoded.estimate.warnings, []);
   assert.deepEqual(encodeArduinoTimeline(p, narrow, 40).estimate.warnings, []);

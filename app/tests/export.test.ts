@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { firmware } from "../scripts/firmware";
 import { demonstration } from "../core/demonstration";
 import { angle, commandedAngles, defaults, endpoint, frames, type Profile, type Servo } from "../core/hardware";
 import { blinkClip, dofs, newProject, preset, rest, type Project } from "../core/model";
@@ -17,13 +17,12 @@ import {
 
 const date = "2026-12-10T12:00:00Z";
 const profile = defaults();
-const firmware = readFileSync(
-  new URL(
-    "../firmware/robot_head_nano/robot_head_nano.ino",
-    import.meta.url,
-  ),
-  "utf8",
-);
+test("both sketches inline exactly one common driver with no local includes", () => {
+  for (const source of Object.values(firmware)) {
+    assert.doesNotMatch(source, /#include "/);
+    assert.equal(source.match(/bool setAngle\(/g)?.length, 1);
+  }
+});
 
 function readGroups(bytes: number[]) {
   const groups = [];
@@ -89,8 +88,8 @@ function checkCalibratedSweep(hardware: Profile, expected: (servo: Servo, value:
     }
   }
   assert.equal(next, groups.length);
-  for (const source of [generateStandaloneArduino(show, hardware, options, date, encoded),
-    generateRealtimeArduino(show, hardware, firmware, date)]) {
+  for (const source of [generateStandaloneArduino(firmware, hardware, date, options, encoded),
+    generateRealtimeArduino(firmware, hardware, date)]) {
     for (const s of hardware.servos)
       assert.ok(source.includes(`(${s.id})  ${s.min} / ${expected(s, rest[s.dof])} / ${s.max}°`));
   }
@@ -139,13 +138,14 @@ test("one-degree lid closure exports Home and the closed stop while ambiguous ga
   Object.assign(lid, { min: 81, max: 83, home: 82, reverse: false });
   const clip = preset("Close lids", { lid_tl: 0 }, 100);
   const show = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
-  const { restPose, events } = encodeArduinoTimeline(show, hardware, 50);
+  const timeline = encodeArduinoTimeline(show, hardware, 50);
+  const { restPose, events } = timeline;
   assert.equal(restPose[hardware.servos.indexOf(lid) * 2 + 1], 82);
   assert.equal(readGroups(events).at(-1)!.pairs.get(lid.ch), 81);
   const gaze = hardware.servos.find(s => s.dof === "gaze_ud")!;
   Object.assign(gaze, { min: 81, max: 82, home: 81 });
-  assert.throws(() => generateStandaloneArduino(show, hardware, options, date), /gaze_ud/);
-  assert.throws(() => generateRealtimeArduino(show, hardware, firmware, date), /gaze_ud/);
+  assert.throws(() => generateStandaloneArduino(firmware, hardware, date, options, timeline), /gaze_ud/);
+  assert.throws(() => generateRealtimeArduino(firmware, hardware, date), /gaze_ud/);
 });
 
 function gazeLoop() {
@@ -249,7 +249,7 @@ test("64-point circles coalesce same-millisecond turns and count oversized shows
   const encoded = encodeArduinoTimeline(show, profile, 100);
   assert.ok(encoded.estimate.progmemBytes > encoded.estimate.maxFlashBytes);
   assert.ok(encoded.events.length <= encoded.estimate.maxFlashBytes);
-  assert.throws(() => generateStandaloneArduino(show, profile, { ...options, sampleMs: 100 }, date, encoded), /Not enough Nano flash/);
+  assert.throws(() => generateStandaloneArduino(firmware, profile, date, { ...options, sampleMs: 100 }, encoded), /Not enough Nano flash/);
 });
 
 test("reusing Studio motion keeps all Nano samples and the soundtrack tail identical", () => {
@@ -270,11 +270,8 @@ test("sampled demonstration decodes to Studio physical poses at every sample and
   })!;
   const byteCounts = new Set<number>();
   for (const sampleMs of [40, 50, 80, 100] as const) {
-    const { events, restPose, estimate } = encodeArduinoTimeline(
-      project,
-      profile,
-      sampleMs,
-    );
+    const timeline = encodeArduinoTimeline(project, profile, sampleMs);
+    const { events, restPose, estimate } = timeline;
     const groups = readGroups(events);
     assert.equal(groups.at(-1)!.time, estimate.totalMs);
     assert.equal(groups.length, estimate.eventGroupCount);
@@ -302,12 +299,7 @@ test("sampled demonstration decodes to Studio physical poses at every sample and
     assert.equal(groups.reduce((sum, group) => sum + group.pairs.size, 0), estimate.channelWriteCount);
     assert.equal(estimate.progmemBytes, events.length + restPose.length + 6);
     assert.ok(estimate.fitsNano);
-    const source = generateStandaloneArduino(
-      project,
-      profile,
-      { ...options, sampleMs },
-      date,
-    );
+    const source = generateStandaloneArduino(firmware, profile, date, { ...options, sampleMs }, timeline);
     for (const [name, bytes] of [
       ["EVENTS", events],
       ["REST_POSE", restPose],
@@ -351,12 +343,7 @@ test("empty timeline emits calibrated rest and a valid zero-time terminal group"
   assert.equal(compiled.estimate.channelWriteCount, 0);
   assert.ok(compiled.estimate.warnings.some((w) => w.includes("Empty timeline")));
   assert.match(
-    generateStandaloneArduino(
-      project,
-      profile,
-      { ...options, loop: true },
-      date,
-    ),
+    generateStandaloneArduino(firmware, profile, date, { ...options, loop: true }, compiled),
     /LOOP_SHOW PROGMEM = 0;/,
   );
 });
@@ -436,20 +423,13 @@ test("long idle estimates stay bounded and reject an unrepresentable total", () 
 
 test("startup options select auto delay or debounced D2 with serial control in either mode", () => {
   const project = withJaw(0, 1000);
-  const auto = generateStandaloneArduino(project, profile, options, date);
+  const timeline = encodeArduinoTimeline(project, profile, options.sampleMs);
+  const auto = generateStandaloneArduino(firmware, profile, date, options, timeline);
   assert.match(auto, /START_DELAY_MS PROGMEM = 1000UL/);
   assert.match(auto, /AUTO_START PROGMEM = 1/);
-  const trigger = generateStandaloneArduino(
-    project,
-    profile,
-    {
-      ...options,
-      startMode: "trigger",
-      loop: true,
-      includeSerialControl: false,
-    },
-    date,
-  );
+  const trigger = generateStandaloneArduino(firmware, profile, date, {
+    ...options, startMode: "trigger", loop: true, includeSerialControl: false,
+  }, timeline);
   assert.match(trigger, /AUTO_START PROGMEM = 0/);
   assert.match(trigger, /LOOP_SHOW PROGMEM = 1/);
   assert.match(trigger, /pinMode\(2, INPUT_PULLUP\)/);
@@ -461,12 +441,7 @@ test("startup options select auto delay or debounced D2 with serial control in e
   }
   assert.throws(
     () =>
-      generateStandaloneArduino(
-        project,
-        profile,
-        { ...options, startDelayMs: NaN },
-        date,
-      ),
+      generateStandaloneArduino(firmware, profile, date, { ...options, startDelayMs: NaN }, timeline),
     /delay/,
   );
 });
@@ -500,12 +475,8 @@ test("oversized timeline has an exact byte count and blocks Nano export", () => 
   assert.match(estimate.warnings.join(" "), /Increase the sample interval or shorten/);
   assert.throws(
     () =>
-      generateStandaloneArduino(
-        show,
-        profile,
-        { ...options, sampleMs: 40 },
-        date,
-      ),
+      generateStandaloneArduino(firmware, profile, date, { ...options, sampleMs: 40 },
+        encodeArduinoTimeline(show, profile, 40)),
     /Not enough Nano flash/,
   );
 });
@@ -513,13 +484,12 @@ test("oversized timeline has an exact byte count and blocks Nano export", () => 
 test("realtime sketch retains the Studio protocol and bakes both addresses", () => {
   const custom = defaults();
   custom.addresses = [0x42, 0x45];
-  const project = { ...demonstration(), name: "hello */\n#error injected" };
-  const source = generateRealtimeArduino(project, custom, firmware, date);
+  const source = generateRealtimeArduino(firmware, custom, date);
   assert.match(source, /address\[2\] = \{0x42, 0x45\}/);
   assert.match(source, /PWM:500-2500,CAL:2/);
   assert.match(source, /OK:CALBEGIN,/);
   assert.match(source, /OK:CAL,/);
-  assert.ok(source.endsWith(firmware.replace("{0x40, 0x41}", "{0x42, 0x45}")));
+  assert.ok(source.endsWith(firmware.live.replace("{0x40, 0x41}", "{0x42, 0x45}")));
   assert.doesNotMatch(source, /^#error/m);
   assert.equal(source.match(/^ \* B[01] CH\d\d /gm)?.length, 21);
 });
@@ -589,8 +559,9 @@ test("both exported sketch headers include power isolation, A0 checks and per-se
   p.audioPath = "原文件/音乐.ogg";
   const original = structuredClone(p);
   const unsafeDate = "*/\n#error injected";
-  for (const source of [generateStandaloneArduino(p, profile, options, unsafeDate),
-    generateRealtimeArduino(p, profile, firmware, unsafeDate)]) {
+  for (const source of [generateStandaloneArduino(firmware, profile, unsafeDate, options,
+    encodeArduinoTimeline(p, profile, options.sampleMs)),
+    generateRealtimeArduino(firmware, profile, unsafeDate)]) {
     assert.deepEqual(p, original);
     assert.doesNotMatch(source, /\p{Script=Han}|#error injected|Center at 50%/u);
     const header = source.slice(0, source.indexOf("*/"));

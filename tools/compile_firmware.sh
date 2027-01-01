@@ -7,4 +7,7 @@ export ARDUINO_DIRECTORIES_USER="$PWD/.cache/arduino/user"
 export ARDUINO_BUILD_CACHE_PATH="$PWD/.cache/arduino/build"
 export TMPDIR="$PWD/.cache/tmp"
 mkdir -p "$TMPDIR"
-arduino-cli compile --fqbn arduino:avr:nano --build-path "$PWD/.cache/arduino/nano" app/firmware/robot_head_nano
+sketch="$PWD/.cache/arduino/live"
+mkdir -p "$sketch"
+cp firmware/live/live.ino firmware/common/pca9685.h "$sketch/"
+arduino-cli compile --fqbn arduino:avr:nano --build-path "$PWD/.cache/arduino/nano" "$sketch"

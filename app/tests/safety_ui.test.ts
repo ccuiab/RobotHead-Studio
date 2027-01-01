@@ -73,7 +73,7 @@ test("review persists visibly in calibration and recovery controls are reachable
 
 test("a locked export dialog disables both copy and save while retaining the connected STOP", () => {
   const render = (allowed: boolean) => renderToStaticMarkup(createElement(ExportDialog, {
-    motion:compileTimeline(newProject()), profile:defaults(), firmwareSource:"", soundtrackMs:0, allowed,
+    motion:compileTimeline(newProject()), profile:defaults(), firmware:{ live:"", standalone:"" }, soundtrackMs:0, allowed,
     close:noop, notify:noop, onStop:noop,
   }));
   assert.match(render(true), />Standalone Firmware<\/button>.*>Live Firmware<\/button>/s);

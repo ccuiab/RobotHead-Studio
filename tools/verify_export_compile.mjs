@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -19,7 +19,7 @@ const { saveArduinoSketch } = loadTS("../app/electron/arduinoSketch.ts", import.
 const {
   generateStandaloneArduino,
   generateRealtimeArduino,
-  estimateArduinoExport,
+  encodeArduinoTimeline,
   defaultArduinoOptions,
   realtimeMemory,
 } = loadTS("../app/core/arduinoExport.ts", import.meta.url);
@@ -27,10 +27,7 @@ const {
 const project = demonstration(),
   profile = defaults(),
   date = new Date().toISOString();
-const firmware = await readFile(
-  join(root, "app/firmware/robot_head_nano/robot_head_nano.ino"),
-  "utf8",
-);
+const { firmware } = loadTS("../app/scripts/firmware.ts", import.meta.url);
 const repo =
   basename(dirname(root)) === ".worktrees" ? resolve(root, "../..") : root;
 const cache = join(repo, ".cache/arduino");
@@ -100,13 +97,14 @@ try {
     ["trigger_loop", project, remapped, { ...defaultArduinoOptions, startMode: "trigger", loop: true, sampleMs: 40 }],
     ["empty", newProject(), profile, defaultArduinoOptions],
   ]) {
-    const estimate = estimateArduinoExport(show, hardware, options);
-    await verify(mode, generateStandaloneArduino(show, hardware, options, date), {
+    const timeline = encodeArduinoTimeline(show, hardware, options.sampleMs);
+    const { estimate } = timeline;
+    await verify(mode, generateStandaloneArduino(firmware, hardware, date, options, timeline), {
       flash: estimate.estimatedFlashBytes, sram: estimate.estimatedSramBytes,
     });
     console.log(`  PROGMEM ${estimate.progmemBytes} B; estimate matches compiled sections`);
   }
-  await verify("realtime", generateRealtimeArduino(project, remapped, firmware, date), realtimeMemory);
+  await verify("realtime", generateRealtimeArduino(firmware, remapped, date), realtimeMemory);
 } finally {
   await rm(check, { recursive: true, force: true });
 }

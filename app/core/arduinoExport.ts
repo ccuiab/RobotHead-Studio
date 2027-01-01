@@ -1,7 +1,11 @@
 import { angle, servoName, validProfile, type Profile } from "./hardware";
 import { compileTimeline, type Motion } from "./motion";
 import { rest, type Pose, type Project } from "./model";
-import { arduinoPlayer } from "./arduinoPlayer";
+
+export interface Firmware {
+  live: string;
+  standalone: string;
+}
 
 export interface ArduinoExportOptions {
   sampleMs: 40 | 50 | 80 | 100;
@@ -25,7 +29,7 @@ const maxFlashBytes = 30720;
 // Measured on arduino:avr 1.8.8 (Nano, ATmega328P) by tools/verify_export_compile.mjs.
 const playerFlashBytes = 6614;
 const estimatedSramBytes = 440;
-export const realtimeMemory = { flash: 8838, sram: 628 };
+export const realtimeMemory = { flash: 8708, sram: 628 };
 const optionBytes = 6; // uint32_t delay and two uint8_t flags
 
 export function encodeArduinoTimeline(
@@ -216,11 +220,11 @@ function byteTable(name: string, bytes: number[]) {
 }
 
 export function generateStandaloneArduino(
-  project: Project,
+  firmware: Firmware,
   profile: Profile,
-  options: ArduinoExportOptions,
   exportedAt: string,
-  timeline = encodeArduinoTimeline(project, profile, options.sampleMs),
+  options: ArduinoExportOptions,
+  timeline: ReturnType<typeof encodeArduinoTimeline>,
 ) {
   if (!timeline.estimate.fitsNano) throw Error(timeline.estimate.warnings[0]);
   const auto = options.startMode === "auto";
@@ -253,21 +257,20 @@ export function generateStandaloneArduino(
     "// Delay: 0-2 bytes, little-endian. Zero bytes means one sample interval.",
     "// Run: length minus one (high 3 bits), first channel (low 5), then one angle per channel.",
     byteTable("EVENTS", timeline.events),
-    arduinoPlayer,
+    firmware.standalone,
   ].join("\n");
 }
 
 export function generateRealtimeArduino(
-  _project: Project,
+  { live }: Firmware,
   profile: Profile,
-  firmwareSource: string,
   exportedAt: string,
 ) {
   profile = validProfile(profile);
   const addressDeclaration = /^(\s*uint8_t\s+address\[2\]\s*=\s*)\{[^}]+\}/m;
-  if (!addressDeclaration.test(firmwareSource))
+  if (!addressDeclaration.test(live))
     throw Error("Board addresses missing from live firmware.");
-  const firmware = firmwareSource.replace(
+  const firmware = live.replace(
     addressDeclaration,
     `$1{${profile.addresses.map(hexAddress).join(", ")}}`,
   );

@@ -12,12 +12,13 @@ import {
   hexAddress,
   realtimeMemory,
   type ArduinoExportOptions,
+  type Firmware,
 } from "../core/arduinoExport";
 
 type Props = {
   motion: Motion;
   profile: Profile;
-  firmwareSource: string;
+  firmware: Firmware;
   soundtrackMs: number;
   allowed: boolean;
   onStop?: () => void;
@@ -28,7 +29,7 @@ type Props = {
 export default function ExportDialog({
   motion,
   profile,
-  firmwareSource,
+  firmware,
   soundtrackMs,
   allowed, onStop,
   close,
@@ -61,22 +62,10 @@ export default function ExportDialog({
       options.startDelayMs <= 0xffffffff);
   const content = useMemo(() => {
     if (!allowed) return "";
-    if (!timeline)
-      return generateRealtimeArduino(
-        project,
-        profile,
-        firmwareSource,
-        exportedAt,
-      );
+    if (!timeline) return generateRealtimeArduino(firmware, profile, exportedAt);
     if (!timeline.estimate.fitsNano || !validDelay) return "";
-    return generateStandaloneArduino(
-      project,
-      profile,
-      options,
-      exportedAt,
-      timeline,
-    );
-  }, [allowed, timeline, project, profile, firmwareSource, options, exportedAt, validDelay]);
+    return generateStandaloneArduino(firmware, profile, exportedAt, options, timeline);
+  }, [allowed, timeline, profile, firmware, options, exportedAt, validDelay]);
   // Realtime carries only the serial firmware. Reference measured by verify_export_compile.
   const flash = estimate?.estimatedFlashBytes ?? realtimeMemory.flash;
   const percent = (flash / 30720) * 100;

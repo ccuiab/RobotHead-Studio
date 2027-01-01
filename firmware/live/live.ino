@@ -6,19 +6,13 @@
 // 5–6V servo supply on V+ and common GND with the Nano and both boards.
 // With power OFF, check A0 jumpers (factory B0 = 0x40, B1 = 0x41) before connecting V+.
 // Verify each calibrated rest command with horns removed before fitting the linkage.
-const uint8_t MODE1 = 0, PRESCALE = 0xFE, LED0 = 6;
 uint8_t address[2] = {0x40, 0x41};
+#include "pca9685.h"
+
 bool ready[2], stopped = true, homing, calibrating, overflow, invalidLine;
 uint8_t expectedMask, homedMask, calibratedBoards;
 char input[144]; // 16 channel assignments fit in a single board frame
 uint8_t used = 0;
-
-bool writeReg(uint8_t b, uint8_t reg, uint8_t value) {
-  Wire.beginTransmission(address[b]);
-  Wire.write(reg);
-  Wire.write(value);
-  return Wire.endTransmission() == 0;
-}
 
 void lockMotion() {
   stopped = true;
@@ -38,12 +32,6 @@ void probe(uint8_t b) {
   if (address[b] == 0x70) { ready[b] = false; return; }
   Wire.beginTransmission(address[b]);
   ready[b] = Wire.endTransmission() == 0;
-}
-
-bool selectRegister(uint8_t b, uint8_t reg) {
-  Wire.beginTransmission(address[b]);
-  Wire.write(reg);
-  return Wire.endTransmission() == 0;
 }
 
 bool readSelected(uint8_t b, uint8_t &value) {
@@ -128,16 +116,6 @@ bool number(char *&p, long &value, char delimiter, uint8_t base = 10) {
   if (end == p || *end != delimiter) return false;
   p = end + (delimiter != 0);
   return true;
-}
-
-bool setAngle(uint8_t b, uint8_t ch, long angle) {
-  long us = map(constrain(angle, 0L, 180L), 0, 180, 500, 2500);
-  uint16_t ticks = us * 4096L * 50 / 1000000L;
-  Wire.beginTransmission(address[b]);
-  Wire.write(LED0 + ch * 4);
-  Wire.write((uint8_t)0); Wire.write((uint8_t)0);
-  Wire.write((uint8_t)ticks); Wire.write((uint8_t)(ticks >> 8));
-  return Wire.endTransmission() == 0;
 }
 
 // Validate the decimal request ID without AVR strtol's saturation on overflow.

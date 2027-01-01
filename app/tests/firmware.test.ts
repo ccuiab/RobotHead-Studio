@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
-import { arduinoPlayer } from "../core/arduinoPlayer";
+import { firmware } from "../scripts/firmware";
 
 const scratch = mkdtempSync(join(tmpdir(), "nano-wire-"));
 const harness = resolve("tests/firmware");
@@ -15,6 +15,7 @@ function run(bin: string, args: string[]) {
   assert.equal(result.status, 0, result.stderr || String(result.signal));
 }
 before(() => {
+  writeFileSync(join(scratch, "robot_head_nano.ino"), firmware.live);
   for (const variant of ["live", "auto", "trigger", "single", "timing", "alternate"]) {
     // The one-board fixture exercises the player's channel-derived mask independently
     // of Studio's 21-channel, two-board profile validator.
@@ -26,10 +27,10 @@ before(() => {
       "const uint8_t EVENTS[] = {" + (variant === "timing"
         ? "40, 1,32,110,80, 33,3,16,95, 65,88,2,0,90"
         : "40, 2,0,110,16,80") + "};",
-      arduinoPlayer,
+      firmware.standalone,
     ].join("\n"));
     run(compiler, ["-std=c++17", "-I", harness, "-I", scratch,
-      "-I", resolve("firmware/robot_head_nano"), ...(variant === "live" ? ["-DLIVE"] : []),
+      ...(variant === "live" ? ["-DLIVE"] : []),
       join(harness, "exercise.cpp"), "-o", join(scratch, variant)]);
   }
 });

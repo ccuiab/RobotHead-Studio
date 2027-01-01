@@ -1,5 +1,6 @@
-// Runtime shared by all standalone sketches. Configuration and motion data live in flash.
-export const arduinoPlayer = String.raw`
+// The exported sketch supplies the options and packed motion tables in flash.
+#include "pca9685.h"
+
 enum PlayerState : uint8_t { IDLE, AUTO_WAIT, PLAYING, PAUSED, STOPPED };
 PlayerState state = IDLE;
 bool ready[2];
@@ -10,22 +11,6 @@ bool rawButton, stableButton;
 char command[8];
 uint8_t used;
 bool overflow;
-
-void beginRegister(uint8_t board, uint8_t reg) {
-  Wire.beginTransmission(address[board]);
-  Wire.write(reg);
-}
-
-bool writeReg(uint8_t board, uint8_t reg, uint8_t value) {
-  beginRegister(board, reg);
-  Wire.write(value);
-  return Wire.endTransmission() == 0;
-}
-
-bool selectRegister(uint8_t b, uint8_t reg) {
-  beginRegister(b, reg);
-  return Wire.endTransmission() == 0;
-}
 
 // A shared responder would have its pointer moved from PRE_SCALE to MODE2.
 // Test both directions before configuring either board, outside the show clock.
@@ -64,14 +49,7 @@ bool boardFault(uint8_t b) {
 
 bool writeAngle(uint8_t boardAndCh, uint8_t angle) {
   uint8_t b = boardAndCh >> 4;
-  if (!ready[b]) return boardFault(b);
-  // Preserve both truncations: 0..180 degrees -> 500..2500 us -> 50 Hz PWM.
-  uint16_t us = 500 + (uint16_t)angle * 100 / 9;
-  uint16_t ticks = us * 128UL / 625;  // 4096 * 50 / 1000000
-  beginRegister(b, 6 + 4 * (boardAndCh & 15));
-  Wire.write((uint8_t)0); Wire.write((uint8_t)0);
-  Wire.write((uint8_t)ticks); Wire.write((uint8_t)(ticks >> 8));
-  if (Wire.endTransmission() != 0) return boardFault(b);
+  if (!ready[b] || !setAngle(b, boardAndCh & 15, angle)) return boardFault(b);
   return true;
 }
 
@@ -211,4 +189,3 @@ void loop() {
   if (!pgm_read_byte(&AUTO_START)) readTrigger();
   tickPlayer();
 }
-`;
