@@ -1,4 +1,4 @@
-import { angle, curveMid, type Profile, type Servo } from "./hardware";
+import { angle, curveMid, defaults, type Profile, type Servo } from "./hardware";
 import { servoSpecs } from "./servoSpecs";
 import {
   clamp, cleanMs, clipTracks, groups, instanceKey, itemStepTimings, placedSteps, rest, trackOf,
@@ -108,6 +108,17 @@ function transitions(p: Project, startPose = rest) {
   }
   return lanes;
 }
+// Last transition at or before this instant, shared by sampling and contact attribution.
+export function transitionIndex(lane: readonly Transition[], ms: number) {
+  let low = 0, high = lane.length;
+  while (low < high) {
+    const index = (low + high) >>> 1;
+    if (lane[index].start <= ms) low = index + 1;
+    else high = index;
+  }
+  return low - 1;
+}
+
 // An explicit base pose can still precede the optional hardware profile.
 export function compileTimeline(
   p: Project,
@@ -120,19 +131,18 @@ export function compileTimeline(
   function poseAt(ms: number): Pose {
     const pose = { ...basePose };
     for (const [d, lane] of lanes) {
-      let lo = 0,
-        hi = lane.length;
-      while (lo < hi) {
-        const mid = Math.floor((lo + hi) / 2);
-        if (lane[mid].start <= ms) lo = mid + 1;
-        else hi = mid;
-      }
-      if (lo) pose[d] = valueAt(lane[lo - 1], ms);
+      const index = transitionIndex(lane, ms);
+      if (index >= 0) pose[d] = valueAt(lane[index], ms);
     }
     return followLids(pose, p.follow);
   }
-  return Object.assign(poseAt, { follow: p.follow, profile, lanes: lanes as ReadonlyMap<Dof, readonly Transition[]> });
+  return Object.assign(poseAt, {
+    project: p, basePose, follow: p.follow, profile,
+    lanes: lanes as ReadonlyMap<Dof, readonly Transition[]>,
+  });
 }
+export type Motion = ReturnType<typeof compileTimeline>;
+
 export function evaluateTimeline(p: Project, ms: number, profile?: Profile): Pose {
   return compileTimeline(p, profile)(ms);
 }
@@ -281,7 +291,7 @@ function mappedPeak(servo: Servo, a: number, b: number, f: number, g: number) {
 }
 
 function lidSpeeds(
-  lanes: Map<Dof, Transition[]>, base: Pose, servo: Servo, follow: boolean,
+  lanes: Motion["lanes"], base: Pose, servo: Servo, follow: boolean,
   record: (source: Transition, peak: number, travel: number) => void,
 ) {
   const gaze = follow ? lanes.get("gaze_ud") ?? [] : [];
@@ -325,6 +335,12 @@ export function evaluateTimelineDiagnostics(
   profile: Profile,
   startPose = rest,
 ) {
+  return diagnoseMotion(compileTimeline(p, startPose, profile));
+}
+
+// Use the exact project, calibration and baseline that produced the visible motion.
+export function diagnoseMotion(motion: Motion) {
+  const { project: p, profile = defaults(), basePose: startPose, lanes } = motion;
   const violations: LimitViolation[] = [],
     speedWarnings: SpeedWarning[] = [];
   const speeds = new Map<string, SpeedInfo>();
@@ -333,7 +349,6 @@ export function evaluateTimelineDiagnostics(
     const timings = itemStepTimings(clips.get(item.clipId)!, item);
     return [item.id, { timings, minima: timings.map(t => stationaryMinimum(t.durationMs)) }];
   }));
-  const lanes = transitions(p, startPose);
   function measure(s: Transition, m: Servo, travelDeg: number, degPerSec: number) {
     const itemId = s.item.id;
     const info = speeds.get(itemId) ?? { peakDegPerSec: 0, maxLimitDegPerSec: 0, overSpeed: false };

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Cpu, Download, X } from "lucide-react";
-import type { Project } from "../core/model";
+import type { Motion } from "../core/motion";
 import { profileWarning, type Profile } from "../core/hardware";
 import EmergencyStop from "./EmergencyStop";
 import {
@@ -15,7 +15,7 @@ import {
 } from "../core/arduinoExport";
 
 type Props = {
-  project: Project;
+  motion: Motion;
   profile: Profile;
   firmwareSource: string;
   soundtrackMs: number;
@@ -26,7 +26,7 @@ type Props = {
 };
 
 export default function ExportDialog({
-  project,
+  motion,
   profile,
   firmwareSource,
   soundtrackMs,
@@ -34,6 +34,7 @@ export default function ExportDialog({
   close,
   notify,
 }: Props) {
+  const { project } = motion;
   const dialog = useRef<HTMLDialogElement>(null);
   const [standalone, setStandalone] = useState(true);
   const [options, setOptions] = useState(defaultArduinoOptions);
@@ -49,8 +50,8 @@ export default function ExportDialog({
   const timeline = useMemo(
     () =>
       allowed && standalone &&
-      encodeArduinoTimeline(project, profile, options.sampleMs, soundtrackMs),
-    [allowed, project, profile, options.sampleMs, standalone, soundtrackMs],
+      encodeArduinoTimeline(motion, profile, options.sampleMs, soundtrackMs),
+    [allowed, motion, profile, options.sampleMs, standalone, soundtrackMs],
   );
   const estimate = timeline ? timeline.estimate : null;
   const validDelay =

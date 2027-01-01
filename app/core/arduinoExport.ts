@@ -1,5 +1,5 @@
 import { angle, servoName, validProfile, type Profile } from "./hardware";
-import { compileTimeline } from "./motion";
+import { compileTimeline, type Motion } from "./motion";
 import { rest, type Pose, type Project } from "./model";
 import { arduinoPlayer } from "./arduinoPlayer";
 
@@ -29,7 +29,7 @@ export const realtimeMemory = { flash: 8838, sram: 628 };
 const optionBytes = 6; // uint32_t delay and two uint8_t flags
 
 export function encodeArduinoTimeline(
-  project: Project,
+  source: Project | Motion,
   profile: Profile,
   sampleMs: ArduinoExportOptions["sampleMs"],
   soundtrackMs = 0,
@@ -38,6 +38,8 @@ export function encodeArduinoTimeline(
   if (![40, 50, 80, 100].includes(sampleMs)) throw Error("Invalid sample interval.");
   if (!Number.isFinite(soundtrackMs) || soundtrackMs < 0)
     throw Error("Invalid audio duration.");
+  const poseAt = typeof source === "function" ? source : compileTimeline(source, profile);
+  const project = poseAt.project;
   const totalMs = Math.ceil(
     project.items.reduce(
       (end, item) => Math.max(end, item.startMs + item.durationMs),
@@ -84,7 +86,6 @@ export function encodeArduinoTimeline(
   }
 
   // Keep the sample grid anchored at zero, even across long empty stretches.
-  const poseAt = compileTimeline(project, profile);
   const boundaries = new Set<number>();
   const ramps: { start: number; end: number }[] = [];
   for (const lane of poseAt.lanes.values()) {

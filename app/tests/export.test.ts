@@ -252,6 +252,16 @@ test("64-point circles coalesce same-millisecond turns and count oversized shows
   assert.throws(() => generateStandaloneArduino(show, profile, { ...options, sampleMs: 100 }, date, encoded), /Not enough Nano flash/);
 });
 
+test("reusing Studio motion keeps all Nano samples and the soundtrack tail identical", () => {
+  const project = { ...demonstration(), follow: true };
+  const motion = compileTimeline(project, profile);
+  const end = Math.max(...project.items.map(i => i.startMs + i.durationMs)) + 317;
+  for (const interval of [40, 50, 80, 100] as const) {
+    assert.deepEqual(encodeArduinoTimeline(motion, profile, interval, end),
+      encodeArduinoTimeline(project, profile, interval, end));
+  }
+});
+
 test("sampled demonstration decodes to Studio physical poses at every sample and at the off-grid end", () => {
   const demo = demonstration();
   const last = demo.items.at(-1)!;

@@ -35,7 +35,7 @@ import {
   type Track,
 } from "../core/model";
 import { insertClip, storeClip } from "../core/timeline";
-import { compileTimeline, compileClip, evaluateTimelineDiagnostics } from "../core/motion";
+import { compileTimeline, compileClip, diagnoseMotion } from "../core/motion";
 import {
   defaults,
   frames,
@@ -120,8 +120,12 @@ function Studio() {
   const currentEditor = useRef(editor);
   const [dragProject, setDragProject] = useState<Project | null>(null);
   const [view, setView] = useState<ViewportSource>(timelineView);
-  const shownProject = dragProject ?? p;
-  const timelineAt = useMemo(() => compileTimeline(shownProject, profile), [shownProject, profile]);
+  // Drag previews can change the visible pose but never the playback/export source.
+  const motion = useMemo(() => compileTimeline(p, profile), [p, profile]);
+  const diagnostics = useMemo(() => diagnoseMotion(motion), [motion]);
+  const ghost = useMemo(() => dragProject && dragProject !== p
+    ? compileTimeline(dragProject, profile) : null, [dragProject, p, profile]);
+  const timelineAt = ghost ?? motion;
   const interferences = useMemo(() => timelineInterferences(timelineAt), [timelineAt]);
   const pose = useMemo(() => {
     if (view.kind === "clip") return view.pose;
@@ -587,7 +591,7 @@ function Studio() {
         source.current = s;
       }
     }
-    const poseAt = compileTimeline(timeline, profile);
+    const poseAt = timeline === motion.project ? motion : compileTimeline(timeline, profile);
     // The playback clock drives the live canvas and two marker nodes. Only
     // commit React's editing position at the boundaries of a run.
     setClock(from);
@@ -623,7 +627,6 @@ function Studio() {
       paint(t);
     }, from);
   }
-  const diagnostics = useMemo(() => evaluateTimelineDiagnostics(p, profile), [p, profile]);
   const modelProfile = hardwareOpen && hardwareEdits.preview ? hardwareEdits.preview : profile;
   const calibrationAngles = !port ? noCommands : emergency ? calibration.angles : lastAngles.current;
   const overLimitServoIds = useMemo(() => [
@@ -1030,7 +1033,7 @@ function Studio() {
           inspectInterference={inspectInterference}
           selectedId={selectedItemId}
           onSelectItem={selectTimelineItem}
-          ghost={dragProject !== p ? dragProject : null}
+          ghost={ghost}
           onDragProject={next => { if (doc.current === p) setDragProject(next); }}
           switching={switching || hardwareOpen}
           p={p}
@@ -1086,7 +1089,7 @@ function Studio() {
       </div>
       {exportOpen && (
         <ExportDialog
-          project={p}
+          motion={motion}
           firmwareSource={firmwareSource}
           soundtrackMs={(wave?.buffer.duration ?? 0) * 1000}
           profile={profile}

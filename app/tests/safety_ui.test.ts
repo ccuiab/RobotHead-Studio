@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Group } from "three";
 import { commandedAngles, defaults, frames, loadProfileData } from "../core/hardware";
+import { compileTimeline } from "../core/motion";
 import { newProject, rest } from "../core/model";
 import Hardware from "../src/Hardware";
 import EmergencyStop from "../src/EmergencyStop";
@@ -72,7 +73,7 @@ test("review persists visibly in calibration and recovery controls are reachable
 
 test("a locked export dialog disables both copy and save while retaining the connected STOP", () => {
   const render = (allowed: boolean) => renderToStaticMarkup(createElement(ExportDialog, {
-    project:newProject(), profile:defaults(), firmwareSource:"", soundtrackMs:0, allowed,
+    motion:compileTimeline(newProject()), profile:defaults(), firmwareSource:"", soundtrackMs:0, allowed,
     close:noop, notify:noop, onStop:noop,
   }));
   assert.match(render(true), />Standalone Firmware<\/button>.*>Live Firmware<\/button>/s);

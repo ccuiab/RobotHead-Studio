@@ -1,3 +1,4 @@
+import { timelineInterferences } from "../core/interference";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -405,7 +406,8 @@ function renderTimeline(p: Project, selectedId: string | null = null, showPlayhe
       p,
       selectedId,
       onSelectItem: noop,
-      ghost,
+      ghost: ghost && compileTimeline(ghost, profile),
+      interferences: timelineInterferences(compileTimeline(ghost ?? p, profile)),
       onDragProject: noop,
       profile,
       diagnostics: evaluateTimelineDiagnostics(p, profile),

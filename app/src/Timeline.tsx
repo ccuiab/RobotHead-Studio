@@ -21,7 +21,7 @@ import {
   type Clip,
   type Item,
 } from "../core/model";
-import { compileTimeline, type MinDurationInfo, evaluateTimelineDiagnostics } from "../core/motion";
+import { diagnoseMotion, type MinDurationInfo, type Motion } from "../core/motion";
 import {
   moveOrResizeInstance,
   dragInstanceDivider,
@@ -36,7 +36,7 @@ import {
   deleteInstance,
 } from "../core/timeline";
 import { servoName, type Profile } from "../core/hardware";
-import { inspectionTime, timelineInterferences, type Interference } from "../core/interference";
+import { inspectionTime, type Interference } from "../core/interference";
 import { trackColor, TrackBadges, TimeInput } from "./Editor";
 export interface Wave {
   path: string;
@@ -78,8 +78,8 @@ export const timecode = (ms: number) => {
 type Props = {
   p: Project;
   profile: Profile;
-  diagnostics: ReturnType<typeof evaluateTimelineDiagnostics>;
-  interferences?: Interference[];
+  diagnostics: ReturnType<typeof diagnoseMotion>;
+  interferences: Interference[];
   inspectInterference?: (ms: number) => void;
   wave: Wave | null;
   time: number;
@@ -98,7 +98,7 @@ type Props = {
   notify: (s: string) => void;
   selectedId: string | null;
   onSelectItem: (item: Item | null, intent: "press" | "activate") => void;
-  ghost: Project | null;
+  ghost: Motion | null;
   onDragProject: (project: Project | null) => void;
 };
 export function rulerWindow(
@@ -301,7 +301,7 @@ export default function Timeline({
       slider.removeEventListener("wheel", wheel);
     };
   }, [range, viewWidth, zoom]);
-  const shown = ghost ?? p;
+  const shown = ghost?.project ?? p;
   const visible = shown.items.find((i) => i.id === selectedId);
   const selectedKey = visible && instanceKey(visible);
   const clips = useMemo(
@@ -309,13 +309,12 @@ export default function Timeline({
     [p.clips],
   );
   const current = useMemo(
-    () => (ghost ? evaluateTimelineDiagnostics(ghost, profile) : diagnostics),
-    [ghost, profile, diagnostics],
+    () => (ghost ? diagnoseMotion(ghost) : diagnostics),
+    [ghost, diagnostics],
   );
   const clashes = useMemo(() => {
-    const issues = interferences ?? timelineInterferences(compileTimeline(shown, profile));
     const byItem = new Map<string, string[]>();
-    const events = issues.map(issue => {
+    const events = interferences.map(issue => {
       const actions = new Set(issue.sources.map(({ item, stepIndex }) => {
         const clip = clips.get(item.clipId)!;
         return clip.name + (clip.steps.length > 1 ? " #" + (stepIndex + 1) : "");
@@ -329,7 +328,7 @@ export default function Timeline({
       return { message, time: inspectionTime(issue) };
     });
     return { byItem, events: events.sort((a, b) => a.time - b.time) };
-  }, [shown, clips, interferences, profile]);
+  }, [clips, interferences]);
   const nextClash = clashes.events.find(e => e.time > time + 1e-6) ?? clashes.events[0];
   const notices = useMemo(() => {
     const byItem = new Map<string, { limit: boolean; messages: string[] }>();

@@ -2,7 +2,7 @@ import table from "./interferenceTable.json";
 import type { Profile, Servo } from "./hardware";
 import { crankDegrees } from "./modelCalibration";
 import { rest, type Dof, type Item, type Pose } from "./model";
-import { type compileTimeline } from "./motion";
+import { transitionIndex, type Motion } from "./motion";
 import { modelDegrees, modelInput, modelLimits } from "./modelTravel";
 
 const { axes } = table;
@@ -36,8 +36,9 @@ const contacts = { l: mechanisms("l"), r: mechanisms("r") };
 // At an exact node use its own measurement. In between, use both neighbors
 // so interpolating across a thin occupied cell cannot create a free path.
 function bracket(grid: number[], value: number) {
-  const i = grid.findIndex(v => v >= value - 1e-9);
-  if (i < 0) return [grid.length - 1];
+  let i = 0;
+  while (i < grid.length && grid[i] < value - 1e-9) i++;
+  if (i === grid.length) return [grid.length - 1];
   if (i === 0 || grid[i] <= value + 1e-9) return [i];
   // Prefer the pair from the closest measured pose when both cells hit.
   return grid[i] - value < value - grid[i - 1] ? [i, i - 1] : [i - 1, i];
@@ -79,25 +80,30 @@ function lookup(pose: Pose, custom: Map<Dof, Servo>, parts?: Set<string>) {
     parts?.add(table.parts[a]).add(table.parts[b]);
     return true;
   };
+  // Visit the closest cell first, including when highlighting a single pair of parts.
+  function hits(grid: number[][], rows: number[], columns: number[], angle?: number, opening = false) {
+    for (const i of rows) for (const j of columns)
+      if (hit(grid[i][j], angle, opening)) return true;
+    return false;
+  }
   const pan = bracket(axes.pan, deg("gaze_lr")), tilt = bracket(axes.tilt, deg("gaze_ud"));
   const jaw = deg("jaw_open");
   for (const side of sides) {
     const data = table[side], pair = contacts[side];
     const lid = deg(`lid_t${side}`);
-    if (pan.some(i => tilt.some(j => hit(data.eye[i][j], lid, true)))) result.push(pair.eye);
+    if (hits(data.eye, pan, tilt, lid, true)) result.push(pair.eye);
     const head = bracket(axes.head, deg(`brow_${side}_head`)), tail = bracket(axes.tail, deg(`brow_${side}_tail`));
-    if (head.some(i => tail.some(j => hit(data.brow[i][j], lid)))) result.push(pair.brow);
+    if (hits(data.brow, head, tail, lid)) result.push(pair.brow);
 
     const h = bracket(axes.upper, deg(`cheek_u${side}`)), w = bracket(axes.lower, deg(`cheek_l${side}`));
     const upper = deg(`lip_u${side}`), lower = bracket(axes.lip, deg(`lip_l${side}`));
-    if (h.some(i => w.some(j => hit(data.cheek[i][j])))) result.push(pair.cheek);
-    if (h.some(i => w.some(j => hit(data.upperLip[i][j], upper)))) result.push(pair.upperLip);
-    if (h.some(i => w.some(j => lower.some(k => hit(data.lowerLip[i][j][k], jaw))))) result.push(pair.lowerLip);
+    if (hits(data.cheek, h, w)) result.push(pair.cheek);
+    if (hits(data.upperLip, h, w, upper)) result.push(pair.upperLip);
+    if (h.some(i => hits(data.lowerLip[i], w, lower, jaw))) result.push(pair.lowerLip);
   }
   return result;
 }
 
-type Motion = ReturnType<typeof compileTimeline>;
 export interface Interference extends Contact {
   startMs: number;
   endMs: number;
@@ -197,21 +203,16 @@ function attribute(issue: Interference, at: Motion, ms: number, pose: Pose) {
   for (const d of keys) {
     const lane = at.lanes.get(d);
     if (!lane) continue;
-    let low = 0, high = lane.length;
-    while (low < high) {
-      const i = (low + high) >> 1;
-      if (lane[i].start <= ms) low = i + 1;
-      else high = i;
-    }
-    if (!low) continue;
-    const current = lane[low - 1];
+    const index = transitionIndex(lane, ms);
+    if (index < 0) continue;
+    const current = lane[index];
     const ramp = current.end > ms && current.from !== current.to;
     if (!ramp && current.to === rest[d]) continue;
     const include = ({ item, stepIndex }: typeof current) => {
       if (!issue.sources.some(s => s.item === item && s.stepIndex === stepIndex))
         issue.sources.push({ item, stepIndex });
     };
-    if (ramp && low > 1 && current.from !== rest[d]) include(lane[low - 2]);
+    if (ramp && index > 0 && current.from !== rest[d]) include(lane[index - 1]);
     include(current);
   }
 }
