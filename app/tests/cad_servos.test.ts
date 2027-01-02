@@ -213,7 +213,7 @@ test("servo specifications cover the factory calibration and the actual shaft me
   assert.deepEqual(Object.keys(servoSpecs).sort(), ids.slice().sort());
   assert.deepEqual(servoSpecList.map((s) => s.id), ids);
   const counts = { SG90: 0, MG90S: 0, MG996R: 0 };
-  const loadedLimits = { SG90: 400, MG90S: 450, MG996R: 250 };
+  const planningSpeeds = { SG90: 200, MG90S: 225, MG996R: 125 };
   const allHorns = new Map<string, number>();
   for (const { id, dof, min, mid, max } of profile.servos) {
     const spec = servoSpecs[id];
@@ -221,7 +221,7 @@ test("servo specifications cover the factory calibration and the actual shaft me
     assert.deepEqual([spec.safeMin, spec.safeMid, spec.safeMax], [min, mid, max]);
     const [lo, hi] = modelLimits[dof as Dof];
     assert.equal(spec.mechSpanDeg, hi - lo, id);
-    assert.equal(spec.maxDegPerSec, loadedLimits[spec.modelType], id);
+    assert.equal(spec.maxDegPerSec, planningSpeeds[spec.modelType], id);
     const frame = ["lip_ll", "lip_lr", "tongue_ud"].includes(id) ? "jaw_group" : id === "gaze_lr" ? "eye_pitch_yoke" : "skull_static";
     assert.equal(spec.parentFrame, frame);
     const body = index(`servo_${id}`), shaft = index(`servo_shaft_${id}`);

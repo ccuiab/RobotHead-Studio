@@ -33,11 +33,12 @@ const axes: Record<ServoSpec["cadAxis"], ServoSpec["axis"]> = {
   "+Z": [0, 1, 0],
 };
 
-// Conservative 5 V loaded limits, about 75–80% of TowerPro's 4.8 V no-load speeds.
-const loadedMaxDegPerSec: Record<ServoSpec["modelType"], number> = {
-  SG90: 400,
-  MG90S: 450,
-  MG996R: 250,
+// Planning speeds for a loaded head. These are tuning estimates, not measured
+// shaft speeds. At 25 Hz they budget 8°, 9° and 5° per nominal frame.
+const planningDegPerSec: Record<ServoSpec["modelType"], number> = {
+  SG90: 200,
+  MG90S: 225,
+  MG996R: 125,
 };
 
 const mounts: Record<string, Mount> = {
@@ -74,7 +75,7 @@ export const servoSpecList: ServoSpec[] = profile.servos.map(({ id, dof, min, mi
     safeMin: min, safeMid: mid, safeMax: max,
     cadZeroValue: modelInput(dof as Dof, id.startsWith("lid_") ? lidBindDeg : 0),
     mechSpanDeg: hi - lo, mechSign: sign > 0 ? 1 : -1,
-    maxDegPerSec: loadedMaxDegPerSec[modelType],
+    maxDegPerSec: planningDegPerSec[modelType],
     hornPart, mountNote,
   };
 });

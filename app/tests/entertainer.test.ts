@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { audioCandidates, savedAudioPath } from "../electron/audioPaths";
 import { encodeArduinoTimeline } from "../core/arduinoExport";
 import { DEMO_AUDIO, DEMO_DURATION_MS, demonstration } from "../core/demonstration";
-import { defaults } from "../core/hardware";
+import { angle, defaults } from "../core/hardware";
+import { servoSpecs } from "../core/servoSpecs";
 import { parseProjectJSON } from "../core/project";
 import { compileTimeline, evaluateTimelineDiagnostics } from "../core/motion";
 import { dofs, newProject, rest, sequentialSteps, setClipStepDuration, setClipStepGap } from "../core/model";
@@ -73,6 +74,8 @@ test("repeatable Studio playback hits the pickup, laugh and wink, then rests wit
   const diag = evaluateTimelineDiagnostics(project, profile);
   assert.deepEqual(diag.violations, []);
   assert.deepEqual(diag.speedWarnings, []);
+  assert.equal(diag.instanceMinDurations.size, 108);
+  for (const floor of diag.instanceMinDurations.values()) assert.equal(floor.tooFast, false);
   const at = compileTimeline(project, profile);
   const example = parseProjectJSON(readFileSync("../examples/The Entertainer/entertainer.json", "utf8"));
   const again = compileTimeline(example, profile);
@@ -80,16 +83,23 @@ test("repeatable Studio playback hits the pickup, laugh and wink, then rests wit
   assert.deepEqual(at(0), rest);
   assert.equal(at(4800).jaw_open, .56);
   assert.equal(at(5400).jaw_open, .72);
-  assert.equal(at(20400).jaw_open, .93);
+  assert.equal(at(20100).jaw_open, .9);
+  assert.equal(at(20400).jaw_open, .6);
   assert.equal(at(30000).lid_tl, 0);
   assert.equal(at(30000).lid_tr, rest.lid_tr);
   assert.equal(at(29010).tongue_ud, .9);
   assert.equal(at(58800).lid_tl, 0);
   assert.deepEqual(at(DEMO_DURATION_MS), rest);
   const moved = new Set<string>();
+  let next = rest;
   for (let t = DEMO_DURATION_MS; t >= 0; t -= 40) {
     const pose = at(t);
     assert.deepEqual(pose, again(t), "Bundled example at " + t);
+    for (const servo of profile.servos) {
+      const change = Math.abs(angle(servo, next[servo.dof]) - angle(servo, pose[servo.dof]));
+      assert.ok(change <= servoSpecs[servo.id].maxDegPerSec * .04, servo.id + " at " + t);
+    }
+    next = pose;
     for (const axis of dofs) if (pose[axis] !== rest[axis]) moved.add(axis);
     if (pose.tongue_ud > .5) assert.ok(pose.jaw_open > .6);
   }

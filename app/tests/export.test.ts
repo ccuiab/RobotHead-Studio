@@ -315,22 +315,22 @@ test("sampled demonstration decodes to Studio physical poses at every sample and
   assert.equal(byteCounts.size, 4);
 });
 
-test("every Nano sample interval preserves the off-grid 220 ms blink and wink", () => {
+test("every Nano sample interval preserves the off-grid 380 ms blink and wink", () => {
   const p = newProject();
   for (const wink of [false, true]) {
     const blink = blinkClip(wink);
     const show = insertClip({ ...p, clips: [blink] }, blink, 37);
     for (const interval of [40, 50, 80, 100] as const) {
       const { events, estimate } = encodeArduinoTimeline(show, profile, interval);
-      assert.equal(estimate.totalMs, 257);
+      assert.equal(estimate.totalMs, 417);
       const samples = readGroups(events);
       for (const lid of profile.servos.filter(s => s.id.startsWith("lid_"))) {
         const moves = !wink || ["lid_tl", "lid_bl"].includes(lid.id);
         const at = (ms: number) => samples.filter(g => g.time <= ms && g.pairs.has(lid.ch))
           .at(-1)?.pairs.get(lid.ch) ?? angle(lid, rest[lid.dof]);
-        assert.equal(at(117), angle(lid, moves ? 0 : rest[lid.dof]), `${blink.name} / ${interval} ms`);
-        assert.equal(at(177), at(117));
-        assert.equal(at(257), angle(lid, rest[lid.dof]));
+        assert.equal(at(197), angle(lid, moves ? 0 : rest[lid.dof]), `${blink.name} / ${interval} ms`);
+        assert.equal(at(257), at(197));
+        assert.equal(at(417), angle(lid, rest[lid.dof]));
       }
     }
   }

@@ -135,7 +135,7 @@ def render(folder, lang):
     h('核对播放结果|Check the rehearsal')
     table(('现象|Observation', '处理方法|What to check'),
           ('红色干涉标记|Red contact marker', '单击干涉提示，离线查看相关姿态。软件提供机械干涉检测，实际间隙仍需检查。|Select the interference warning to inspect the pose offline. Studio checks for mechanical contact. Verify physical clearance separately.'),
-          ('动作过快|Timing warning', '延长提示的步骤，或选择 <b>Fix Timing</b>。时长改变后重新核对节拍。|Lengthen the flagged step or use <b>Fix Timing</b>. Check the beat again after retiming.'),
+          ('动作过快|Timing warning', '有配乐时，<b>Fix Timing</b> 会提前起步，保留每步到达时间。空隙不够时，请缩小动作幅度或提前留出时间。|With audio, <b>Fix Timing</b> starts steps earlier to keep each landing on beat. If space is tight, reduce travel or allow more lead time.'),
           ('动作结束后保持姿态|Held pose', '轨道保持上一个目标。需要复位时，添加一个明确回到自然姿态的步骤。|An axis holds its last target. Add an explicit return step to bring it back to neutral.'))
     note('移动项目|Move a project', '项目文件引用外部音频。将音频与 JSON 一同复制，在新位置打开后检查波形。|The project links to an external audio file. Copy it with the JSON and check that the waveform reappears when you reopen the project.')
 

@@ -40,11 +40,11 @@ test("offline previews restart from rest, hold between steps, follow paths and i
   again();
   const blink = projectWithPresets().clips.find(c => c.name === "Blink")!;
   start(blink);
-  tick(80);
+  tick(160);
   assert.equal(read()?.lid_tl, 0);
-  tick(135);
+  tick(215);
   assert.equal(read()?.lid_tl, 0);
-  tick(180);
+  tick(300);
   assert.equal(read()?.lid_tl, .25);
   tick(blink.durationMs);
   assert.equal(read(), null);

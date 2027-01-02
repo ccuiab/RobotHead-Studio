@@ -824,9 +824,14 @@ export default function Timeline({
           {speedMessage && <output className="min-duration" role="status">{speedMessage}</output>}
           {!clampedState && needsRepair && (
             <button
-              className="repair-duration" title="Extend short steps to the speed limit"
+              className="repair-duration"
+              title={p.audioPath ? "Start short steps earlier and keep each target on beat" : "Extend short steps to the speed limit"}
               onClick={() => {
                 const result = checkDurationRepair(p, visible.id, stepMins, minimum.minMs, profile);
+                if (result.reason === "beat") {
+                  notify("Can't keep every target on beat. Reduce travel or make room before the short steps.");
+                  return;
+                }
                 if (result.reason === "follow") {
                   notify("Still too fast. Adjust Eyes and Lids together or stagger the actions.");
                   return;

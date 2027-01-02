@@ -26,8 +26,8 @@
       "instanceId": "2ef33f7e-adde-4292-a597-a4cad9bce66f",
       "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "track": "lids",
-      "startMs": 2320,
-      "durationMs": 220
+      "startMs": 2240,
+      "durationMs": 380
     },
     {
       "id": "0e2c504d-78b8-4555-bad9-ee21cd8306b3",
@@ -74,8 +74,8 @@
       "instanceId": "8b54dc21-fd5d-4623-a067-2150ad0ecc31",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 4650,
-      "durationMs": 1100
+      "startMs": 4520,
+      "durationMs": 1230
     },
     {
       "id": "75ecec3d-f53a-4a0c-839f-bd6f5c6c1825",
@@ -98,16 +98,16 @@
       "instanceId": "73d97a2a-1218-4aac-8003-a6d2cb4c89e7",
       "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "track": "lids",
-      "startMs": 5920,
-      "durationMs": 220
+      "startMs": 5840,
+      "durationMs": 380
     },
     {
       "id": "f572666b-eaf9-4860-a56a-f5fc224ab05b",
       "instanceId": "0de1887d-85a0-45e5-88e1-8070c8400f87",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 7050,
-      "durationMs": 1100
+      "startMs": 6920,
+      "durationMs": 1230
     },
     {
       "id": "8948853b-9bda-454b-9464-be43590fcf34",
@@ -122,8 +122,8 @@
       "instanceId": "025eff3e-7d05-4dad-8ab4-719a5a8ce316",
       "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
       "track": "lids",
-      "startMs": 8320,
-      "durationMs": 220
+      "startMs": 8240,
+      "durationMs": 380
     },
     {
       "id": "fc615b00-7a15-4e7c-9e3d-5ce17332a892",
@@ -138,16 +138,16 @@
       "instanceId": "cc7ece3e-0a69-4cca-9490-20323ee3328f",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 9450,
-      "durationMs": 1100
+      "startMs": 9320,
+      "durationMs": 1230
     },
     {
       "id": "dca4eb58-4c4f-4eac-870d-c0b7d10ef253",
       "instanceId": "6077fd5a-20ee-4dcc-ada5-3b9cc4d9f0ee",
       "clipId": "dd28a79a-3379-48e0-861c-bfac5f3b319b",
       "track": "gaze",
-      "startMs": 9600,
-      "durationMs": 500
+      "startMs": 9500,
+      "durationMs": 600
     },
     {
       "id": "92aa5e23-39cd-4b24-ae03-82c680b0894f",
@@ -170,8 +170,8 @@
       "instanceId": "317c2965-627f-430b-a07f-57a10287d95a",
       "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "track": "lids",
-      "startMs": 10720,
-      "durationMs": 220
+      "startMs": 10640,
+      "durationMs": 380
     },
     {
       "id": "888df387-3d0b-4c13-b077-aa0635c110cb",
@@ -186,7 +186,7 @@
       "instanceId": "e462b752-6c37-4574-8cf2-11f6da31fd90",
       "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
       "track": "jaw",
-      "startMs": 11760,
+      "startMs": 11700,
       "durationMs": 1200
     },
     {
@@ -202,8 +202,8 @@
       "instanceId": "d5ad53ce-ecf0-4550-8603-320f5a824602",
       "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "track": "lids",
-      "startMs": 13720,
-      "durationMs": 220
+      "startMs": 13640,
+      "durationMs": 380
     },
     {
       "id": "8275852b-2b85-4221-a854-ee49b035d74a",
@@ -218,8 +218,8 @@
       "instanceId": "1293cc5f-a8e8-437c-a67d-4f13e5021a33",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 14250,
-      "durationMs": 1100
+      "startMs": 14120,
+      "durationMs": 1230
     },
     {
       "id": "df5c5118-70ea-4e70-97ba-cf2f5c07cea3",
@@ -258,8 +258,8 @@
       "instanceId": "439211e8-259e-4dcb-83a1-5b5f2bb76a6b",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 16650,
-      "durationMs": 1100
+      "startMs": 16520,
+      "durationMs": 1230
     },
     {
       "id": "0c5c9307-a30e-4b67-9661-f519b596c8f1",
@@ -306,15 +306,15 @@
       "instanceId": "32eaeb1c-c534-4a51-ac2e-92fd37d158c7",
       "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
       "track": "lids",
-      "startMs": 19120,
-      "durationMs": 220
+      "startMs": 19040,
+      "durationMs": 380
     },
     {
       "id": "7a285d18-98db-42d6-8f49-18f75830bb28",
       "instanceId": "875e55ea-da98-4a69-ace8-9eb3643d8d54",
       "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
       "track": "jaw",
-      "startMs": 20160,
+      "startMs": 20100,
       "durationMs": 1200
     },
     {
@@ -330,7 +330,7 @@
       "instanceId": "077980c8-d853-40ca-a2c3-695779880e27",
       "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
       "track": "jaw",
-      "startMs": 21510,
+      "startMs": 21450,
       "durationMs": 1200
     },
     {
@@ -378,8 +378,8 @@
       "instanceId": "f3bd4869-b8d1-4ca7-9b6f-de2cc03db589",
       "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "track": "lids",
-      "startMs": 23320,
-      "durationMs": 220
+      "startMs": 23240,
+      "durationMs": 380
     },
     {
       "id": "e63deb39-810a-4a68-9952-73b1045e5def",
@@ -395,7 +395,7 @@
       "clipId": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
       "track": "jaw",
       "startMs": 23700,
-      "durationMs": 2220
+      "durationMs": 2100
     },
     {
       "id": "376b1b29-4d48-412f-bfc4-7483f0757474",
@@ -426,8 +426,8 @@
       "instanceId": "dc5e2f83-e12d-4016-abad-2d4ed08ad323",
       "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "track": "lids",
-      "startMs": 25320,
-      "durationMs": 220
+      "startMs": 25240,
+      "durationMs": 380
     },
     {
       "id": "104fd512-2aa7-43a9-83d4-192ea0b3c473",
@@ -443,7 +443,7 @@
       "clipId": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
       "track": "jaw",
       "startMs": 26250,
-      "durationMs": 2220
+      "durationMs": 2100
     },
     {
       "id": "bf494d99-aea8-476d-9c9b-f96603d16b54",
@@ -474,16 +474,16 @@
       "instanceId": "20553702-499e-4c2a-abcc-c4a2c9e5ca01",
       "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
       "track": "jaw",
-      "startMs": 28590,
-      "durationMs": 1050
+      "startMs": 28440,
+      "durationMs": 1130
     },
     {
       "id": "f55e213a-b74a-40db-89fe-7beca88e8a19",
       "instanceId": "20553702-499e-4c2a-abcc-c4a2c9e5ca01",
       "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
       "track": "tongue",
-      "startMs": 28590,
-      "durationMs": 1050
+      "startMs": 28440,
+      "durationMs": 1130
     },
     {
       "id": "1fc4a6d0-8f06-4b78-8346-bbd24caca086",
@@ -515,15 +515,15 @@
       "clipId": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
       "track": "jaw",
       "startMs": 29850,
-      "durationMs": 2220
+      "durationMs": 2100
     },
     {
       "id": "125163db-12b5-48d9-801d-8cda9c8d185b",
       "instanceId": "ea2c6f45-6bca-4ac4-99a2-1c75fe293428",
       "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
       "track": "lids",
-      "startMs": 29920,
-      "durationMs": 220
+      "startMs": 29840,
+      "durationMs": 380
     },
     {
       "id": "76d19cb5-78cc-49fa-bb23-7143381ae1d2",
@@ -562,8 +562,8 @@
       "instanceId": "de7c3da1-34d9-41bf-9507-24e23a76d864",
       "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "track": "lids",
-      "startMs": 32620,
-      "durationMs": 220
+      "startMs": 32540,
+      "durationMs": 380
     },
     {
       "id": "c3bcc5c3-2989-431c-9331-7224836a9497",
@@ -586,8 +586,8 @@
       "instanceId": "7dd11f36-5468-4fd3-a543-3c686702da5b",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 33450,
-      "durationMs": 1100
+      "startMs": 33320,
+      "durationMs": 1230
     },
     {
       "id": "5b14f806-fb1f-4809-b834-f4aa1587664c",
@@ -618,16 +618,16 @@
       "instanceId": "c4d0a589-65db-43bb-bba4-5ab6d4b334ac",
       "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
       "track": "jaw",
-      "startMs": 34740,
-      "durationMs": 1050
+      "startMs": 34590,
+      "durationMs": 1130
     },
     {
       "id": "c4c39238-2877-4f96-b547-768f229a76b9",
       "instanceId": "c4d0a589-65db-43bb-bba4-5ab6d4b334ac",
       "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
       "track": "tongue",
-      "startMs": 34740,
-      "durationMs": 1050
+      "startMs": 34590,
+      "durationMs": 1130
     },
     {
       "id": "ed8413d8-775c-40d7-abe1-b3ed487efc70",
@@ -642,8 +642,8 @@
       "instanceId": "e1fb07c0-83c8-49c4-9e08-02c6626dceab",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 35850,
-      "durationMs": 1100
+      "startMs": 35720,
+      "durationMs": 1230
     },
     {
       "id": "79d73be2-70c1-4b96-b921-c20d4e18f260",
@@ -658,8 +658,8 @@
       "instanceId": "775bb0d1-d469-4f13-ba1b-fd25ae7cc3da",
       "clipId": "345b936c-7b93-4404-8e3b-42d9c5e3652a",
       "track": "lids",
-      "startMs": 36550,
-      "durationMs": 360
+      "startMs": 36508,
+      "durationMs": 480
     },
     {
       "id": "ab2c1e9a-b27a-4f9f-ab7d-a40262b874b0",
@@ -675,7 +675,7 @@
       "clipId": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
       "track": "jaw",
       "startMs": 37020,
-      "durationMs": 2220
+      "durationMs": 2100
     },
     {
       "id": "e98aa06f-f94f-4d6e-bbf8-ebf3d28a6181",
@@ -706,7 +706,7 @@
       "instanceId": "2392695c-0ad5-422f-8aaf-6d35011b274b",
       "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
       "track": "jaw",
-      "startMs": 39240,
+      "startMs": 39180,
       "durationMs": 1200
     },
     {
@@ -730,24 +730,24 @@
       "instanceId": "68f385bc-b11d-4818-bc49-54abd5dd2270",
       "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
       "track": "jaw",
-      "startMs": 40590,
-      "durationMs": 1050
+      "startMs": 40440,
+      "durationMs": 1130
     },
     {
       "id": "e3c763b0-66b6-4919-b152-3ce8fe9866fa",
       "instanceId": "68f385bc-b11d-4818-bc49-54abd5dd2270",
       "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
       "track": "tongue",
-      "startMs": 40590,
-      "durationMs": 1050
+      "startMs": 40440,
+      "durationMs": 1130
     },
     {
       "id": "00d8eefe-3f63-4881-b79e-ed54a32a3714",
       "instanceId": "7a6aeb64-c1d1-4bcd-85eb-41797f3ffbff",
       "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "track": "lids",
-      "startMs": 41520,
-      "durationMs": 220
+      "startMs": 41440,
+      "durationMs": 380
     },
     {
       "id": "d5af45d8-5b7a-4ea4-8ed2-5dafb1b5cfa9",
@@ -786,8 +786,8 @@
       "instanceId": "aba98c6a-c72f-45b0-9d61-1a8168572928",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 43050,
-      "durationMs": 1100
+      "startMs": 42920,
+      "durationMs": 1230
     },
     {
       "id": "f832076a-0bfd-4c86-8f00-b218ee5ffcf7",
@@ -810,16 +810,16 @@
       "instanceId": "b37a801c-eefd-45e3-bd37-f8e4d1a61746",
       "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
       "track": "lids",
-      "startMs": 44000,
-      "durationMs": 220
+      "startMs": 43920,
+      "durationMs": 380
     },
     {
       "id": "0225f374-31d4-4eba-9b8b-a0f0387d4376",
       "instanceId": "2b83c0ed-19a2-46aa-ae15-dbf57410e0b5",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 45450,
-      "durationMs": 1100
+      "startMs": 45320,
+      "durationMs": 1230
     },
     {
       "id": "95fc5094-ce3b-48de-86b3-7e25bb706838",
@@ -834,8 +834,8 @@
       "instanceId": "ca075287-1da7-4717-afa9-258c3c80442f",
       "clipId": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "track": "lids",
-      "startMs": 46120,
-      "durationMs": 220
+      "startMs": 46040,
+      "durationMs": 380
     },
     {
       "id": "e61e3df9-b7d8-46ea-8bff-ef2f9d20cbbf",
@@ -850,7 +850,7 @@
       "instanceId": "abb232bd-a1f7-4c2e-a12f-320a02e5b45f",
       "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
       "track": "jaw",
-      "startMs": 47760,
+      "startMs": 47700,
       "durationMs": 1200
     },
     {
@@ -890,16 +890,16 @@
       "instanceId": "cf61dd2a-4298-4e62-89c1-08bd5f7444ba",
       "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
       "track": "jaw",
-      "startMs": 49110,
-      "durationMs": 1050
+      "startMs": 48960,
+      "durationMs": 1130
     },
     {
       "id": "cc699e6e-5c30-4de9-9e27-73aa4e208231",
       "instanceId": "cf61dd2a-4298-4e62-89c1-08bd5f7444ba",
       "clipId": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
       "track": "tongue",
-      "startMs": 49110,
-      "durationMs": 1050
+      "startMs": 48960,
+      "durationMs": 1130
     },
     {
       "id": "01f01158-f0a3-4793-99c9-7245aa109414",
@@ -938,8 +938,8 @@
       "instanceId": "e34a9e2e-9bdc-446e-a38d-7a72194e2835",
       "clipId": "345b936c-7b93-4404-8e3b-42d9c5e3652a",
       "track": "lids",
-      "startMs": 51120,
-      "durationMs": 360
+      "startMs": 51078,
+      "durationMs": 480
     },
     {
       "id": "13e2912a-3cad-4dc1-aa2f-a9e3da87978b",
@@ -954,8 +954,8 @@
       "instanceId": "b8880815-1825-48e7-9ea2-654717cbb05b",
       "clipId": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "track": "jaw",
-      "startMs": 52650,
-      "durationMs": 1100
+      "startMs": 52520,
+      "durationMs": 1230
     },
     {
       "id": "322f7e7b-a3a3-4601-b66a-3859538a221f",
@@ -1002,7 +1002,7 @@
       "instanceId": "4fd84f89-0b23-4511-81bd-7a28449b63b6",
       "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
       "track": "jaw",
-      "startMs": 54960,
+      "startMs": 54900,
       "durationMs": 1200
     },
     {
@@ -1026,7 +1026,7 @@
       "instanceId": "22349b9d-a635-4f66-a08d-3bce0ac7cab1",
       "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
       "track": "jaw",
-      "startMs": 56160,
+      "startMs": 56100,
       "durationMs": 1200
     },
     {
@@ -1058,7 +1058,7 @@
       "instanceId": "4b30f322-1a95-4507-9d0e-2b74d691ba4b",
       "clipId": "bba9749b-328f-4b0b-98d5-b20c19c8dbbf",
       "track": "jaw",
-      "startMs": 58560,
+      "startMs": 58500,
       "durationMs": 1200
     },
     {
@@ -1066,8 +1066,8 @@
       "instanceId": "0ea3aabe-434b-4895-9f41-5db77de8935d",
       "clipId": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
       "track": "lids",
-      "startMs": 58720,
-      "durationMs": 220
+      "startMs": 58640,
+      "durationMs": 380
     },
     {
       "id": "5c03ba0e-6a55-4a82-ac80-723e327cdb3f",
@@ -1143,8 +1143,8 @@
           "easing": "linear"
         },
         {
-          "offsetMs": 1150,
-          "durationMs": 350,
+          "offsetMs": 1080,
+          "durationMs": 420,
           "values": {
             "gaze_lr": 0.87,
             "gaze_ud": 0.6
@@ -1232,11 +1232,11 @@
     {
       "id": "ad2dda39-986f-4c2c-a32b-2be452fe7b7d",
       "name": "Sing Along",
-      "durationMs": 1100,
+      "durationMs": 1230,
       "steps": [
         {
           "offsetMs": 0,
-          "durationMs": 150,
+          "durationMs": 280,
           "values": {
             "jaw_open": 0.56
           },
@@ -1244,17 +1244,17 @@
           "easing": "linear"
         },
         {
-          "offsetMs": 290,
+          "offsetMs": 420,
           "durationMs": 190,
           "values": {
-            "jaw_open": 0.06
+            "jaw_open": 0.2
           },
           "mode": "target",
           "easing": "linear"
         },
         {
-          "offsetMs": 580,
-          "durationMs": 170,
+          "offsetMs": 620,
+          "durationMs": 260,
           "values": {
             "jaw_open": 0.72
           },
@@ -1262,10 +1262,10 @@
           "easing": "linear"
         },
         {
-          "offsetMs": 890,
-          "durationMs": 210,
+          "offsetMs": 900,
+          "durationMs": 330,
           "values": {
-            "jaw_open": 0.03
+            "jaw_open": 0.06
           },
           "mode": "target",
           "easing": "linear"
@@ -1420,8 +1420,8 @@
           "easing": "linear"
         },
         {
-          "offsetMs": 1540,
-          "durationMs": 260,
+          "offsetMs": 1480,
+          "durationMs": 320,
           "values": {
             "brow_l_head": 1,
             "brow_r_head": 1,
@@ -1452,34 +1452,34 @@
       "steps": [
         {
           "offsetMs": 0,
-          "durationMs": 240,
+          "durationMs": 300,
           "values": {
-            "jaw_open": 0.93
+            "jaw_open": 0.6
           },
           "mode": "target",
           "easing": "linear"
         },
         {
-          "offsetMs": 370,
+          "offsetMs": 330,
+          "durationMs": 300,
+          "values": {
+            "jaw_open": 0.12
+          },
+          "mode": "target",
+          "easing": "linear"
+        },
+        {
+          "offsetMs": 700,
           "durationMs": 200,
           "values": {
-            "jaw_open": 0.19
+            "jaw_open": 0.5
           },
           "mode": "target",
           "easing": "linear"
         },
         {
-          "offsetMs": 650,
-          "durationMs": 190,
-          "values": {
-            "jaw_open": 0.79
-          },
-          "mode": "target",
-          "easing": "linear"
-        },
-        {
-          "offsetMs": 920,
-          "durationMs": 280,
+          "offsetMs": 900,
+          "durationMs": 300,
           "values": {
             "jaw_open": 0
           },
@@ -1601,7 +1601,7 @@
     {
       "id": "df8be4b8-abe6-4ad8-8aa5-fbd60afda52c",
       "name": "Quiet Reply",
-      "durationMs": 2220,
+      "durationMs": 2100,
       "steps": [
         {
           "offsetMs": 0,
@@ -1622,8 +1622,8 @@
           "easing": "linear"
         },
         {
-          "offsetMs": 990,
-          "durationMs": 210,
+          "offsetMs": 960,
+          "durationMs": 240,
           "values": {
             "jaw_open": 0.55
           },
@@ -1631,7 +1631,7 @@
           "easing": "linear"
         },
         {
-          "offsetMs": 1640,
+          "offsetMs": 1520,
           "durationMs": 580,
           "values": {
             "jaw_open": 0.02
@@ -1644,11 +1644,11 @@
     {
       "id": "063f8c5b-97bb-40a6-965a-4edcdc385f7c",
       "name": "Tongue Accent",
-      "durationMs": 1050,
+      "durationMs": 1130,
       "steps": [
         {
           "offsetMs": 0,
-          "durationMs": 210,
+          "durationMs": 360,
           "values": {
             "jaw_open": 0.72
           },
@@ -1656,7 +1656,7 @@
           "easing": "linear"
         },
         {
-          "offsetMs": 270,
+          "offsetMs": 420,
           "durationMs": 150,
           "values": {
             "tongue_ud": 0.9
@@ -1665,7 +1665,7 @@
           "easing": "linear"
         },
         {
-          "offsetMs": 490,
+          "offsetMs": 610,
           "durationMs": 170,
           "values": {
             "tongue_ud": 0.5
@@ -1674,8 +1674,8 @@
           "easing": "linear"
         },
         {
-          "offsetMs": 740,
-          "durationMs": 310,
+          "offsetMs": 780,
+          "durationMs": 350,
           "values": {
             "jaw_open": 0.04
           },
@@ -1919,11 +1919,11 @@
     {
       "id": "345b936c-7b93-4404-8e3b-42d9c5e3652a",
       "name": "Right Wink",
-      "durationMs": 360,
+      "durationMs": 480,
       "steps": [
         {
           "offsetMs": 0,
-          "durationMs": 125.99999999999999,
+          "durationMs": 168,
           "mode": "target",
           "easing": "linear",
           "values": {
@@ -1932,8 +1932,8 @@
           }
         },
         {
-          "offsetMs": 198.00000000000003,
-          "durationMs": 162,
+          "offsetMs": 264,
+          "durationMs": 216,
           "mode": "target",
           "easing": "linear",
           "values": {
@@ -2056,11 +2056,11 @@
     {
       "id": "c6505e26-028b-487f-9243-3a126ea8d14d",
       "name": "Blink",
-      "durationMs": 220,
+      "durationMs": 380,
       "steps": [
         {
           "offsetMs": 0,
-          "durationMs": 80,
+          "durationMs": 160,
           "mode": "target",
           "easing": "linear",
           "values": {
@@ -2071,8 +2071,8 @@
           }
         },
         {
-          "offsetMs": 140,
-          "durationMs": 80,
+          "offsetMs": 220,
+          "durationMs": 160,
           "mode": "target",
           "easing": "linear",
           "values": {
@@ -2087,11 +2087,11 @@
     {
       "id": "2830ab8a-1700-4b20-986e-de4e5f76a3cc",
       "name": "Left Wink",
-      "durationMs": 220,
+      "durationMs": 380,
       "steps": [
         {
           "offsetMs": 0,
-          "durationMs": 80,
+          "durationMs": 160,
           "mode": "target",
           "easing": "linear",
           "values": {
@@ -2100,8 +2100,8 @@
           }
         },
         {
-          "offsetMs": 140,
-          "durationMs": 80,
+          "offsetMs": 220,
+          "durationMs": 160,
           "mode": "target",
           "easing": "linear",
           "values": {

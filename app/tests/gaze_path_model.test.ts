@@ -107,12 +107,12 @@ test("closed loops and dense strokes use calibrated peak speed once per logical 
   assert.equal(diag.speeds.get(row.id)!.peakDegPerSec, 800);
   assert.equal(diag.speedWarnings.length, 1);
   const steps = diag.stepMinDurations.get(row.id)!;
-  assert.deepEqual(steps.map(s => [s.travelDeg, s.minMs]), [[80, 200]]);
-  const fixed = repairInstanceMinDurations(loop, row.id, steps, 200, profile)!;
+  assert.deepEqual(steps.map(s => [s.travelDeg, s.minMs]), [[80, 400]]);
+  const fixed = repairInstanceMinDurations(loop, row.id, steps, 400, profile)!;
   assert.deepEqual(evaluateTimelineDiagnostics(fixed, profile).speedWarnings, []);
   const dense = placed(stroke(Array.from({ length: 64 }, (_, i) => ({ x: .5 + i / 126, y: .5 })), 100));
   const result = evaluateTimelineDiagnostics(dense, profile);
-  assert.equal(result.stepMinDurations.get(dense.items[0].id)![0].minMs, 100);
+  assert.equal(result.stepMinDurations.get(dense.items[0].id)![0].minMs, 200);
   const custom = defaults();
   Object.assign(custom.servos.find(s => s.id === "gaze_lr")!, { min: 40, mid: 50, max: 90, reverse: true });
   const cross = placed(stroke([center, { x: 0, y: .5 }, right], 200));
@@ -126,7 +126,7 @@ test("a gaze path can be limited by the calibrated following lids", () => {
   const diag = evaluateTimelineDiagnostics(p, custom);
   const floor = diag.stepMinDurations.get(p.items[0].id)![0];
   assert.equal(floor.bottleneckServoId, "lid_tl");
-  assert.equal(floor.minMs, 180);
+  assert.equal(floor.minMs, 360);
   assert.equal(diag.speedWarnings.filter(w => w.servoId === "lid_tl").length, 1);
 });
 

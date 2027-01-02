@@ -431,7 +431,7 @@ export function blinkClip(wink = false): Clip {
   const closed = wink ? { lid_tl: 0, lid_bl: 0 } : values("lids", [0, 0, 0, 0]);
   const close: ActionStep = {
     offsetMs: 0,
-    durationMs: 80,
+    durationMs: 160,
     mode: "target",
     easing: "linear",
     values: closed,
@@ -439,17 +439,17 @@ export function blinkClip(wink = false): Clip {
   return {
     id: uid(),
     name: wink ? "Left Wink" : "Blink",
-    durationMs: 220,
-    steps: [close, { ...close, offsetMs: 140, values: naturalValues(closed) }],
+    durationMs: 380,
+    steps: [close, { ...close, offsetMs: 220, values: naturalValues(closed) }],
   };
 }
 export function jawBeat(): Clip {
-  const clip = preset("Jaw Beat", { jaw_open: 0.85 }, 650);
-  clip.steps[0].durationMs = 220;
+  const clip = preset("Jaw Beat", { jaw_open: 0.85 }, 1040);
+  clip.steps[0].durationMs = 440;
   clip.steps.push({
     ...clip.steps[0],
-    offsetMs: 380,
-    durationMs: 270,
+    offsetMs: 600,
+    durationMs: 440,
     values: { jaw_open: rest.jaw_open },
   });
   return clip;

@@ -479,6 +479,11 @@ function Studio() {
     stop();
     showTimeline();
     const timeline = doc.current === motion.project ? motion : compileTimeline(doc.current, profile);
+    if (frameOutput.enabled) {
+      const checks = timeline === motion ? diagnostics : diagnoseMotion(timeline);
+      if (checks.speedWarnings.length)
+        notify("Some actions may be too fast for the servos. Select a marked action and use Fix Timing.");
+    }
     return playback.play(timeline, pendingWave.current ?? wave, frameOutput, stop);
   }
   const modelProfile = hardwareOpen && hardwareEdits.preview ? hardwareEdits.preview : profile;

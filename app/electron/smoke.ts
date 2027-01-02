@@ -1245,7 +1245,7 @@ export async function exercise(
   win.webContents.sendInputEvent({ type: "mouseUp", button: "left", ...emptyPoint });
   await wait("!!document.querySelector('.properties.empty') && window.smokeLayoutStable()");
   await clickAction("jaw", "Laugh", "Laugh", "Jaw Open", .9);
-  const laughTime = `${timecode} === '00:04.250'`;
+  const laughTime = `${timecode} === '00:04.410'`;
   const timelineLaugh = `${hasPlayhead} && ${laughTime} &&
     Math.abs(document.querySelector('.playhead')?.getBoundingClientRect().left -
       document.querySelector('.timeline-item[aria-label="Laugh · Jaw"]')?.getBoundingClientRect().right) < 1`;
@@ -1666,8 +1666,8 @@ export async function exercise(
   const zoomBefore = await js("document.querySelector('.zoom input').value");
   await enterValue(".zoom input", "200");
   await click(blinkSelector);
-  const defaultBlink = `${noTotalInput} && ${firstStep}?.valueAsNumber === 80 && ${secondStep}?.valueAsNumber === 80 &&
-    ${gap}?.valueAsNumber === 60 && ${totalMs} === 220 &&
+  const defaultBlink = `${noTotalInput} && ${firstStep}?.valueAsNumber === 160 && ${secondStep}?.valueAsNumber === 160 &&
+    ${gap}?.valueAsNumber === 60 && ${totalMs} === 380 &&
     !document.querySelector('.properties .min-duration') && window.smokeLayoutStable()`;
   await wait(`${defaultBlink} &&
     Array.from(document.querySelectorAll('.properties .prop-step input, .properties .prop-gap input'), el => el.ariaLabel).join(',') ===
@@ -1675,34 +1675,34 @@ export async function exercise(
     !!${blinkBlock}?.querySelector('.step-gap')`);
   const firstMin = Number(await js(firstStep + ".min"));
   const secondMin = Number(await js(secondStep + ".min"));
-  if (!(firstMin > 0 && firstMin < 80 && secondMin > 0 && secondMin < 80)) throw Error("Default blink timings should exceed the minimum for each step");
+  if (!(firstMin > 0 && firstMin < 160 && secondMin > 0 && secondMin < 160)) throw Error("Default blink timings should exceed the minimum for each step");
   const seam = await pressTarget(blinkSelector + ' [data-divider=end][data-step="0"]');
   dragTo(seam.x - 3, seam.y);
   await afterPaint();
   dragTo(seam.x - 18, seam.y);
   const hit = warningAfterDelete(`⚠ Step 1 minimum ${firstMin}ms`);
-  await wait(`${firstStep}?.valueAsNumber === ${firstMin} && ${gap}?.valueAsNumber === ${140 - firstMin} &&
-    ${totalMs} === 220 && ${hit} && !!document.querySelector('.timeline-item.ghost')`);
+  await wait(`${firstStep}?.valueAsNumber === ${firstMin} && ${gap}?.valueAsNumber === ${220 - firstMin} &&
+    ${totalMs} === 380 && ${hit} && !!document.querySelector('.timeline-item.ghost')`);
   release(seam.x - 18, seam.y);
-  await wait(`${hit} && ${settled} && ${gap}?.valueAsNumber === ${140 - firstMin} && ${totalMs} === 220`);
+  await wait(`${hit} && ${settled} && ${gap}?.valueAsNumber === ${220 - firstMin} && ${totalMs} === 380`);
   menu("undo");
   await wait(defaultBlink);
   await commitNumber(timingSelector("Step 1 duration"), 1, true);
-  await wait(`${hit} && ${firstStep}?.valueAsNumber === ${firstMin} && ${totalMs} === ${140 + firstMin} &&
+  await wait(`${hit} && ${firstStep}?.valueAsNumber === ${firstMin} && ${totalMs} === ${220 + firstMin} &&
     ${gap}?.valueAsNumber === 60 && document.querySelector('.toast')?.textContent.includes('Step 1 needs at least ${firstMin} ms')`);
   await click('.step-strip button[aria-pressed]');
   const firstEnd = new Date(blinkItem.startMs + firstMin).toISOString().slice(14, 23);
   await wait(`${hasPlayhead} && ${timecode} === '${firstEnd}'`);
   await commitNumber(timingSelector("Gap before Step 2"), -20);
-  await wait(`${gap}?.valueAsNumber === 0 && ${totalMs} === ${firstMin + 80} &&
+  await wait(`${gap}?.valueAsNumber === 0 && ${totalMs} === ${firstMin + 160} &&
     !!${blinkBlock}?.querySelector('[data-divider=joint]') && !${blinkBlock}?.querySelector('.step-gap')`);
   await commitNumber(timingSelector("Step 2 duration"), 1);
   await wait(`${secondStep}?.valueAsNumber === ${secondMin} && ${totalMs} === ${firstMin + secondMin} &&
     document.querySelector('.toast')?.textContent.includes('Step 2 needs at least ${secondMin} ms')`);
   menu("undo");
-  await wait(`${secondStep}?.valueAsNumber === 80 && ${gap}?.valueAsNumber === 0 && ${totalMs} === ${firstMin + 80}`);
+  await wait(`${secondStep}?.valueAsNumber === 160 && ${gap}?.valueAsNumber === 0 && ${totalMs} === ${firstMin + 160}`);
   menu("undo");
-  await wait(`${gap}?.valueAsNumber === 60 && ${totalMs} === ${firstMin + 140} && ${firstStep}?.valueAsNumber === ${firstMin}`);
+  await wait(`${gap}?.valueAsNumber === 60 && ${totalMs} === ${firstMin + 220} && ${firstStep}?.valueAsNumber === ${firstMin}`);
   menu("undo");
   await wait(defaultBlink);
 

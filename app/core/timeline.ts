@@ -121,7 +121,7 @@ function instanceSequence(p: Project, itemId: string) {
   const clip = item && p.clips.find(c => c.id === item.clipId);
   if (!item || !clip) return null;
   const timings = itemStepTimings(clip, item);
-  return sequentialSteps(timings) ? { item, timings } : null;
+  return sequentialSteps(timings) ? { item, clip, timings } : null;
 }
 
 function repackInstance(
@@ -189,6 +189,30 @@ function repairCandidate(
   p: Project, itemId: string, stepMins: readonly MinDurationInfo[], totalMinMs: number,
 ): Project | null {
   const sequence = instanceSequence(p, itemId);
+  if (p.audioPath) {
+    // Borrow from the hold before each move. The first move can also start
+    // earlier, keeping every target and the trailing hold on the score.
+    if (!sequence || stepMins.length !== sequence.timings.length) return null;
+    const { item, timings } = sequence;
+    const key = instanceKey(item);
+    for (const row of p.items) {
+      if (row === item || instanceKey(row) !== key) continue;
+      if (row.clipId !== item.clipId || row.startMs !== item.startMs || row.durationMs !== item.durationMs)
+        return null;
+      const sibling = itemStepTimings(sequence.clip, row);
+      if (timings.some((s, i) => s.offsetMs !== sibling[i].offsetMs || s.durationMs !== sibling[i].durationMs))
+        return null;
+    }
+    const lead = Math.max(0, stepMins[0].minMs - timings[0].durationMs);
+    const stepTimings = timings.map((s, i) => {
+      const durationMs = Math.max(s.durationMs, stepMins[i].minMs);
+      return { offsetMs: i === 0 ? 0 : stepEnd(s) + lead - durationMs, durationMs };
+    });
+    if (!sequentialSteps(stepTimings)) return null;
+    return moveOrResizeInstance(p, itemId, {
+      startMs: item.startMs - lead, durationMs: item.durationMs + lead, stepTimings,
+    });
+  }
   if (sequence && sequence.timings.length > 1 && stepMins.length === sequence.timings.length) {
     const { timings } = sequence;
     if (timings.some((s, i) => s.durationMs < stepMins[i].minMs)) {
@@ -206,7 +230,7 @@ export function checkDurationRepair(
   p: Project, itemId: string, stepMins: readonly MinDurationInfo[], totalMinMs: number, profile: Profile,
 ) {
   const project = repairCandidate(p, itemId, stepMins, totalMinMs);
-  if (!project) return { project: null, reason: "collision" } as const;
+  if (!project) return { project: null, reason: p.audioPath ? "beat" : "collision" } as const;
   if (p.follow) {
     const row = project.items.find(i => i.id === itemId)!;
     const key = instanceKey(row);

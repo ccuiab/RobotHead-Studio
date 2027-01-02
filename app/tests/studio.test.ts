@@ -177,8 +177,8 @@ test("expanded modules show an editable percentage for every slider and keep the
   const blink = project.clips.find((c) => c.name === "Blink")!;
   const second = render(blink, "lids", 1);
   assert.match(second, /aria-pressed="true">Step 2<\/button>/);
-  assert.match(second, /class="step-rhythm"[^>]*>.*title="Step 2 · 80ms"/);
-  for (const [label, min, value] of [["Duration", 20, 80], ["Gap", 0, 60]])
+  assert.match(second, /class="step-rhythm"[^>]*>.*title="Step 2 · 160ms"/);
+  for (const [label, min, value] of [["Duration", 20, 160], ["Gap", 0, 60]])
     assert.match(second, new RegExp(`aria-label="${label}" min="${min}"[^>]*value="${value}"`));
   assert.match(second, /Delete Step/);
   assert.doesNotMatch(render(blink, "lids", 0), /Gap/);
@@ -237,7 +237,7 @@ test("all cards preview on activation and keep only Add and Delete controls", ()
   }
   const edited = setClipStepGap(setClipStepDuration(selected, 1, 120), 1, 35);
   const updated = render("lids", storeClip(project, edited));
-  assert.match(updated, /<div class="clip-title"><b>Blink<\/b><span class="clip-steps" title="2 steps">2<\/span><small class="clip-dur">235ms<\/small>/);
+  assert.match(updated, /<div class="clip-title"><b>Blink<\/b><span class="clip-steps" title="2 steps">2<\/span><small class="clip-dur">315ms<\/small>/);
 });
 
 test("library rails and swatches cover every distinct part in timeline order after filtering and editing", () => {
@@ -271,15 +271,15 @@ test("library rails and swatches cover every distinct part in timeline order aft
   }
 });
 
-test("each blink or wink placement starts at 220 ms", () => {
+test("each blink or wink placement starts at 380 ms", () => {
   const project = projectWithPresets();
   for (const name of ["Blink", "Left Wink"]) {
     const clip = project.clips.find(c => c.name === name)!;
     const first = insertClip(project, clip, 0);
-    assert.equal(first.items[0].durationMs, 220);
+    assert.equal(first.items[0].durationMs, 380);
     const resized = moveOrResizeInstance(first, first.items[0].id, { durationMs: 440 })!;
     const next = insertClip(resized, clip, 500);
-    assert.deepEqual(next.items.map(item => item.durationMs), [440, 220]);
+    assert.deepEqual(next.items.map(item => item.durationMs), [440, 380]);
   }
 });
 
@@ -470,34 +470,34 @@ test("placed blink dividers and properties use the instance rhythm and calibrate
   }
   const render = (next: Project) => renderTimeline(next, id, true, 0, profile);
   const standard = render(p);
-  assert.match(standard, /class="step-gap" style="left:36\.36[^;]*%;width:27\.27/);
+  assert.match(standard, /class="step-gap" style="left:42\.10[^;]*%;width:15\.78/);
   assert.match(standard, /class="step-divider" data-divider="end" data-step="0"/);
   assert.match(standard, /class="step-divider" data-divider="start" data-step="1"/);
   assert.doesNotMatch(standard, /data-divider="joint"/);
   const bar = standard.slice(standard.indexOf('<div class="properties">'));
-  assertReadOnlyTotal(standard, 220);
+  assertReadOnlyTotal(standard, 380);
   assert.deepEqual(segmentFields(bar), [
-    { label: "Step 1", name: "Step 1 duration", min: 60, value: 80 },
+    { label: "Step 1", name: "Step 1 duration", min: 120, value: 160 },
     { label: "Gap", name: "Gap before Step 2", min: 0, value: 60 },
-    { label: "Step 2", name: "Step 2 duration", min: 60, value: 80 },
+    { label: "Step 2", name: "Step 2 duration", min: 120, value: 160 },
   ]);
   assert.doesNotMatch(bar, /Speed curve|Ease in|Use action|<select\b/);
   assert.equal(propertiesAfterDelete(standard), "");
   const joint = render(editInstanceStepGap(p, id, 1, 0)!);
-  assertReadOnlyTotal(joint, 160);
+  assertReadOnlyTotal(joint, 320);
   assert.match(joint, /data-divider="joint" data-step="1" title="Resize steps 1 and 2" style="left:50%"/);
   assert.doesNotMatch(joint, /class="step-gap"|data-divider="(?:end|start)"/);
-  for (const ms of [42, 60, 61]) {
-    const adjusted = moveOrResizeInstance(p, id, { durationMs: 140 + ms, stepTimings: [
-      { offsetMs: 0, durationMs: 80 }, { offsetMs: 140, durationMs: ms },
+  for (const ms of [110, 120, 121]) {
+    const adjusted = moveOrResizeInstance(p, id, { durationMs: 220 + ms, stepTimings: [
+      { offsetMs: 0, durationMs: 160 }, { offsetMs: 220, durationMs: ms },
     ] })!;
     const tail = propertiesAfterDelete(render(adjusted));
-    if (ms < 60) assert.match(tail, /^<output[^>]*>⚠ Step 2 ≥ 60 ms \([^)]+\)<\/output><button class="repair-duration"[^>]*>Fix Timing<\/button>$/);
-    else if (ms === 60) assert.match(tail, /^<output[^>]*>⚠ Step 2 minimum 60ms \([^)]+\)<\/output>$/);
+    if (ms < 120) assert.match(tail, /^<output[^>]*>⚠ Step 2 ≥ 120 ms \([^)]+\)<\/output><button class="repair-duration"[^>]*>Fix Timing<\/button>$/);
+    else if (ms === 120) assert.match(tail, /^<output[^>]*>⚠ Step 2 minimum 120ms \([^)]+\)<\/output>$/);
     else assert.equal(tail, "");
   }
   // Imported steps can run concurrently. A sequential divider would change their meaning.
-  const parallel = { ...p, items: p.items.map(i => ({ ...i, stepTimings: [
+  const parallel = { ...p, items: p.items.map(i => ({ ...i, durationMs: 220, stepTimings: [
     { offsetMs: 0, durationMs: 150 }, { offsetMs: 50, durationMs: 170 },
   ] })) };
   const legacy = render(parallel);
@@ -512,15 +512,15 @@ test("four-step properties show live edge and divider previews in chronological 
   const clip = addClipStep(addClipStep(blink).clip).clip;
   const placed = insertClip(storeClip(project, clip), clip, 0);
   const id = placed.items[0].id;
-  const resized = moveOrResizeInstance(placed, id, { durationMs: 920 })!;
+  const resized = moveOrResizeInstance(placed, id, { durationMs: 1720 })!;
   const minima = evaluateTimelineDiagnostics(resized, profile).stepMinDurations.get(id)!;
-  const divided = dragInstanceDivider(resized, id, { kind: "end", stepIndex: 0 }, 100, minima.map(s => s.minMs)).project!;
+  const divided = dragInstanceDivider(resized, id, { kind: "end", stepIndex: 0 }, 200, minima.map(s => s.minMs)).project!;
   for (const [base, ghost, values] of [
-    [placed, resized, [160, 120, 160, 80, 160, 80, 160]],
-    [resized, divided, [100, 180, 160, 80, 160, 80, 160]],
+    [placed, resized, [320, 120, 320, 160, 320, 160, 320]],
+    [resized, divided, [200, 240, 320, 160, 320, 160, 320]],
   ] as const) {
     const html = renderTimeline(base, id, true, 0, profile, ghost);
-    assertReadOnlyTotal(html, 920);
+    assertReadOnlyTotal(html, 1720);
     assert.deepEqual(Array.from(html.matchAll(/<label class="prop-(step|gap)">/g), m => m[1]),
       ["step", "gap", "step", "gap", "step", "gap", "step"]);
     const fields = segmentFields(html);
@@ -531,7 +531,7 @@ test("four-step properties show live edge and divider previews in chronological 
   }
 });
 
-test("jaw speed follows the placed duration and the properties row warns only at or below 240 ms", () => {
+test("jaw speed follows the placed duration and the properties row warns only at or below 480 ms", () => {
   const clip = preset("张嘴", { jaw_open: 1 }, 90);
   const p = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
   const item = p.items[0];
@@ -548,15 +548,15 @@ test("jaw speed follows the placed duration and the properties row warns only at
   assert.match(short, /<label class="prop-step">Step 1/);
   assert.doesNotMatch(short, /class="prop-gap"/);
   assert.equal(propertiesAfterDelete(short),
-    '<output class="min-duration" role="status">⚠ Duration ≥ 240 ms (Left Jaw JL)</output>' +
+    '<output class="min-duration" role="status">⚠ Duration ≥ 480 ms (Left Jaw JL)</output>' +
     '<button class="repair-duration" title="Extend short steps to the speed limit">Fix Timing</button>');
 
-  const atLimit = renderAt(240, 250);
+  const atLimit = renderAt(480, 125);
   assert.equal(propertiesAfterDelete(atLimit),
-    '<output class="min-duration" role="status">⚠ Minimum 240ms (Left Jaw JL)</output>');
+    '<output class="min-duration" role="status">⚠ Minimum 480ms (Left Jaw JL)</output>');
   assert.doesNotMatch(atLimit, /too-fast|repair-duration/);
 
-  const aboveLimit = renderAt(400, 150);
+  const aboveLimit = renderAt(600, 100);
   assert.doesNotMatch(aboveLimit, /too-fast|min-duration|repair-duration/);
   assert.equal(propertiesAfterDelete(aboveLimit), "");
 });
@@ -571,7 +571,7 @@ test("Studio seeking and standalone drafts agree on the slower calibrated jaw se
   const p = insertClip({ ...newProject(), clips: [clip] }, clip, 0);
   const item = p.items.find(i => i.track === "jaw")!;
   const floor = evaluateTimelineDiagnostics(p, custom).minDurations.get(item.id)!;
-  assert.deepEqual([floor.minMs, floor.bottleneckServoId], [280, "JR"]);
+  assert.deepEqual([floor.minMs, floor.bottleneckServoId], [560, "JR"]);
   for (const pose of [
     compileTimeline(p, custom)(halfwayMs),
     standaloneDraftPose(state, false, custom),
@@ -583,7 +583,7 @@ test("Studio seeking and standalone drafts agree on the slower calibrated jaw se
 });
 
 test("extending the travel via the upstream pose flags both linked rows until the duration is repaired", () => {
-  const left = preset("左看挑眉", { gaze_lr: 0, brow_l_head: 0.5 }, 140);
+  const left = preset("左看挑眉", { gaze_lr: 0, brow_l_head: 0.5 }, 280);
   const right = preset("向右", { gaze_lr: 1 }, 500);
   const clear = insertClip(
     { ...newProject(), clips: [left, right] },
@@ -592,19 +592,19 @@ test("extending the travel via the upstream pose flags both linked rows until th
   );
   const selected = clear.items[0].id;
   const initial = renderTimeline(clear, selected);
-  assertReadOnlyTotal(initial, 140);
-  assert.match(initial, /<label class="prop-step">Step 1<input type="number" aria-label="Step 1 duration" min="115" value="140"/);
+  assertReadOnlyTotal(initial, 280);
+  assert.match(initial, /<label class="prop-step">Step 1<input type="number" aria-label="Step 1 duration" min="230" value="280"/);
   assert.doesNotMatch(initial, /aria-label="Gap before Step \d+"/);
   assert.doesNotMatch(initial, /too-fast|⏱|min-duration|repair-duration/);
 
   const preceded = insertClip(clear, right, 0);
   const flagged = renderTimeline(preceded, selected);
-  assert.match(flagged, /⚠ Duration ≥ 230 ms \(Eye Pan\)/);
-  assert.match(flagged, /aria-label="Step 1 duration" min="230" value="140"/);
+  assert.match(flagged, /⚠ Duration ≥ 460 ms \(Eye Pan\)/);
+  assert.match(flagged, /aria-label="Step 1 duration" min="460" value="280"/);
   assert.match(flagged, /class="repair-duration"[^>]*>Fix Timing/);
   assert.equal(flagged.match(/class="timeline-item selected too-fast /g)?.length, 2);
   assert.equal(
-    flagged.match(/140 ms[^"]*Minimum 230 ms \(Eye Pan, 86°\)/g)
+    flagged.match(/280 ms[^"]*Minimum 460 ms \(Eye Pan, 86°\)/g)
       ?.length,
     2,
   );
@@ -613,8 +613,8 @@ test("extending the travel via the upstream pose flags both linked rows until th
   const repaired = repairInstanceMinDurations(preceded, selected, diag.stepMinDurations.get(selected)!,
     diag.resizeMinDurations.get(selected)!.minMs)!;
   const after = renderTimeline(repaired, selected);
-  assertReadOnlyTotal(after, 230);
-  assert.match(propertiesAfterDelete(after), /⚠ Minimum 230ms/);
+  assertReadOnlyTotal(after, 460);
+  assert.match(propertiesAfterDelete(after), /⚠ Minimum 460ms/);
   assert.doesNotMatch(after, /too-fast|repair-duration/);
 });
 
@@ -769,7 +769,7 @@ test("a library action on the demo timeline shows only its own target from rest"
   const closed = project.clips.find(c => c.name === "Close Eyes")!;
   const jaw = project.items.find(i => i.clipId === laugh.id && i.track === "jaw")!;
   const selection = timelineEditorSelection(openDraft(closed), laugh, jaw);
-  assert.equal(selection.time, 4250);
+  assert.equal(selection.time, 4410);
   const timeline = compileTimeline(project)(selection.time);
   assert.deepEqual([timeline.jaw_open, timeline.brow_l_head], [.9, 1]);
   const staticLaugh = standaloneDraftPose(openDraft(laugh), project.follow);
