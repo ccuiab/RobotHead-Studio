@@ -6,7 +6,7 @@ import type { AudioFile } from "../electron/bridge";
 // All full poses share one 25 Hz output, including the trailing scrub or playback pose.
 export function frameThrottle<T>(send: (value: T) => void | Promise<void>) {
   let last = -Infinity;
-  let latest: { value: T } | undefined;
+  let latest: (() => T) | undefined;
   let inFlight = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   function schedule() {
@@ -33,20 +33,24 @@ export function frameThrottle<T>(send: (value: T) => void | Promise<void>) {
   function flush() {
     timer = undefined;
     if (!latest) return;
-    const { value } = latest;
+    const sample = latest;
     latest = undefined;
     last = performance.now();
-    const write = send(value);
+    const write = send(sample());
     if (write) {
       inFlight = true;
       void write.then(settled, settled);
     }
   }
+  // Scrubbing holds an explicit target. Playback follows the clock even
+  // while the previous USB write is awaiting a board acknowledgement.
+  function sampleAtSend(read: () => T) {
+    latest = read;
+    schedule();
+  }
   return {
-    push(value: T) {
-      latest = { value };
-      schedule();
-    },
+    push(value: T) { sampleAtSend(() => value); },
+    sampleAtSend,
     checkPending: schedule,
     cancel() {
       clearTimeout(timer);
@@ -234,10 +238,11 @@ export function usePlayback() {
     playback.current = now;
     setPlaying(true);
     const current = () => playback.current === now;
+    const sample = () => motion(now());
     startPlaybackTimers(timers.current, current, (t = now()) => {
       if (!current()) return;
       if (t >= end) return onEnd();
-      if (output.enabled) output.push(motion(t));
+      if (output.enabled) output.sampleAtSend(sample);
     }, (t = now()) => {
       if (t >= end) return onEnd();
       output.checkPending();

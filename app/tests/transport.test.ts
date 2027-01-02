@@ -110,6 +110,31 @@ test("slow serial acknowledgements coalesce seeks without a catch-up burst", asy
   ack();
 });
 
+test("live motion samples the clock at dispatch even when board replies miss a 40 ms tick", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  t.mock.method(performance, "now", () => Date.now());
+  const sent: [number, number][] = [];
+  let ack!: () => void;
+  const stream = frameThrottle<number>(degrees => {
+    sent.push([Date.now(), degrees]);
+    return new Promise<void>(resolve => { ack = resolve; });
+  });
+  const sample = () => Math.round(Date.now() * .3); // 60° in 200 ms
+  stream.sampleAtSend(sample);
+  for (const ms of [40, 55, 80, 110, 120, 160, 165]) {
+    t.mock.timers.tick(ms - Date.now());
+    if (ms % 40 === 0) stream.sampleAtSend(sample);
+    else { ack(); await Promise.resolve(); }
+  }
+  assert.deepEqual(sent, [[0, 0], [55, 17], [110, 33], [165, 50]]);
+  stream.sampleAtSend(() => assert.fail("stopped motion must not be sampled"));
+  stream.cancel();
+  ack();
+  await Promise.resolve();
+  t.mock.timers.tick(100);
+  assert.equal(sent.length, 4);
+});
+
 test("a delayed timer yields to a due renderer update without duplicate or early sends", t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let clock = 0;
